@@ -1815,6 +1815,28 @@ export async function deleteZone(req, res, next) {
     }
 }
 
+/** Several zones drawn in one session, saved together or not at all. */
+export async function createZonesBulk(req, res, next) {
+    try {
+        const result = await adminService.createZonesBulk(req.body || {}, { adminId: req.user?.userId });
+        if (result.errors) {
+            const n = result.errors.length;
+            return res.status(400).json({
+                success: false,
+                message: `${n} zone${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} fixing. Nothing was saved yet.`,
+                data: { errors: result.errors },
+            });
+        }
+        res.status(201).json({
+            success: true,
+            message: `${result.zones.length} zone${result.zones.length === 1 ? '' : 's'} created`,
+            data: result,
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
 /** Riders, ongoing orders, small zones and restaurants that would block deleting a zone. */
 export async function getZoneDependencies(req, res, next) {
     try {

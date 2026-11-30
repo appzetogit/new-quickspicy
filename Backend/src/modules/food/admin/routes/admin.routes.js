@@ -796,6 +796,8 @@ router.get(
     adminController.getZoneById
 );
 router.post('/zones', adminController.createZone);
+// Several zones at once ("Save All Zones"): all saved, or per-zone errors and none.
+router.post('/zones/bulk', adminController.createZonesBulk);
 router.patch('/zones/:id', adminController.updateZone);
 // What still depends on a zone: shown in the delete confirmation.
 router.get('/zones/:id/dependencies', adminController.getZoneDependencies);

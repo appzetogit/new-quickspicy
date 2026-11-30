@@ -1056,6 +1056,9 @@ export const adminAPI = {
   /** Create zone. Body: name, zoneName?, country?, unit?, coordinates, isActive? */
   createZone: (body) =>
     apiClient.post("/food/admin/zones", body ?? {}, { contextModule: "admin" }),
+  /** Several zones at once. 400 carries data.errors: [{ index, name, message }] and saves none. */
+  createZonesBulk: (body) =>
+    apiClient.post("/food/admin/zones/bulk", body ?? {}, { contextModule: "admin" }),
   /** Update zone. Body: name?, zoneName?, country?, unit?, coordinates?, isActive? */
   updateZone: (id, body) =>
     apiClient.patch(`/food/admin/zones/${id}`, body ?? {}, {

@@ -429,6 +429,9 @@ export async function createZone(body = {}, { adminId = null } = {}) {
                 coordinates,
                 isActive: body.isActive !== false,
                 color,
+                // The form's COD choice. It used to be dropped on create, so a zone
+                // added with COD off still followed the platform.
+                ...codFieldsForCreate(body),
                 parentZoneId: parent ? parent.id : null,
             },
         });
@@ -674,4 +677,175 @@ export async function deleteZone(id, { adminId = null } = {}) {
 
     zoneWritten();
     return { id: zone.id };
+}
+
+/**
+ * COD fields from a create form: null is "follow the platform" (or the main
+ * zone), false is "off here". Left out when not sent.
+ */
+function codFieldsForCreate(body = {}) {
+    const out = {};
+    if (body.codEnabled !== undefined) {
+        out.codEnabled = body.codEnabled === null ? null : body.codEnabled !== false;
+    }
+    if (body.codMinDeliveredOrders !== undefined) {
+        const n = Number(body.codMinDeliveredOrders);
+        out.codMinDeliveredOrders = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    }
+    return out;
+}
+
+const ROLLBACK = Symbol('zone-dry-run');
+const MAX_BULK_ZONES = 50;
+
+/**
+ * Pairs of drafts whose shapes overlap, as [i, j] index pairs (i < j).
+ * @param {{i: number, ring: {latitude: number, longitude: number}[]}[]} rings
+ */
+async function overlappingDrafts(rings) {
+    if (rings.length < 2) return [];
+    const json = JSON.stringify(rings);
+    const rows = await prisma.$queryRaw`
+        WITH drafts AS (
+            SELECT (d->>'i')::int AS "i",
+                   (SELECT ST_MakeLine(
+                               ST_SetSRID(ST_MakePoint((p->>'longitude')::float8, (p->>'latitude')::float8), 4326)
+                               ORDER BY o)
+                    FROM jsonb_array_elements(d->'ring') WITH ORDINALITY AS t(p, o)) AS "l"
+            FROM jsonb_array_elements(${json}::jsonb) AS d
+        ),
+        shapes AS (
+            SELECT "i", ST_MakePolygon(CASE WHEN ST_Equals(ST_StartPoint("l"), ST_EndPoint("l")) THEN "l"
+                                            ELSE ST_AddPoint("l", ST_StartPoint("l")) END) AS "g"
+            FROM drafts
+        )
+        SELECT a."i" AS "a", b."i" AS "b"
+        FROM shapes a JOIN shapes b ON a."i" < b."i"
+        WHERE ST_Area(ST_Intersection(a."g", b."g")) > ${OVERLAP_TOLERANCE}`;
+    return rows.map((r) => [Number(r.a), Number(r.b)]);
+}
+
+/**
+ * Several zones drawn in one session, saved together ("Save All Zones").
+ *
+ * body: the place they share -- { cityId } / { city, createCity } for main
+ * zones, or { parentZoneId } for small zones of one main zone -- plus
+ * { zones: [{ name, color?, coordinates }] } and the optional shared settings
+ * (country, unit, codEnabled, codMinDeliveredOrders).
+ *
+ * Every draft is checked on its own (name, points, colour, crossed edges,
+ * name already used in the city), against the other drafts (same name,
+ * overlap) and against the saved zones (overlap, inside the main zone), each
+ * in a transaction that is rolled back. Any problem: nothing is saved and
+ * { errors: [{ index, name, message }] } names each draft to fix. Otherwise
+ * all are saved in one transaction.
+ *
+ * @returns {Promise<{zones: object[]} | {errors: {index: number, name: string, message: string}[]}>}
+ */
+export async function createZonesBulk(body = {}, { adminId = null } = {}) {
+    const drafts = Array.isArray(body.zones) ? body.zones : [];
+    if (!drafts.length) throw new ValidationError('Draw at least one zone');
+    if (drafts.length > MAX_BULK_ZONES) throw new ValidationError(`At most ${MAX_BULK_ZONES} zones at once`);
+
+    const parent = await resolveParentZone(body);
+    const cityRow = parent?.cityId ? { id: parent.cityId, name: parent.city } : await resolveZoneCity(body);
+    if (!cityRow) throw new ValidationError('Choose the city these zones are in');
+
+    const errors = new Map();
+    const fail = (i, message) => { if (!errors.has(i)) errors.set(i, message); };
+    const baseCount = await prisma.foodZone.count({ where: { cityId: cityRow.id, deletedAt: null } });
+    const shared = {
+        cityId: cityRow.id,
+        city: cityRow.name,
+        country: String(body.country || '').trim() || 'India',
+        unit: body.unit === 'miles' ? 'miles' : 'kilometer',
+        isActive: true,
+        parentZoneId: parent ? parent.id : null,
+        ...codFieldsForCreate(body),
+    };
+
+    // 1. Each draft on its own.
+    const prepared = [];
+    for (const [i, draft] of drafts.entries()) {
+        try {
+            const name = String(draft?.name ?? '').trim();
+            if (!name) throw new ValidationError('Zone name is required');
+            const coordinates = normalizeRing(draft?.coordinates);
+            if (coordinates.length < 3) throw new ValidationError('Draw at least 3 points for this zone');
+            const color = draft?.color !== undefined && draft?.color !== null && String(draft.color).trim() !== ''
+                ? normalizeZoneColor(draft.color)
+                : paletteColor(baseCount + i);
+            await assertUniqueZoneName(name, cityRow.id);
+            await assertRingIsSimple(coordinates);
+            prepared[i] = { ...shared, name, zoneName: name, serviceLocation: name, coordinates, color };
+        } catch (err) {
+            if (!(err instanceof ValidationError)) throw err;
+            fail(i, err.message);
+        }
+    }
+    const nameOf = (i) => prepared[i]?.name || String(drafts[i]?.name ?? '').trim() || `Zone ${i + 1}`;
+
+    // 2. Against each other.
+    const firstByName = new Map();
+    prepared.forEach((z, i) => {
+        if (!z) return;
+        const key = z.name.toLowerCase();
+        if (firstByName.has(key)) fail(i, `Another zone in this list is also called ${nameOf(firstByName.get(key))}`);
+        else firstByName.set(key, i);
+    });
+    const valid = prepared.map((z, i) => (z && !errors.has(i) ? i : -1)).filter((i) => i >= 0);
+    for (const [a, b] of await overlappingDrafts(valid.map((i) => ({ i, ring: prepared[i].coordinates })))) {
+        fail(b, `Overlaps ${nameOf(a)} in this list`);
+        fail(a, `Overlaps ${nameOf(b)} in this list`);
+    }
+
+    // 3. Against the saved zones, one draft at a time, rolled back.
+    for (const i of valid) {
+        if (errors.has(i)) continue;
+        try {
+            await prisma.$transaction(async (tx) => {
+                const row = await tx.foodZone.create({ data: prepared[i] });
+                await assertZoneShapes(tx, row.id);
+                throw ROLLBACK;
+            });
+        } catch (err) {
+            if (err === ROLLBACK) continue;
+            if (!(err instanceof ValidationError)) throw err;
+            fail(i, err.message);
+        }
+    }
+
+    if (errors.size) {
+        return {
+            errors: [...errors.entries()]
+                .sort(([a], [b]) => a - b)
+                .map(([index, message]) => ({ index, name: nameOf(index), message })),
+        };
+    }
+
+    // 4. All of them, together.
+    let current = -1;
+    let zones;
+    try {
+        zones = await prisma.$transaction(async (tx) => {
+            const rows = [];
+            for (const [i, data] of prepared.entries()) {
+                current = i;
+                const row = await tx.foodZone.create({ data });
+                await assertZoneShapes(tx, row.id);
+                await logZoneAudit({ action: 'zone_created', zoneId: row.id, adminId, after: pick(row, AUDITED_ZONE_FIELDS) }, tx);
+                rows.push(row);
+            }
+            return rows;
+        });
+    } catch (err) {
+        // Something saved in the meantime clashes with this draft.
+        if (!(err instanceof ValidationError)) throw err;
+        return { errors: [{ index: current, name: nameOf(current), message: err.message }] };
+    }
+
+    zoneWritten();
+    let restaurantsMoved = 0;
+    for (const z of zones) restaurantsMoved += await resortRestaurantsInFamily(z.id);
+    return { zones, restaurantsMoved };
 }

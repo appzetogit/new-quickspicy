@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom"
-import { MapPin, ArrowLeft, Save, X, Shapes, Search } from "lucide-react"
+import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus } from "lucide-react"
 import { adminAPI } from "@food/api"
 import CityPicker from "@food/components/admin/zones/CityPicker"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
@@ -67,9 +67,17 @@ export default function AddZone() {
   const [searchSuggestions, setSearchSuggestions] = useState([])
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [existingZones, setExistingZones] = useState([])
+  // New zone only: zones already drawn in this session, waiting for
+  // "Save All Zones". The one being drawn now is not in here.
+  const [drafts, setDrafts] = useState([])
+  // Server problems per draft, by draft key; "current" is the zone on the form.
+  const [draftErrors, setDraftErrors] = useState({})
+  const draftPolygonsRef = useRef([])
+  const draftKeyRef = useRef(0)
   // The colour this zone is drawn and saved in.
   const drawColor =
-    normalizeHex(formData.color) || ZONE_PALETTE[existingZones.length % ZONE_PALETTE.length].hex
+    normalizeHex(formData.color) ||
+    ZONE_PALETTE[(existingZones.length + drafts.length) % ZONE_PALETTE.length].hex
   // Map listeners outlive renders, so they read the colour from here.
   const drawColorRef = useRef(drawColor)
   drawColorRef.current = drawColor
@@ -375,6 +383,92 @@ export default function AddZone() {
       drawExistingZonesOnMap(window.google, mapInstanceRef.current)
     }
   }, [existingZones, mapLoading, formData.zoneType, formData.parentZoneId])
+
+  // Zones drawn earlier in this session, in their colours. Not editable; a
+  // click on one while drawing is a point of the new zone, as with saved ones.
+  useEffect(() => {
+    draftPolygonsRef.current.forEach((p) => p.setMap(null))
+    draftPolygonsRef.current = []
+    if (mapLoading || !mapInstanceRef.current || !window.google) return
+    const google = window.google
+    for (const d of drafts) {
+      const polygon = new google.maps.Polygon({
+        paths: d.coordinates.map((c) => ({ lat: Number(c.latitude), lng: Number(c.longitude) })),
+        strokeColor: d.color,
+        strokeOpacity: 0.95,
+        strokeWeight: draftErrors[d.key] ? 4 : 2,
+        fillColor: d.color,
+        fillOpacity: 0.3,
+        clickable: true,
+        zIndex: 2,
+      })
+      polygon.addListener("click", (event) => {
+        if (isDrawingRef.current) addPoint(event.latLng)
+      })
+      polygon.setMap(mapInstanceRef.current)
+      draftPolygonsRef.current.push(polygon)
+    }
+  }, [drafts, draftErrors, mapLoading])
+
+  const resetCurrentZone = () => {
+    clearDrawing()
+    setFormData((prev) => ({ ...prev, zoneName: "", color: "" }))
+    setHexDraft("")
+  }
+
+  // "Add Another Zone": the zone on the form joins the list, the form is
+  // cleared for the next one (next palette colour).
+  const addCurrentToDrafts = () => {
+    if (!formData.zoneName.trim()) return alert("Enter this zone's name first")
+    if (coordinatesRef.current.length < 3) return alert("Draw at least 3 points for this zone first")
+    if (hexDraft.trim() && !normalizeHex(hexDraft)) return alert("Zone colour must be a HEX code like #FF6B00")
+    draftKeyRef.current += 1
+    const key = `d${draftKeyRef.current}`
+    setDrafts((prev) => [
+      ...prev,
+      { key, name: formData.zoneName.trim(), color: drawColor, coordinates: coordinatesRef.current.map((c) => ({ ...c })) },
+    ])
+    // A fixed zone's old error moves with it only if the server says so again.
+    setDraftErrors((prev) => {
+      const { current, ...rest } = prev
+      return rest
+    })
+    resetCurrentZone()
+  }
+
+  // Back onto the form to fix it; whatever is on the form goes into the list.
+  const editDraft = (key) => {
+    const d = drafts.find((x) => x.key === key)
+    if (!d) return
+    const hasCurrent = formData.zoneName.trim() && coordinatesRef.current.length >= 3
+    if (!hasCurrent && (formData.zoneName.trim() || coordinatesRef.current.length)) {
+      if (!window.confirm("The zone on the form is not finished and will be discarded. Continue?")) return
+    }
+    let rest = drafts.filter((x) => x.key !== key)
+    if (hasCurrent) {
+      draftKeyRef.current += 1
+      rest = [...rest, { key: `d${draftKeyRef.current}`, name: formData.zoneName.trim(), color: drawColor, coordinates: coordinatesRef.current.map((c) => ({ ...c })) }]
+    }
+    setDrafts(rest)
+    clearDrawing()
+    setFormData((prev) => ({ ...prev, zoneName: d.name, color: d.color }))
+    setHexDraft(d.color)
+    setDraftErrors((prev) => {
+      const { [key]: moved, current, ...others } = prev
+      return moved ? { ...others, current: moved } : others
+    })
+    coordinatesRef.current = d.coordinates
+    setCoordinates(d.coordinates)
+    if (window.google && mapInstanceRef.current) drawExistingPolygon(window.google, mapInstanceRef.current, d.coordinates)
+  }
+
+  const removeDraft = (key) => {
+    setDrafts((prev) => prev.filter((x) => x.key !== key))
+    setDraftErrors((prev) => {
+      const { [key]: _gone, ...rest } = prev
+      return rest
+    })
+  }
 
   // A new colour repaints the zone being drawn straight away.
   useEffect(() => {
@@ -743,9 +837,64 @@ export default function AddZone() {
     )
   }
 
+  // "Save All Zones": the listed drafts plus the zone on the form (if any).
+  // The server saves all of them or none, naming each one to fix.
+  const handleSaveAll = async () => {
+    const isSmall = formData.zoneType === "small"
+    if (isSmall && !formData.parentZoneId) return alert("Pick the main zone these small zones are inside")
+    if (!isSmall && !formData.cityId && !formData.createCity) return alert("Pick the city these zones are in, or add it as a new city")
+    const hasCurrent = formData.zoneName.trim() || coordinatesRef.current.length > 0
+    if (hasCurrent && hexDraft.trim() && !normalizeHex(hexDraft)) return alert("Zone colour must be a HEX code like #FF6B00")
+    const list = [
+      ...drafts,
+      ...(hasCurrent
+        ? [{ key: "current", name: formData.zoneName.trim(), color: drawColor, coordinates: coordinatesRef.current }]
+        : []),
+    ]
+    try {
+      setLoading(true)
+      setDraftErrors({})
+      const body = {
+        country: formData.country,
+        unit: formData.unit || "kilometer",
+        ...(isSmall
+          ? { parentZoneId: formData.parentZoneId }
+          : formData.cityId
+            ? { cityId: formData.cityId }
+            : { city: formData.city.trim(), createCity: formData.createCity }),
+        codEnabled: formData.codEnabled === "on" ? true : formData.codEnabled === "off" ? false : null,
+        codMinDeliveredOrders: Number(formData.codMinDeliveredOrders) || 0,
+        zones: list.map((z) => ({
+          name: z.name,
+          color: z.color,
+          coordinates: z.coordinates.map((c) => ({ latitude: parseFloat(c.latitude), longitude: parseFloat(c.longitude) })),
+        })),
+      }
+      const response = await adminAPI.createZonesBulk(body)
+      alert(response?.data?.message || `${list.length} zones created`)
+      navigate("/admin/food/zone-setup")
+    } catch (error) {
+      const errors = error?.response?.data?.data?.errors
+      if (Array.isArray(errors) && errors.length) {
+        // Each problem against its zone; every draft stays as drawn.
+        setDraftErrors(Object.fromEntries(errors.filter((x) => list[x.index]).map((x) => [list[x.index].key, x.message])))
+        alert(
+          `${error.response.data.message}\n\n` +
+            errors.map((x) => `• ${x.name || `Zone ${x.index + 1}`}: ${x.message}`).join("\n"),
+        )
+      } else {
+        alert(error?.response?.data?.message || "Could not save the zones. Please try again.")
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
-    
+
+    if (!isEditMode && drafts.length > 0) return handleSaveAll()
+
     if (!formData.zoneName) {
       alert("Please enter a zone name")
       return
@@ -1146,8 +1295,55 @@ export default function AddZone() {
                         <span>Clear</span>
                       </button>
                     )}
+                    {!isEditMode && !isDrawing && coordinates.length >= 3 && (
+                      <button
+                        type="button"
+                        onClick={addCurrentToDrafts}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add Another Zone</span>
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {!isEditMode && (drafts.length > 0 || draftErrors.current) ? (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                      Zones in this list ({drafts.length})
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Saved together with the zone on the form when you press Save All Zones. Same city and settings for all.
+                    </p>
+                    <ul className="mt-3 space-y-2">
+                      {drafts.map((d) => (
+                        <li
+                          key={d.key}
+                          className={`rounded-xl border px-3 py-2 ${draftErrors[d.key] ? "border-red-300 bg-red-50" : "border-slate-200"}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300" style={{ backgroundColor: d.color }} />
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{d.name}</span>
+                            <span className="text-xs text-slate-500">{d.coordinates.length} pts</span>
+                            <button type="button" onClick={() => editDraft(d.key)} className="text-xs font-medium text-blue-700 hover:underline">
+                              Edit
+                            </button>
+                            <button type="button" onClick={() => removeDraft(d.key)} className="text-xs font-medium text-red-600 hover:underline">
+                              Remove
+                            </button>
+                          </div>
+                          {draftErrors[d.key] ? <p className="mt-1 text-xs text-red-700">{draftErrors[d.key]}</p> : null}
+                        </li>
+                      ))}
+                    </ul>
+                    {draftErrors.current ? (
+                      <p className="mt-3 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
+                        Zone on the form{formData.zoneName ? ` (${formData.zoneName})` : ""}: {draftErrors.current}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Editor Status</p>
@@ -1235,7 +1431,11 @@ export default function AddZone() {
                     </div>
                     <button
                       type="submit"
-                      disabled={loading || coordinates.length < 3 || !formData.zoneName || !formData.country}
+                      disabled={
+                        loading ||
+                        !formData.country ||
+                        (!isEditMode && drafts.length > 0 ? false : coordinates.length < 3 || !formData.zoneName)
+                      }
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-medium text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {loading ? (
@@ -1246,7 +1446,11 @@ export default function AddZone() {
                       ) : (
                         <>
                           <Save className="w-4 h-4" />
-                          <span>Save Zone</span>
+                          <span>
+                            {!isEditMode && drafts.length > 0
+                              ? `Save All Zones (${drafts.length + (formData.zoneName.trim() || coordinates.length ? 1 : 0)})`
+                              : "Save Zone"}
+                          </span>
                         </>
                       )}
                     </button>

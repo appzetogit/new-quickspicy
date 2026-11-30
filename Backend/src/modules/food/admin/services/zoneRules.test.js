@@ -5,7 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import {
-    createZone, deleteZone, getZoneById, getZoneDependencies, getZones, updateZone,
+    createZone, createZonesBulk, deleteZone, getZoneById, getZoneDependencies, getZones, updateZone,
 } from './adminZone.service.js';
 import { resolveRiderZones, setRiderServiceArea } from './adminRiderCohort.service.js';
 import { ZONE_PALETTE } from '../../shared/zoneColors.js';
@@ -285,4 +285,50 @@ test('a save based on an old copy of the zone is refused, not silently applied',
     assert.equal(second.zone.color, '#2E9D58');
 
     await assert.rejects(() => updateZone(zone.id, { name: 'x', expectedUpdatedAt: 'yesterday' }), /expectedUpdatedAt/);
+});
+
+test('Save All Zones: every bad draft is named and nothing is saved; a clean list saves together', async () => {
+    const city = `${tag} CityF`;
+    const { zone: anchor } = await addZone({ name: `${tag} F Anchor`, city, coordinates: rect(0.0, 0.0, 0.2, 0.2) });
+    const before = await prisma.foodZone.count({ where: { cityId: anchor.cityId, deletedAt: null } });
+    const bowtie = [
+        { latitude: lat0 + 0.6, longitude: lng0 + 0.6 }, { latitude: lat0 + 0.9, longitude: lng0 + 0.9 },
+        { latitude: lat0 + 0.6, longitude: lng0 + 0.9 }, { latitude: lat0 + 0.9, longitude: lng0 + 0.6 },
+    ];
+
+    const bad = await createZonesBulk({
+        cityId: anchor.cityId,
+        zones: [
+            { name: `${tag} F One`, coordinates: rect(0.3, 0.0, 0.5, 0.2) },          // 0 fine on its own...
+            { name: `${tag} F Two`, coordinates: rect(0.4, 0.1, 0.55, 0.3) },         // 1 ...but overlaps 0
+            { name: `${tag} f anchor`, coordinates: rect(0.0, 0.6, 0.2, 0.8) },       // 2 name taken in the city
+            { name: `${tag} F Bow`, coordinates: bowtie },                            // 3 crosses itself
+            { name: '', coordinates: rect(0.7, 0.0, 0.8, 0.1) },                      // 4 no name
+            { name: `${tag} F Hits`, coordinates: rect(0.1, 0.1, 0.3, 0.3) },         // 5 overlaps the saved zone
+            { name: `${tag} F Good`, color: '#abc', coordinates: rect(0.6, 0.3, 0.7, 0.4) }, // 6 fine
+        ],
+    });
+    const byIndex = Object.fromEntries(bad.errors.map((e) => [e.index, e.message]));
+    assert.deepEqual(Object.keys(byIndex).map(Number), [0, 1, 2, 3, 4, 5]);
+    assert.match(byIndex[0], /Overlaps .*F Two in this list/);
+    assert.match(byIndex[1], /Overlaps .*F One in this list/);
+    assert.match(byIndex[2], /already has a zone called/);
+    assert.match(byIndex[3], /crosses itself/);
+    assert.match(byIndex[4], /name is required/);
+    assert.match(byIndex[5], /cannot overlap.*F Anchor/);
+    assert.equal(await prisma.foodZone.count({ where: { cityId: anchor.cityId, deletedAt: null } }), before, 'nothing saved');
+
+    const good = await createZonesBulk({
+        cityId: anchor.cityId,
+        zones: [
+            { name: `${tag} F One`, coordinates: rect(0.3, 0.0, 0.5, 0.2) },
+            { name: `${tag} F Good`, color: '#abc', coordinates: rect(0.6, 0.3, 0.7, 0.4) },
+        ],
+    });
+    zones.unshift(...good.zones.map((z) => z.id));
+    assert.equal(good.zones.length, 2);
+    assert.equal(good.zones[0].color, ZONE_PALETTE[before % ZONE_PALETTE.length], 'no colour picked: next of the palette');
+    assert.equal(good.zones[1].color, '#AABBCC');
+    assert.equal(await prisma.foodZone.count({ where: { cityId: anchor.cityId, deletedAt: null } }), before + 2);
+    assert.equal((await auditOf({ zoneId: good.zones[0].id, action: 'zone_created' })).length, 1);
 });
