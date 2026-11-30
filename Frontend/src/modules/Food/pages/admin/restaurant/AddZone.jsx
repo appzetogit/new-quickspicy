@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { useNavigate, useParams, useSearchParams } from "react-router-dom"
+import { useNavigate, useParams } from "react-router-dom"
 import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus } from "lucide-react"
 import { adminAPI } from "@food/api"
 import CityPicker from "@food/components/admin/zones/CityPicker"
@@ -16,9 +16,8 @@ export default function AddZone() {
   const navigate = useNavigate()
   const { id } = useParams()
   const isEditMode = !!id && !window.location.pathname.includes('/view/')
-  // "Add small zone inside" on the zone list opens this page with ?parent=<main zone>.
-  const [searchParams] = useSearchParams()
-  const presetParent = !isEditMode ? searchParams.get("parent") || "" : ""
+  // Zones are flat (no zones inside zones), so a new zone never has a parent.
+  const presetParent = ""
   const mapRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const polygonRef = useRef(null)
@@ -184,8 +183,8 @@ export default function AddZone() {
                 : "",
           codMinDeliveredOrders: String(zoneData.codMinDeliveredOrders ?? 0),
           unit: zoneData.unit || "kilometer",
-          zoneType: zoneData.parentZoneId ? "small" : "main",
-          parentZoneId: zoneData.parentZoneId || "",
+          zoneType: "main",
+          parentZoneId: "",
           color: normalizeHex(zoneData.color) || "",
         })
         setHexDraft(normalizeHex(zoneData.color) || "")
@@ -499,7 +498,6 @@ export default function AddZone() {
 
   // Main zones a small zone can go in: zones with no main zone of their own,
   // other than the zone being edited.
-  const mainZoneOptions = existingZones.filter((z) => !z.parentZoneId && String(z._id || z.id) !== String(id || ""))
 
   useEffect(() => {
     return () => {
@@ -1085,28 +1083,6 @@ export default function AddZone() {
 
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">
-                    Zone type <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    value={formData.zoneType}
-                    onChange={(e) => handleInputChange("zoneType", e.target.value)}
-                    disabled={ownSmallZoneCount > 0}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100"
-                  >
-                    <option value="main">Zone (drawn on its own in the city)</option>
-                    <option value="small">Small zone (drawn inside another zone)</option>
-                  </select>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {ownSmallZoneCount > 0
-                      ? `This main zone has ${ownSmallZoneCount} small zone(s), so it stays a main zone.`
-                      : formData.zoneType === "small"
-                        ? "Orders from restaurants in a small zone go only to riders given this small zone. Blank settings follow the main zone."
-                        : "The usual choice: draw each area of the city as its own zone and group them into cohorts for riders. Small zones are only for splitting one zone."}
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">
                     Zone colour <span className="text-red-500">*</span>
                   </label>
                   <div className="flex items-center gap-2">
@@ -1156,41 +1132,20 @@ export default function AddZone() {
                   </p>
                 </div>
 
-                {formData.zoneType === "small" ? (
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">
-                      Main zone <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={formData.parentZoneId}
-                      onChange={(e) => handleInputChange("parentZoneId", e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      required
-                    >
-                      <option value="">Choose the main zone…</option>
-                      {mainZoneOptions.map((z) => (
-                        <option key={z._id || z.id} value={z._id || z.id}>
-                          {z.name}{z.cityRef?.name || z.city ? ` (${z.cityRef?.name || z.city})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Draw inside the main zone's thick outline and away from the other small zones (strong outlines). The city is the main zone's.
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">
-                      City <span className="text-red-500">*</span>
-                    </label>
-                    <CityPicker
-                      value={{ cityId: formData.cityId, name: formData.city, createCity: formData.createCity }}
-                      onChange={(c) =>
-                        setFormData((prev) => ({ ...prev, city: c.name, cityId: c.cityId, createCity: c.createCity }))
-                      }
-                    />
-                  </div>
-                )}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">
+                    City <span className="text-red-500">*</span>
+                  </label>
+                  <CityPicker
+                    value={{ cityId: formData.cityId, name: formData.city, createCity: formData.createCity }}
+                    onChange={(c) =>
+                      setFormData((prev) => ({ ...prev, city: c.name, cityId: c.cityId, createCity: c.createCity }))
+                    }
+                  />
+                  <p className="mt-1 text-xs text-slate-500">
+                    Each zone is drawn on its own in the city. Group zones for riders on the Cohorts page.
+                  </p>
+                </div>
 
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">

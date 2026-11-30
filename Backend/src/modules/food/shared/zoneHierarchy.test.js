@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { prisma } from '../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../utils/testIds.js';
 import { testPatch } from '../../../utils/testGeo.js';
-import { createZone, updateZone, deleteZone, getZones } from '../admin/services/adminZone.service.js';
+import { createZone, createZonesBulk, updateZone, deleteZone, getZones } from '../admin/services/adminZone.service.js';
 import { ridersOutsideZone } from './riderServiceArea.js';
 import { findZoneForPoint } from './zone.service.js';
 import {
+    invalidateZoneTree,
     effectiveZoneSettings, expandZoneFamilies, mainZoneIdOf, withMainZones, zoneFamilyIds, zoneMatch,
 } from './zoneHierarchy.js';
 import { offerCoversZone } from './offerRules.js';
@@ -47,10 +48,20 @@ let east;
 test.before(async () => {
     ({ zone: main } = await createZone({ name: `${tag} Main`, city: `${tag} City`, createCity: true, coordinates: patch.ring }));
     zones.push(main.id);
-    ({ zone: west } = await createZone({ name: `${tag} West`, parentZoneId: main.id, coordinates: rect(0.1, 0.1, 0.9, 0.45) }));
-    zones.push(west.id);
-    ({ zone: east } = await createZone({ name: `${tag} East`, parentZoneId: main.id, coordinates: rect(0.1, 0.55, 0.9, 0.9) }));
-    zones.push(east.id);
+    // Zones inside zones are no longer made through the admin, but rows made
+    // before (or data from elsewhere) still go through this code, so the old
+    // small zones are written straight to the table here.
+    const legacySmall = async (name, ring) => {
+        const z = await prisma.foodZone.create({
+            data: { name, cityId: main.cityId, city: main.city, coordinates: ring, parentZoneId: main.id },
+        });
+        invalidateZoneTree();
+        return z;
+    };
+    west = await legacySmall(`${tag} West`, rect(0.1, 0.1, 0.9, 0.45));
+    zones.unshift(west.id);
+    east = await legacySmall(`${tag} East`, rect(0.1, 0.55, 0.9, 0.9));
+    zones.unshift(east.id);
 });
 
 test.after(async () => {
@@ -82,27 +93,18 @@ test('a small zone takes its main zone\'s city and is listed as small', async ()
     assert.equal(mainRow.smallZoneCount, 2);
 });
 
-test('shapes: inside the main zone, no overlap, main zone keeps them, one level only', async () => {
+test('zones are flat: nothing can be drawn inside another zone', async () => {
     await assert.rejects(
-        () => createZone({ name: `${tag} Outside`, parentZoneId: main.id, coordinates: rect(0.5, 0.5, 1.5, 1.5) }),
-        /inside its main zone/,
+        () => createZone({ name: `${tag} Inside`, parentZoneId: main.id, coordinates: rect(0.4, 0.46, 0.6, 0.54) }),
+        /can't be drawn inside other zones/,
     );
     await assert.rejects(
-        () => createZone({ name: `${tag} Overlap`, parentZoneId: main.id, coordinates: rect(0.2, 0.3, 0.8, 0.7) }),
-        /cannot overlap/,
+        () => createZonesBulk({ parentZoneId: main.id, zones: [{ name: `${tag} Bulk Inside`, coordinates: rect(0.4, 0.46, 0.6, 0.54) }] }),
+        /can't be drawn inside other zones/,
     );
-    await assert.rejects(
-        () => createZone({ name: `${tag} Nested`, parentZoneId: west.id, coordinates: rect(0.2, 0.2, 0.3, 0.3) }),
-        /itself a small zone/,
-    );
-    // Shrinking the main zone so East falls outside it is refused, and rolled back.
-    await assert.rejects(() => updateZone(main.id, { coordinates: rect(0, 0, 1, 0.5) }), /still contain/);
-    const after = await prisma.foodZone.findUnique({ where: { id: main.id } });
-    assert.equal(after.coordinates.length, 4);
-    assert.equal(Number(after.coordinates[1].longitude), patch.ring[1].longitude);
-
+    await assert.rejects(() => updateZone(main.id, { parentZoneId: east.id }), /can't be drawn inside other zones/);
+    // An old zone with zones inside it still can't be deleted from under them.
     await assert.rejects(() => deleteZone(main.id), /has 2 small zones/);
-    await assert.rejects(() => updateZone(main.id, { parentZoneId: east.id }), /itself a small zone|small zones of its own/);
 });
 
 test('a point in a small zone resolves to it; its main zone is one step up', async () => {
@@ -200,30 +202,3 @@ test('a coupon for the main zone covers its small zones, not the other way round
     assert.equal(offerCoversZone(forWest, west.id, null, main.id), true);
 });
 
-test('drawing a small zone moves the restaurants inside it; deleting it moves them back', async () => {
-    // Between West and East: in the main zone only.
-    const r = await prisma.foodRestaurant.create({
-        data: {
-            restaurantName: `${tag} Restaurant`, ownerName: 'Owner', ownerPhone: uniquePhone('9'), status: 'approved',
-            zoneId: main.id, latitude: lat0 + 0.5, longitude: lng0 + 0.5,
-        },
-    });
-    restaurants.push(r.id);
-    const zoneOfR = async () => (await prisma.foodRestaurant.findUnique({ where: { id: r.id } })).zoneId;
-
-    const { zone: middle, restaurantsMoved } = await createZone({
-        name: `${tag} Middle`, parentZoneId: main.id, coordinates: rect(0.4, 0.46, 0.6, 0.54),
-    });
-    zones.unshift(middle.id);
-    assert.equal(restaurantsMoved, 1);
-    assert.equal(await zoneOfR(), middle.id);
-
-    // Switched off: back to the main zone.
-    await updateZone(middle.id, { isActive: false });
-    assert.equal(await zoneOfR(), main.id);
-    await updateZone(middle.id, { isActive: true });
-    assert.equal(await zoneOfR(), middle.id);
-
-    await deleteZone(middle.id);
-    assert.equal(await zoneOfR(), main.id, 'back to the main zone, not to no zone');
-});

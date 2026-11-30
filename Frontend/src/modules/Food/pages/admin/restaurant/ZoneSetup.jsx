@@ -255,17 +255,6 @@ export default function ZoneSetup() {
               >
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1">
-                    <div className="mb-1">
-                      {zone.parentZoneId ? (
-                        <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                          Small zone in {zone.parentZone?.name || "a main zone"}
-                        </span>
-                      ) : zone.smallZoneCount ? (
-                        <span className="inline-block rounded-full bg-orange-50 px-2 py-0.5 text-xs font-medium text-orange-700">
-                          Main zone · {zone.smallZoneCount} small zone{zone.smallZoneCount === 1 ? "" : "s"}
-                        </span>
-                      ) : null}
-                    </div>
                     <h3 className="text-lg font-semibold text-slate-900 mb-1 flex items-center gap-2">
                       <span
                         className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300"
@@ -275,15 +264,6 @@ export default function ZoneSetup() {
                       {zone.name || "Unnamed Zone"}
                     </h3>
                     <p className="text-sm text-slate-600">{zone.serviceLocation || "N/A"}</p>
-                    {!zone.parentZoneId ? (
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/admin/food/zone-setup/add?parent=${zone._id || zone.id}`)}
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
-                      >
-                        <Plus className="w-3 h-3" /> Add small zone inside
-                      </button>
-                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <button

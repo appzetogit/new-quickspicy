@@ -222,7 +222,7 @@ function CohortForm({ city, cohort, onClose, onSaved }) {
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <div className="space-y-2">
           <p className="text-sm text-slate-600">
-            Click zones on the map to add or remove them. Small zones are drawn on top of the zone they are inside. Grey zones are in another cohort or switched off.
+            Click zones on the map to add or remove them. Grey zones are in another cohort or switched off.
           </p>
           {loadingZones ? (
             <div className="flex h-[360px] items-center justify-center rounded-lg border border-slate-200 text-sm text-slate-500">
@@ -497,7 +497,7 @@ export default function Cohorts() {
           <Layers className="h-6 w-6 text-[#E64100]" />
           <div>
             <h1 className="text-xl font-semibold text-slate-900">Cohort Management</h1>
-            <p className="text-sm text-slate-600">Group two or more zones of a city (small zones too). Riders in a cohort get orders from its zones only.</p>
+            <p className="text-sm text-slate-600">Group two or more zones of a city. Riders in a cohort get orders from its zones only.</p>
           </div>
         </div>
         <select

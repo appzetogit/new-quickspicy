@@ -30,9 +30,11 @@ New admin endpoints, for the admin panel or any admin tool. All are under
 - DELETE takes `:id` out of its group. A group left with a single restaurant is dissolved.
 - Customers see the other outlets at `GET /food/restaurant/restaurants/:id/outlets`. List cards carry `outletCount`.
 
-## Main zones and small zones — `zone_setup` / `delivery_management`
+## Zones — `zone_setup` / `delivery_management`
 
-A zone with `parentZoneId` is a **small zone** inside a **main zone** (one level only). Customers order anywhere in the main zone. A small zone only decides which riders get an order: the restaurant's small zone, and only riders who serve it (never widened). Settings left blank on a small zone (COD, online payment, delivery/platform fee, surge, dispatch mode, home settings) follow the main zone, then the platform. Pausing a main zone pauses its small zones; coupons, banners, categories and incentive offers set on a main zone also cover its small zones; report zone filters on a main zone include its small zones.
+**Zones are flat (Dec 2026):** each city has its own zones, and cohorts group them for riders. A zone can't be drawn inside another: POST/PUT `/zones` and POST `/zones/bulk` with a non-null `parentZoneId` are 400 "Zones can't be drawn inside other zones. Draw it as a zone of its own and group zones with a cohort." (`parentZoneId: null` is still accepted.) Every small zone that existed was made a zone of its own by migration `20261202100000_flat_zones`; where it overlaps the zone it used to be inside, a point is matched to the smaller zone. The rest of this section describes the old small-zone rules, which only apply to rows that still have a `parentZoneId`.
+
+(Old rules.) A zone with `parentZoneId` is a **small zone** inside a **main zone** (one level only). Customers order anywhere in the main zone. A small zone only decides which riders get an order: the restaurant's small zone, and only riders who serve it (never widened). Settings left blank on a small zone (COD, online payment, delivery/platform fee, surge, dispatch mode, home settings) follow the main zone, then the platform. Pausing a main zone pauses its small zones; coupons, banners, categories and incentive offers set on a main zone also cover its small zones; report zone filters on a main zone include its small zones.
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|

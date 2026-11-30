@@ -66,7 +66,7 @@ export default function RiderZonePicker({ zones = [], mainZoneId, onMainZoneChan
   return (
     <div className="space-y-2">
       <select className={inputClass} value={mainZoneId || ""} onChange={(e) => pickMain(e.target.value)}>
-        <option value="">Choose a main zone…</option>
+        <option value="">Choose a zone…</option>
         {mains.map((z) => (
           <option key={idOf(z)} value={idOf(z)}>
             {z.name || z.zoneName}

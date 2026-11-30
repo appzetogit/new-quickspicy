@@ -79,28 +79,20 @@ const normalizeRing = (coordinates) =>
     }));
 
 /**
- * Main zones and small zones (see shared/zoneHierarchy.js).
+ * Zones are flat: each city has its own zones and cohorts group them. Zones
+ * inside zones (small zones) are no longer made; the ones that existed were
+ * turned into zones of their own (migration 20261202100000_flat_zones). The
+ * hierarchy code in shared/zoneHierarchy.js stays for any old row, but nothing
+ * new goes inside another zone.
  *
- * The parent a request names, checked: it must exist, be a main zone itself
- * (one level only), and not be the zone being saved. `undefined` = not sent,
- * null = "make this a main zone".
+ * `undefined` = not sent, null = "a zone of its own". Naming a zone to go
+ * inside is refused.
  */
 async function resolveParentZone(body, selfId = null, db = prisma) {
     if (!Object.prototype.hasOwnProperty.call(body, 'parentZoneId')) return undefined;
     const raw = body.parentZoneId;
     if (raw === null || raw === '' || raw === undefined) return null;
-    if (!isId(raw)) throw new ValidationError('Choose a valid main zone');
-    const id = String(raw);
-    if (selfId && id === String(selfId)) throw new ValidationError('A zone cannot be inside itself');
-    const parent = await db.foodZone.findUnique({
-        where: { id },
-        select: { id: true, name: true, parentZoneId: true, cityId: true, city: true, deletedAt: true },
-    });
-    if (!parent || parent.deletedAt) throw new ValidationError('That main zone no longer exists');
-    if (parent.parentZoneId) {
-        throw new ValidationError(`${parent.name} is itself a small zone. Pick a main zone.`);
-    }
-    return parent;
+    throw new ValidationError("Zones can't be drawn inside other zones. Draw it as a zone of its own and group zones with a cohort.");
 }
 
 /**
