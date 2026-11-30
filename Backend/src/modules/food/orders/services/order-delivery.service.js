@@ -34,6 +34,7 @@ import {
 import { refreshOrderEta, estimateDriveMinutes } from './eta.service.js';
 import { toFix } from '../../delivery/services/riderFix.js';
 import { applySalariedPayRuleSafely } from '../../delivery/services/salariedIncentive.service.js';
+import { riderZoneVerdicts, riderBlockText, COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
 
 /**
  * The restaurant fields the rider app needs.
@@ -386,6 +387,26 @@ async function assertCashLimitAllows(deliveryPartnerId, order) {
   }
 }
 
+/**
+ * Checked again when a rider accepts: their cohort may have changed, or the
+ * cohort been switched off, since the order was offered. A rider an admin
+ * assigned by hand (awaitingManualAt set; possibly an override with a reason)
+ * is not re-checked.
+ */
+async function assertRiderStillInCohort(orderId, partnerId) {
+  const row = await prisma.foodOrder.findUnique({
+    where: { id: orderId },
+    select: { zoneId: true, awaitingManualAt: true, restaurant: { select: { zoneId: true } } },
+  });
+  if (!row || row.awaitingManualAt) return;
+  const { blocked, cohort } = await riderZoneVerdicts(row.zoneId || row.restaurant?.zoneId, [partnerId]);
+  const reason = blocked.get(partnerId);
+  if (reason && COHORT_BLOCKS.has(reason)) {
+    logger.info(`Accept refused for order ${orderId} by rider ${partnerId}: ${riderBlockText(reason, cohort)}.`);
+    throw new ValidationError('This order is no longer in your delivery area. It will go to a rider of its own area.');
+  }
+}
+
 export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
   const identity = buildOrderIdentityFilter(orderId);
   if (!identity) throw new ValidationError('Order id required');
@@ -430,6 +451,7 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
   // Refuse before claiming the order, not after: a rider already at their cash
   // ceiling must not end up holding a cash trip they cannot be given.
   await assertCashLimitAllows(partnerId, { paymentMethod: requested.paymentMethod });
+  await assertRiderStillInCohort(id, partnerId);
 
   // Manual dispatch: an order in a manual zone can only be accepted by the rider
   // an admin assigned it to -- never picked up while unassigned.

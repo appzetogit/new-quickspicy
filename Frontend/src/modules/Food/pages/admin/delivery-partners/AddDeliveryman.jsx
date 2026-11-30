@@ -3,6 +3,7 @@ import { Link } from "react-router-dom"
 import { Loader2, Upload, CheckCircle2, AlertTriangle } from "lucide-react"
 import { adminAPI } from "@food/api"
 import RiderZonePicker from "@food/components/admin/zones/RiderZonePicker"
+import RiderCohortPicker, { zonesOfCohort } from "@food/components/admin/zones/RiderCohortPicker"
 
 /**
  * Add Deliveryman.
@@ -34,6 +35,7 @@ const empty = {
   phone: "",
   email: "",
   city: "",
+  cohortId: "",
   zoneId: "",
   serviceZoneIds: [],
   payType: "gig",
@@ -82,6 +84,7 @@ export default function AddDeliveryman() {
   // The rider's main zone; their small zones inside it are in form.zoneId /
   // form.serviceZoneIds.
   const [mainZoneId, setMainZoneId] = useState("")
+  const [cohorts, setCohorts] = useState([])
 
   useEffect(() => {
     adminAPI
@@ -110,7 +113,7 @@ export default function AddDeliveryman() {
     setForm((f) => ({
       ...f,
       [key]: value,
-      ...(key === "city" && value !== f.city ? { zoneId: "", serviceZoneIds: [] } : {}),
+      ...(key === "city" && value !== f.city ? { zoneId: "", serviceZoneIds: [], cohortId: "" } : {}),
     }))
     if (errors[key]) setErrors((e) => ({ ...e, [key]: "" }))
   }
@@ -129,6 +132,18 @@ export default function AddDeliveryman() {
     })
     return matches.length ? matches : zones
   }, [zones, cities, form.city])
+
+  // A rider in a cohort works in its zones, so only those are offered.
+  const chosenCohort = cohorts.find((c) => String(c.id) === String(form.cohortId)) || null
+  const zonesShown = useMemo(() => zonesOfCohort(zonesForCity, chosenCohort), [zonesForCity, chosenCohort])
+
+  const pickCohort = (cohortId, cohort) => {
+    setForm((f) => {
+      const keep = !cohort || zonesOfCohort(zonesForCity, cohort).some((z) => String(z.id || z._id) === String(mainZoneId))
+      if (!keep) setMainZoneId("")
+      return { ...f, cohortId, ...(keep ? {} : { zoneId: "", serviceZoneIds: [] }) }
+    })
+  }
 
   const validate = () => {
     const e = {}
@@ -242,9 +257,19 @@ export default function AddDeliveryman() {
                   <input className={input} value={form.city} onChange={(e) => set("city", e.target.value)} />
                 )}
               </Field>
+              <Field label="Cohort" hint="Riders in a cohort get orders from its zones only">
+                <RiderCohortPicker
+                  cities={cities}
+                  cityName={form.city}
+                  value={form.cohortId}
+                  onChange={pickCohort}
+                  onCohorts={setCohorts}
+                  inputClass={input}
+                />
+              </Field>
               <Field label="Zones" required={zones.length > 0} hint="">
                 <RiderZonePicker
-                  zones={zonesForCity}
+                  zones={zonesShown}
                   mainZoneId={mainZoneId}
                   onMainZoneChange={(id) => {
                     setMainZoneId(id)

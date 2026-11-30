@@ -130,6 +130,7 @@ export const ADMIN_SUBMENU_CATALOG = Object.freeze({
     system_settings: [
         entry(P('price-management'), 'Price Management'),
         entry(P('zone-setup'), 'Zone Setup'),
+        entry(P('cohorts'), 'Cohorts'),
         entry(P('cod-payments'), 'COD & User Payments'),
         entry(P('fee-settings'), 'Delivery & Platform Fee'),
         entry(P('broadcast-notification'), 'Broadcast Notification'),
@@ -209,9 +210,6 @@ export const ADMIN_SUBMENU_API_RULES = Object.freeze([
 
     // Delivery.
     rule('/delivery/join-requests', 'delivery_management', 'delivery-partners/join-request'),
-    // Rider cohorts were retired (main/small zones replaced them); the old
-    // endpoints still answer, under the Deliveryman List.
-    rule('/delivery/cohorts', 'delivery_management', 'delivery-partners', ['POST', 'PUT', 'PATCH', 'DELETE']),
     rule('/delivery/reviews', 'delivery_management', 'delivery-partners/reviews'),
     rule('/delivery/bonus', 'delivery_management', 'delivery-partners/bonus'),
     rule('/delivery/bonus-transactions', 'delivery_management', 'delivery-partners/bonus'),
@@ -235,6 +233,7 @@ export const ADMIN_SUBMENU_API_RULES = Object.freeze([
     rule('/offer-banners', 'banner_management', 'offer-banners', ['POST', 'PUT', 'PATCH', 'DELETE']),
     rule('/price-rules', 'system_settings', 'price-management', ['POST', 'PUT', 'PATCH', 'DELETE']),
     rule('/zones', 'system_settings', 'zone-setup', ['POST', 'PUT', 'PATCH', 'DELETE']),
+    rule('/cohorts', 'system_settings', 'cohorts', ['POST', 'PUT', 'PATCH', 'DELETE']),
     rule('/cod-settings', 'system_settings', 'cod-payments', ['POST', 'PUT', 'PATCH', 'DELETE']),
     rule('/fee-settings', 'system_settings', 'fee-settings', ['POST', 'PUT', 'PATCH', 'DELETE']),
     rule('/notifications/broadcast', 'system_settings', 'broadcast-notification'),

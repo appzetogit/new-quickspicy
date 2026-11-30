@@ -82,7 +82,8 @@ router.use(async (req, _res, next) => {
         // Prisma extension applies to every query on a city-bound model.
         // The zone picked in the admin header narrows what every screen shows.
         // The zone list itself is not narrowed, or the picker could never switch zones.
-        const zoneHeader = /^\/(zones|cities)(\/|$)/.test(req.path) ? null : req.headers['x-admin-zone'];
+        // Cohorts have their own city picker, so the header does not narrow them either.
+        const zoneHeader = /^\/(zones|cities|cohorts)(\/|$)/.test(req.path) ? null : req.headers['x-admin-zone'];
         const scope = await applyZoneView(await loadAdminScope(admin), admin, zoneHeader);
         req.adminScope = scope?.viewOnly ? null : scope;
         if (!scope) return next();
@@ -144,6 +145,9 @@ const resolveSectionFromRequest = (path = '', method = '') => {
     // Zones and price rules decide where the platform delivers and what every
     // customer pays: system settings, not everyday restaurant or food work.
     if (path.startsWith('/zones') || path.startsWith('/price-rules')) return 'system_settings';
+    // Cohorts are read by the rider form too (guarded on the routes); changing
+    // them is a system setting, like zones.
+    if (path.startsWith('/cohorts')) return String(method).toUpperCase() === 'GET' ? null : 'system_settings';
     if (path === '/restaurants' && String(method).toUpperCase() === 'GET') return null;
     if (/^\/restaurants\/[^/]+$/.test(path) && String(method).toUpperCase() === 'GET') return null;
     if (/^\/restaurants\/[^/]+\/analytics$/.test(path) && String(method).toUpperCase() === 'GET') return null;
@@ -689,13 +693,18 @@ router.get('/orders/:id/eligible-riders', manualDispatchController.getEligibleRi
 router.post('/orders/:id/assign-rider', manualDispatchController.assignRider);
 router.post('/orders/:id/unassign-rider', manualDispatchController.unassignRider);
 router.post('/orders/:id/assign-external-rider', manualDispatchController.assignOutsideRider);
-// ----- Rider cohorts and service areas -----
-// Above the /delivery/:id routes, which would otherwise take "cohorts" for a rider id.
-router.get('/delivery/cohorts', requireAdminPermission('delivery_management', 'view'), foundations.listRiderCohorts);
-router.post('/delivery/cohorts', requireAdminPermission('delivery_management', 'create'), foundations.createRiderCohort);
-router.patch('/delivery/cohorts/:id', requireAdminPermission('delivery_management', 'edit'), foundations.updateRiderCohort);
-router.delete('/delivery/cohorts/:id', requireAdminPermission('delivery_management', 'delete'), foundations.deleteRiderCohort);
-router.post('/delivery/cohorts/:id/riders', requireAdminPermission('delivery_management', 'edit'), foundations.addRidersToCohort);
+// ----- Cohorts (groups of main zones in a city) and rider service areas -----
+const cohortReaders = requireAnyAdminPermission([
+    { section: 'system_settings', action: 'view' },
+    { section: 'delivery_management', action: 'view' },
+]);
+router.get('/cohorts', cohortReaders, foundations.listCohorts);
+// Before /cohorts/:id, or "zones" is read as a cohort id.
+router.get('/cohorts/zones', cohortReaders, foundations.listCohortZoneOptions);
+router.get('/cohorts/:id', cohortReaders, foundations.getCohort);
+router.post('/cohorts', requireAdminPermission('system_settings', 'create'), foundations.createCohort);
+router.patch('/cohorts/:id', requireAdminPermission('system_settings', 'edit'), foundations.updateCohort);
+router.delete('/cohorts/:id', requireAdminPermission('system_settings', 'delete'), foundations.deleteCohort);
 router.patch('/delivery/:id/service-area', requireAdminPermission('delivery_management', 'edit'), foundations.setRiderServiceArea);
 router.get('/delivery/:id/documents', requireAdminPermission('delivery_management', 'view'), foundations.getRiderDocuments);
 router.patch('/delivery/:id/documents/:key', requireAdminPermission('delivery_management', 'edit'), foundations.reviewRiderDocument);

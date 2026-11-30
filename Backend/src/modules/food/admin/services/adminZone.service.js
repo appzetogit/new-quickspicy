@@ -554,6 +554,16 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
         await assertUniqueZoneName(nextName, data.cityId ?? existing.cityId, existing.id);
     }
     if (changed('coordinates')) await assertRingIsSimple(data.coordinates);
+    if (changed('cityId') || (changed('parentZoneId') && data.parentZoneId)) {
+        // A cohort groups main zones of one city: a zone in one cannot move city
+        // or go inside another zone until it is taken out of the cohort.
+        const cohort = await cohortHoldingZone(existing.id);
+        if (cohort) {
+            throw new ValidationError(
+                `${existing.name} is in cohort ${cohort.name} (${cohort.code}). Remove it from the cohort before ${changed('cityId') ? 'moving it to another city' : 'putting it inside another zone'}.`,
+            );
+        }
+    }
     const moved = changed('coordinates') || changed('cityId') || changed('parentZoneId');
 
     const zone = await prisma.$transaction(async (tx) => {
@@ -604,7 +614,7 @@ export async function getZoneDependencies(id) {
     });
     if (!zone || zone.deletedAt) return null;
 
-    const [riders, ongoingOrders, smallZones, restaurants] = await Promise.all([
+    const [riders, ongoingOrders, smallZones, restaurants, cohort] = await Promise.all([
         prisma.foodDeliveryPartner.count({
             where: { deletedAt: null, OR: [{ zoneId }, { serviceZoneIds: { has: zoneId } }] },
         }),
@@ -618,8 +628,19 @@ export async function getZoneDependencies(id) {
         // A small zone's restaurants go back to its main zone, so only a main
         // zone's restaurants stand in the way.
         zone.parentZoneId ? 0 : prisma.foodRestaurant.count({ where: { zoneId, deletedAt: null } }),
+        cohortHoldingZone(zoneId),
     ]);
-    return { zone, riders, ongoingOrders, smallZones, restaurants };
+    return { zone, riders, ongoingOrders, smallZones, restaurants, cohort };
+}
+
+/** The (not deleted) cohort a zone is in: { id, code, name }, or null. */
+async function cohortHoldingZone(zoneId) {
+    const link = await prisma.foodRiderCohortZone.findUnique({
+        where: { zoneId: String(zoneId) },
+        select: { cohort: { select: { id: true, code: true, name: true, deletedAt: true } } },
+    });
+    const c = link?.cohort;
+    return c && !c.deletedAt ? { id: c.id, code: c.code, name: c.name } : null;
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -651,6 +672,9 @@ export async function deleteZone(id, { adminId = null } = {}) {
     }
     if (deps.restaurants) {
         blockers.push(`${plural(deps.restaurants, 'restaurant')} ${isAre(deps.restaurants)} in it (move them to another zone first)`);
+    }
+    if (deps.cohort) {
+        blockers.push(`it is in cohort ${deps.cohort.name} (${deps.cohort.code}) (remove it from the cohort first)`);
     }
     if (blockers.length) {
         throw new ValidationError(`${zone.name} cannot be deleted yet: ${blockers.join('; ')}.`);

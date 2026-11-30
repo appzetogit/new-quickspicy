@@ -5,7 +5,7 @@ import { logger } from '../../../../utils/logger.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 import { runUnscoped } from '../../../../core/roles/adminScope.context.js';
-import { ridersOutsideZone } from '../../shared/riderServiceArea.js';
+import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort } from '../../shared/riderServiceArea.js';
 import { zoneFamilyIds } from '../../shared/zoneHierarchy.js';
 import {
   buildDeliverySocketPayload,
@@ -398,7 +398,7 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
   if (!candidates.length) return { ...meta, riders: [] };
 
   const ids = candidates.map((c) => c.id);
-  const [activeCounts, { maxActiveOrdersPerRider }, cashBlocked, wallets, todayCounts, outsideArea] = await Promise.all([
+  const [activeCounts, { maxActiveOrdersPerRider }, cashBlocked, wallets, todayCounts, verdicts] = await Promise.all([
     getRiderActiveOrderCounts(ids),
     getDispatchSettings(),
     orderCollectsCash(order) ? getCashBlockedPartnerIds(ids) : new Set(),
@@ -408,10 +408,11 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
       where: { dispatchDeliveryPartnerId: { in: ids }, orderStatus: 'delivered', deliveredAt: { gte: startOfTodayIst() } },
       _count: { _all: true },
     }),
-    // Riders whose home zone / cohort zones don't include a zone set to
-    // "riders from this zone only". Empty for every other zone.
-    ridersOutsideZone(zoneId || row.restaurant?.zoneId, ids),
+    // Riders not in the cohort of the order's zone, or who don't serve a
+    // small zone / a zone set to "riders from this zone only".
+    riderZoneVerdicts(zoneId || row.restaurant?.zoneId, ids),
   ]);
+  const { blocked: outsideArea, cohort } = verdicts;
   const cash = new Map([...wallets].map(([id, c]) => [id, c.cashInHand]));
   const today = new Map(todayCounts.map((c) => [c.dispatchDeliveryPartnerId, c._count._all]));
   const declined = new Set(
@@ -443,6 +444,9 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
       online,
       insideZone: isInside,
       servesZone,
+      // Why the rider is outside the zone's riders: another cohort, no cohort,
+      // the cohort switched off, or not given this small zone. Null when they serve it.
+      zoneBlock: servesZone ? null : riderBlockText(outsideArea.get(p.id), cohort),
       busy: atLimit,
       activeOrders,
       maxActiveOrders: maxActiveOrdersPerRider,
@@ -465,7 +469,7 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
   riders.sort(
     (a, b) => rank(a) - rank(b) || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || a.name.localeCompare(b.name),
   );
-  return { ...meta, riders };
+  return { ...meta, order: { ...meta.order, cohort }, riders };
 }
 
 // ---- assigning -------------------------------------------------------------------
@@ -538,7 +542,9 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
   }
   if ((!pick || pick.needsOverride) && !force) {
     throw new ValidationError(
-      pick && pick.insideZone && !pick.servesZone
+      pick && !pick.servesZone && pick.zoneBlock
+        ? `${pick.name}: ${pick.zoneBlock}. Assign anyway with a reason.`
+        : pick && pick.insideZone && !pick.servesZone
         ? `${pick.name} doesn't serve this zone (it takes its own riders only). Assign anyway with a reason.`
         : `${pick?.name || 'This rider'} is outside the zone right now. Assign anyway with a reason.`,
     );
@@ -575,6 +581,7 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
     },
   });
   if (!count) throw new ValidationError('This order was just assigned or accepted. Refresh and try again.');
+  await snapshotOrderCohort(row.id, row.zoneId || row.restaurant?.zoneId);
 
   if (previous) {
     await prisma.orderDispatchOffer.updateMany({

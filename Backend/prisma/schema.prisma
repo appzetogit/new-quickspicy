@@ -995,15 +995,17 @@ model FoodDeliveryPartner {
   city     String?
   state    String?
   /// The rider's home zone. Dispatch goes by distance, except in zones set to
-  /// ridersFromZoneOnly, which only take riders whose home zone or cohort
+  /// ridersFromZoneOnly, which only take riders whose home zone or service
   /// zones include them.
   zoneId   String? @db.VarChar(24)
   /// Other zones the rider serves besides zoneId: the small zones of their
   /// main zone they are given. Orders from a small zone only go to riders
   /// whose zoneId or serviceZoneIds include it.
   serviceZoneIds String[] @default([])
-  /// Retired: rider cohorts were replaced by main/small zones (Nov 2026). Kept
-  /// so old data is not lost; nothing reads it for dispatch any more.
+  /// The rider's cohort (FoodRiderCohort): a group of main zones in their city.
+  /// Orders from a zone in an active cohort only go to that cohort's riders; a
+  /// rider with no cohort only gets orders from zones in no cohort. One cohort
+  /// per rider; see shared/riderServiceArea.js.
   cohortId String? @db.VarChar(24)
   /// Gig riders earn per order. Salaried riders earn nothing per order for
   /// their first N deliveries of the IST day (the salary covers them), then
@@ -1097,6 +1099,7 @@ model FoodDeliveryPartner {
   @@index([referredById])
   @@index([availabilityStatus, status])
   @@index([zoneId])
+  @@index([cohortId])
   @@map("food_delivery_partners")
 }
 
@@ -1475,6 +1478,9 @@ model FoodOrder {
   userId        String  @db.VarChar(24)
   restaurantId  String  @db.VarChar(24)
   zoneId        String? @db.VarChar(24)
+  /// The cohort the order's zone was in when a rider was first given it. A
+  /// snapshot for reports: changing the cohort's zones later never rewrites it.
+  cohortId      String? @db.VarChar(24)
   transactionId String? @db.VarChar(24)
 
   customerName     String    @default("")
@@ -1681,6 +1687,7 @@ model FoodOrder {
   @@index([paymentStatus, createdAt(sort: Desc)])
   @@index([paymentMethod, createdAt(sort: Desc)])
   @@index([zoneId])
+  @@index([cohortId])
   @@map("food_orders")
 }
 
@@ -2315,8 +2322,9 @@ model FoodCity {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  zones  FoodZone[]
-  admins FoodAdminCity[]
+  zones        FoodZone[]
+  admins       FoodAdminCity[]
+  riderCohorts FoodRiderCohort[]
 
   @@map("food_cities")
 }
@@ -2429,6 +2437,7 @@ model FoodZone {
   topBanners              TopBanner[]
   foodLandingZoneSettings FoodLandingZoneSettings?
   deliveryPartners        FoodDeliveryPartner[]
+  cohortMembership        FoodRiderCohortZone?
 
   @@index([isActive, name])
   @@index([city, name])
@@ -2445,9 +2454,10 @@ model FoodZone {
 model FoodZoneAuditLog {
   id String @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
 
-  zoneId  String? @db.VarChar(24)
-  riderId String? @db.VarChar(24)
-  action  String  @db.VarChar(32)
+  zoneId   String? @db.VarChar(24)
+  riderId  String? @db.VarChar(24)
+  cohortId String? @db.VarChar(24)
+  action   String  @db.VarChar(32)
   adminId String? @db.VarChar(24)
   before  Json?
   after   Json?
@@ -2456,6 +2466,7 @@ model FoodZoneAuditLog {
 
   @@index([zoneId, createdAt(sort: Desc)])
   @@index([riderId, createdAt(sort: Desc)])
+  @@index([cohortId, createdAt(sort: Desc)])
   @@map("food_zone_audit_logs")
 }
 
@@ -4303,23 +4314,52 @@ model FoodVertical {
   @@map("food_verticals")
 }
 
-/// A group of riders (by shift, vehicle, region ...). Admin assigns riders to
-/// a cohort and the cohort to the zones it may serve.
+/// A cohort: two or more main zones of one city run together. Its riders get
+/// orders from every zone in it (and their small zones) and from no zone of
+/// another cohort. A zone is in at most one cohort (FoodRiderCohortZone).
+/// Deleting one archives it (deletedAt) and frees its zones.
 model FoodRiderCohort {
   id String @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
 
-  name        String   @unique
-  description String   @default("")
-  /// FoodZone ids this cohort serves. Empty means no zone restriction.
-  zoneIds     String[] @default([])
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
+  /// "CHT001", from a sequence: never reused, never changed by a rename.
+  code   String    @unique @default(dbgenerated("('CHT'::text || lpad((nextval('food_rider_cohort_code_seq'::regclass))::text, 3, '0'::text))")) @db.VarChar(32)
+  /// Null only on the cohorts retired in Nov 2026 (all archived).
+  cityId String?   @db.VarChar(24)
+  city   FoodCity? @relation(fields: [cityId], references: [id])
+
+  /// Unique within its city among cohorts not deleted (checked by the service).
+  name        String
+  description String    @default("")
+  /// Legacy: zones of the cohorts retired in Nov 2026. Membership now lives in
+  /// FoodRiderCohortZone; nothing reads this.
+  zoneIds     String[]  @default([])
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  deletedAt   DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  zones FoodRiderCohortZone[]
+
   @@index([isActive, sortOrder])
+  @@index([cityId, deletedAt])
   @@map("food_rider_cohorts")
+}
+
+/// Which cohort a zone is in. One row per zone, so the database itself stops
+/// two cohorts from holding the same zone. Only main zones are put in cohorts.
+model FoodRiderCohortZone {
+  zoneId   String @id @db.VarChar(24)
+  cohortId String @db.VarChar(24)
+
+  createdAt DateTime @default(now())
+
+  zone   FoodZone        @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  cohort FoodRiderCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+
+  @@index([cohortId])
+  @@map("food_rider_cohort_zones")
 }
 
 /// A cart someone shared by link. A snapshot: who opens the link gets the

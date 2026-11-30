@@ -49,6 +49,8 @@ const ZONED = {
     // it is exactly what a city's sub-admin is for.
     foodRestaurant: (s) => ({ OR: [{ zoneId: inZones(s) }, { pendingZoneId: inZones(s) }] }),
     foodDeliveryPartner: (s) => riderInScope(s),
+    // A cohort belongs to one city (it groups that city's main zones).
+    foodRiderCohort: (s) => ({ cityId: { in: s.cityIds } }),
     foodRestaurantProfileChange: (s) => ({
         restaurant: { OR: [{ zoneId: inZones(s) }, { pendingZoneId: inZones(s) }] },
     }),
@@ -140,6 +142,7 @@ export const createAllowed = (model, data, scope) => {
     const name = delegateName(model);
     const zones = new Set(scope.zoneIds);
     if (name === 'foodZone') return scope.cityIds.includes(data?.cityId ?? connectedId(data, 'cityRef'));
+    if (name === 'foodRiderCohort') return scope.cityIds.includes(data?.cityId ?? connectedId(data, 'city'));
     if (name === 'foodRestaurant') {
         return [data?.zoneId ?? connectedId(data, 'zone'), data?.pendingZoneId ?? connectedId(data, 'pendingZone')]
             .some((id) => zones.has(id));

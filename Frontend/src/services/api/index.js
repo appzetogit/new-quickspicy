@@ -1002,15 +1002,21 @@ export const adminAPI = {
       params: { limit: 1000, ...params },
       contextModule: "admin",
     }),
-  /** Rider cohorts: { cohorts: [{ id, name, description, zoneIds, zones, isActive, riderCount }] }. Query: includeInactive */
-  getRiderCohorts: (params = {}) =>
-    apiClient.get("/food/admin/delivery/cohorts", { params, contextModule: "admin" }),
-  createRiderCohort: (body) =>
-    apiClient.post("/food/admin/delivery/cohorts", body ?? {}, { contextModule: "admin" }),
-  updateRiderCohort: (id, body) =>
-    apiClient.patch(`/food/admin/delivery/cohorts/${String(id)}`, body ?? {}, { contextModule: "admin" }),
-  deleteRiderCohort: (id) =>
-    apiClient.delete(`/food/admin/delivery/cohorts/${String(id)}`, { contextModule: "admin" }),
+  /**
+   * Cohorts: groups of two or more main zones of a city. Query: cityId,
+   * search (name or code), status ('active' | 'inactive').
+   * -> { city, totals: { total, active, inactive }, cohorts: [{ id, code, name, zones, riderCount, isActive, updatedAt }] }
+   */
+  getCohorts: (params = {}) => apiClient.get("/food/admin/cohorts", { params, contextModule: "admin" }),
+  /** One cohort with its riders and change history. */
+  getCohort: (id) => apiClient.get(`/food/admin/cohorts/${String(id)}`, { contextModule: "admin" }),
+  /** A city's main zones for the cohort form: boundary, cohort it is in, selectable. Query: cityId, cohortId */
+  getCohortZoneOptions: (params = {}) => apiClient.get("/food/admin/cohorts/zones", { params, contextModule: "admin" }),
+  /** Body: { cityId, name, description, zoneIds, isActive } */
+  createCohort: (body) => apiClient.post("/food/admin/cohorts", body ?? {}, { contextModule: "admin" }),
+  /** Body: any of { name, description, zoneIds, isActive }, plus expectedUpdatedAt. */
+  updateCohort: (id, body) => apiClient.patch(`/food/admin/cohorts/${String(id)}`, body ?? {}, { contextModule: "admin" }),
+  deleteCohort: (id) => apiClient.delete(`/food/admin/cohorts/${String(id)}`, { contextModule: "admin" }),
   /** Restaurant report (admin). */
   getRestaurantReport: (params = {}) =>
     apiClient.get("/food/admin/reports/restaurants", {

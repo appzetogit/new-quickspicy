@@ -65,6 +65,7 @@ export default function ZoneSetup() {
       if (deps.riders) reasons.push(`${deps.riders} rider(s) assigned to it`)
       if (deps.ongoingOrders) reasons.push(`${deps.ongoingOrders} order(s) still in progress`)
       if (deps.restaurants) reasons.push(`${deps.restaurants} restaurant(s) in it`)
+      if (deps.cohort) reasons.push(`it is in cohort ${deps.cohort.name} (${deps.cohort.code})`)
       alert(`${deps.name} cannot be deleted yet:\n- ${reasons.join("\n- ")}\n\nMove or finish these first.`)
       return
     }

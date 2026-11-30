@@ -16,32 +16,56 @@ import {
 } from './order.helpers.js';
 import { fetchDrivingRoute } from '../utils/googleMaps.js';
 import { parseGeoPoint } from '../../shared/geo.utils.js';
-import { ridersOutsideZone } from '../../shared/riderServiceArea.js';
+import { riderZoneVerdicts, snapshotOrderCohort } from '../../shared/riderServiceArea.js';
 import { loadZoneTree } from '../../shared/zoneHierarchy.js';
 
 /**
- * Orders already alerted for "no rider in the small zone", so a run of dispatch
- * attempts on one order does not repeat it. Per process, pruned after an hour.
+ * Orders already alerted for "no rider in the small zone / cohort", so a run of
+ * dispatch attempts on one order does not repeat it. Per process, pruned after
+ * an hour.
  */
 const noRiderAlerted = new Map();
 const NO_RIDER_ALERT_TTL_MS = 60 * 60 * 1000;
 
-async function alertNoRiderInSmallZone(orderId, order, zoneId) {
+/**
+ * Tells admins at once when an order can only go to some riders (a small zone's
+ * or a cohort's) and none of them can take it, instead of only after the
+ * 5-minute unassigned alert: these orders are never widened to other riders.
+ * A switched-off cohort blocks automatic assignment outright.
+ */
+async function alertNoServingRider(orderId, order, zoneId, cohort) {
   if (!zoneId) return;
   const zone = (await loadZoneTree(zoneId)).get(String(zoneId));
-  if (!zone?.parentZoneId) return;
+  if (!cohort && !zone?.parentZoneId) return;
   const now = Date.now();
   for (const [key, at] of noRiderAlerted) if (now - at > NO_RIDER_ALERT_TTL_MS) noRiderAlerted.delete(key);
   if (noRiderAlerted.has(String(orderId))) return;
   noRiderAlerted.set(String(orderId), now);
 
-  const zoneName = zone.zoneName || zone.name || 'its small zone';
-  logger.warn(`[Dispatch] No rider online in small zone ${zoneName} for order ${orderId}.`);
+  const ref = `Order #${order.order_id || orderId}`;
+  let title;
+  let body;
+  let type;
+  if (cohort && !cohort.isActive) {
+    title = `Cohort ${cohort.name} is switched off`;
+    body = `${ref} is waiting: its zone is in cohort ${cohort.name} (${cohort.code}), which is switched off, so no rider is offered it automatically. Assign one by hand or switch the cohort back on.`;
+    type = 'admin_alert_cohort_inactive';
+  } else if (cohort) {
+    title = `No rider available in cohort ${cohort.name}`;
+    body = `${ref} is waiting: no rider of cohort ${cohort.name} (${cohort.code}) who can take it is online nearby. Orders are not sent to other cohorts' riders, so assign one by hand if needed.`;
+    type = 'admin_alert_no_cohort_rider';
+  } else {
+    const zoneName = zone.zoneName || zone.name || 'its small zone';
+    title = `No rider online in ${zoneName}`;
+    body = `${ref} is waiting: no rider who serves ${zoneName} is online nearby. Orders are not sent to other zones' riders, so assign one by hand if needed.`;
+    type = 'admin_alert_no_zone_rider';
+  }
+  logger.warn(`[Dispatch] ${title} (order ${orderId}).`);
   try {
     await notifyOwnersSafely([{ ownerType: 'ADMIN', ownerId: 'GLOBAL' }], {
-      title: `No rider online in ${zoneName}`,
-      body: `Order #${order.order_id || orderId} is waiting: no rider who serves ${zoneName} is online nearby. Orders are not sent to other zones' riders, so assign one by hand if needed.`,
-      data: { type: 'admin_alert_no_zone_rider', orderId: String(orderId), zoneId: String(zoneId) },
+      title,
+      body,
+      data: { type, orderId: String(orderId), zoneId: String(zoneId), ...(cohort ? { cohortId: cohort.id } : {}) },
     });
   } catch (err) {
     logger.warn(`Admin notification failed: ${err.message}`);
@@ -542,15 +566,16 @@ export async function tryAutoAssign(orderId, options = {}) {
       );
     }
 
-    // A zone set to "riders from this zone only" skips riders whose home zone
-    // and cohort zones do not include it. Other zones go by distance alone.
+    // A zone in a cohort only takes that cohort's riders (none at all while the
+    // cohort is switched off); a small zone or one set to "riders from this
+    // zone only" skips riders who don't serve it. Other zones go by distance
+    // alone. See shared/riderServiceArea.js.
     const orderZoneId = row.zoneId || row.restaurant?.zoneId;
-    const outsideZone = await ridersOutsideZone(orderZoneId, candidateIds);
-    // A small zone never widens to other riders, so say so straight away when
-    // none of its riders is online near the restaurant, instead of only after
-    // the 5-minute unassigned alert.
+    const { blocked: outsideZone, cohort } = await riderZoneVerdicts(orderZoneId, candidateIds);
+    // These orders never widen to other riders, so say so straight away when
+    // none of the riders who may take it is near the restaurant.
     if (partners.length === 0 || partners.every((p) => outsideZone.has(String(p.partnerId)))) {
-      await alertNoRiderInSmallZone(id, order, orderZoneId);
+      await alertNoServingRider(id, order, orderZoneId, cohort);
     }
 
     // Nearest first (listNearbyOnlineDeliveryPartners sorts by distance).
@@ -601,6 +626,8 @@ export async function tryAutoAssign(orderId, options = {}) {
       logger.info(`tryAutoAssign: order ${id} was taken during dispatch -- leaving it.`);
       return order;
     }
+    // The cohort its zone is in now, kept on the order for reports.
+    if (cohort) await snapshotOrderCohort(id, orderZoneId);
 
     logger.info(
       `Offering order ${id} to rider ${next.partnerId} (${next.distanceKm.toFixed(2)} km, round ${round}) for ${riderAcceptWindowSeconds}s.`,

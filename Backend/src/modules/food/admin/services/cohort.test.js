@@ -1,0 +1,271 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { prisma } from '../../../../config/prisma.js';
+import { uniquePhone } from '../../../../utils/testIds.js';
+import * as cohorts from './cohort.service.js';
+import { getZoneDependencies } from './adminZone.service.js';
+import { getRiderServiceArea } from './adminRiderCohort.service.js';
+import { riderZoneVerdicts, ridersOutsideZone, RIDER_BLOCK } from '../../shared/riderServiceArea.js';
+import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
+
+/**
+ * Cohorts (Cohort user stories, Dec 2026): two or more main zones of a city,
+ * each zone in one cohort at most, riders mapped to one cohort, and dispatch
+ * offering a cohort zone's orders to that cohort's riders only.
+ */
+const tag = `QA TEST Cohort ${Date.now()}`;
+const created = { cities: [], zones: [], riders: [], cohorts: [] };
+
+const square = (lat, lng, d = 0.01) => [
+    { latitude: lat, longitude: lng },
+    { latitude: lat + d, longitude: lng },
+    { latitude: lat + d, longitude: lng + d },
+    { latitude: lat, longitude: lng + d },
+];
+
+let cityA;
+let cityB;
+let lat = 16.1;
+
+const makeCity = async (name) => {
+    const city = await prisma.foodCity.create({ data: { name: `${tag} ${name}`, nameKey: `${tag} ${name}`.toLowerCase() } });
+    created.cities.push(city.id);
+    return city;
+};
+
+const makeZone = async (name, city, extra = {}) => {
+    lat += 0.05;
+    const zone = await prisma.foodZone.create({
+        data: { name: `${tag} ${name}`, cityId: city.id, city: city.name, coordinates: square(lat, 80.1), ...extra },
+    });
+    if (extra.parentZoneId) created.zones.unshift(zone.id);
+    else created.zones.push(zone.id);
+    invalidateZoneTree();
+    return zone;
+};
+
+const makeRider = async (data = {}) => {
+    const rider = await prisma.foodDeliveryPartner.create({
+        data: { name: `${tag} Rider`, phone: uniquePhone('8'), status: 'approved', city: cityA.name, ...data },
+    });
+    created.riders.push(rider.id);
+    return rider;
+};
+
+const create = async (body) => {
+    const { cohort } = await cohorts.createCohort({ cityId: cityA.id, ...body });
+    created.cohorts.push(cohort.id);
+    return cohort;
+};
+
+test.before(async () => {
+    cityA = await makeCity('Markapuram');
+    cityB = await makeCity('Cumbum');
+});
+
+test.after(async () => {
+    await prisma.foodZoneAuditLog.deleteMany({ where: { cohortId: { in: created.cohorts } } });
+    await prisma.foodZoneAuditLog.deleteMany({ where: { riderId: { in: created.riders } } });
+    await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.riders } } });
+    await prisma.foodRiderCohort.deleteMany({ where: { id: { in: created.cohorts } } });
+    await prisma.foodZone.deleteMany({ where: { id: { in: created.zones } } });
+    await prisma.foodCity.deleteMany({ where: { id: { in: created.cities } } });
+});
+
+test('a cohort needs a city, a name and two active main zones of that city', async () => {
+    const north = await makeZone('North', cityA);
+    const east = await makeZone('East', cityA);
+    const off = await makeZone('Off', cityA, { isActive: false });
+    const small = await makeZone('North Small', cityA, { parentZoneId: north.id });
+    const elsewhere = await makeZone('Cumbum Main', cityB);
+
+    await assert.rejects(() => cohorts.createCohort({ name: 'X', zoneIds: [north.id, east.id] }), /Please select a city/);
+    await assert.rejects(() => cohorts.createCohort({ cityId: cityA.id, name: ' ', zoneIds: [north.id, east.id] }), /Cohort name is required/);
+    await assert.rejects(() => create({ name: `${tag} One`, zoneIds: [north.id] }), /minimum of two zones/);
+    await assert.rejects(() => create({ name: `${tag} None`, zoneIds: [] }), /minimum of two zones/);
+    await assert.rejects(() => create({ name: `${tag} Dup`, zoneIds: [north.id, north.id] }), /minimum of two zones/, 'duplicates fold');
+    await assert.rejects(() => create({ name: `${tag} City`, zoneIds: [north.id, elsewhere.id] }), /not .*Markapuram/);
+    await assert.rejects(() => create({ name: `${tag} Off`, zoneIds: [north.id, off.id] }), /switched off/);
+    await assert.rejects(() => create({ name: `${tag} Small`, zoneIds: [north.id, small.id] }), /small zone/);
+
+    const c = await create({ name: `${tag} North-East`, zoneIds: [north.id, east.id] });
+    assert.match(c.code, /^CHT\d{3,}$/);
+    assert.equal(c.cityId, cityA.id);
+    assert.equal(c.zoneCount, 2);
+    assert.equal(c.isActive, true);
+
+    await assert.rejects(() => create({ name: `${tag} north-east`, zoneIds: [off.id, small.id] }), /already exists/);
+    // The same name is fine in another city.
+    const west = await makeZone('B West', cityB);
+    const { cohort: other } = await cohorts.createCohort({ cityId: cityB.id, name: `${tag} North-East`, zoneIds: [elsewhere.id, west.id] });
+    created.cohorts.push(other.id);
+
+    // A zone is in one cohort only.
+    const south = await makeZone('South', cityA);
+    await assert.rejects(() => create({ name: `${tag} East-South`, zoneIds: [east.id, south.id] }), /East Zone is already assigned to .*North-East/);
+
+    const options = await cohorts.listCohortZoneOptions({ cityId: cityA.id });
+    const eastOpt = options.zones.find((z) => z.id === east.id);
+    assert.equal(eastOpt.selectable, false);
+    assert.equal(eastOpt.cohort.id, c.id);
+    assert.ok(!options.zones.some((z) => z.id === small.id), 'main zones only');
+    assert.ok(!options.zones.some((z) => z.id === elsewhere.id), "that city's zones only");
+
+    const list = await cohorts.listCohorts({ cityId: cityA.id });
+    assert.deepEqual(list.totals, { total: 1, active: 1, inactive: 0 });
+    assert.equal((await cohorts.listCohorts({ cityId: cityA.id, search: c.code })).cohorts.length, 1);
+});
+
+test('editing: rename keeps the code, at least two zones stay, an old copy is refused', async () => {
+    const a = await makeZone('Central', cityA);
+    const b = await makeZone('Main', cityA);
+    const extra = await makeZone('Extra', cityA);
+    const c = await create({ name: `${tag} Central`, zoneIds: [a.id, b.id] });
+
+    const renamed = await cohorts.updateCohort(c.id, { name: `${tag} Central-Main`, expectedUpdatedAt: c.updatedAt });
+    assert.equal(renamed.cohort.code, c.code);
+    assert.deepEqual(renamed.cohort.zoneIds.sort(), [a.id, b.id].sort());
+    assert.equal(renamed.changes.renamed, true);
+
+    await assert.rejects(
+        () => cohorts.updateCohort(c.id, { name: `${tag} Stale`, expectedUpdatedAt: c.updatedAt }),
+        /Someone else saved this cohort/,
+    );
+    await assert.rejects(() => cohorts.updateCohort(c.id, { zoneIds: [a.id] }), /minimum of two zones/);
+    await assert.rejects(() => cohorts.updateCohort(c.id, { zoneIds: [] }), /minimum of two zones/);
+
+    const added = await cohorts.updateCohort(c.id, { zoneIds: [a.id, b.id, extra.id] });
+    assert.equal(added.cohort.zoneCount, 3);
+    assert.equal(added.changes.zonesAdded, 1);
+    const removed = await cohorts.updateCohort(c.id, { zoneIds: [a.id, extra.id] });
+    assert.equal(removed.changes.zonesRemoved, 1);
+    // The removed zone is free again.
+    const freed = (await cohorts.listCohortZoneOptions({ cityId: cityA.id })).zones.find((z) => z.id === b.id);
+    assert.equal(freed.selectable, true);
+
+    const off = await cohorts.updateCohort(c.id, { isActive: false });
+    assert.equal(off.cohort.isActive, false);
+    assert.equal(off.changes.deactivated, true);
+
+    const { history } = await cohorts.getCohort(c.id);
+    const actions = history.map((h) => h.action);
+    for (const a2 of ['cohort_created', 'cohort_renamed', 'cohort_zones_changed', 'cohort_deactivated']) {
+        assert.ok(actions.includes(a2), `${a2} logged`);
+    }
+});
+
+test('dispatch: a cohort zone only goes to its own riders; other zones by the usual rules', async () => {
+    const north = await makeZone('D North', cityA);
+    const east = await makeZone('D East', cityA);
+    const south = await makeZone('D South', cityA);
+    const west = await makeZone('D West', cityA);
+    const loose = await makeZone('D Loose', cityA);
+    const eastSmall = await makeZone('D East Small', cityA, { parentZoneId: east.id });
+    const a = await create({ name: `${tag} D Cohort A`, zoneIds: [north.id, east.id] });
+    const b = await create({ name: `${tag} D Cohort B`, zoneIds: [south.id, west.id] });
+
+    const ravi = await makeRider({ cohortId: a.id, zoneId: north.id });
+    const ramesh = await makeRider({ cohortId: b.id, zoneId: south.id });
+    const none = await makeRider({ zoneId: loose.id });
+    const ids = [ravi.id, ramesh.id, none.id];
+
+    // Ravi (A) can take North and East, not South or West.
+    const atNorth = await riderZoneVerdicts(north.id, ids);
+    assert.equal(atNorth.cohort.id, a.id);
+    assert.equal(atNorth.blocked.has(ravi.id), false);
+    assert.equal(atNorth.blocked.get(ramesh.id), RIDER_BLOCK.OTHER_COHORT);
+    assert.equal(atNorth.blocked.get(none.id), RIDER_BLOCK.NO_COHORT);
+    assert.equal((await ridersOutsideZone(east.id, ids)).has(ravi.id), false, 'any zone of the cohort');
+    assert.equal((await ridersOutsideZone(west.id, ids)).has(ravi.id), true);
+    assert.equal((await ridersOutsideZone(south.id, ids)).has(ramesh.id), false);
+
+    // A zone in no cohort: not limited by cohorts.
+    assert.equal((await ridersOutsideZone(loose.id, ids)).size, 0);
+
+    // A small zone inside a cohort's main zone: cohort riders given that small zone.
+    const small = await riderZoneVerdicts(eastSmall.id, ids);
+    assert.equal(small.cohort.id, a.id, 'through its main zone');
+    assert.equal(small.blocked.get(ravi.id), RIDER_BLOCK.NOT_IN_ZONE);
+    await prisma.foodDeliveryPartner.update({ where: { id: ravi.id }, data: { zoneId: eastSmall.id } });
+    assert.equal((await ridersOutsideZone(eastSmall.id, [ravi.id])).size, 0);
+
+    // A switched-off cohort takes nobody.
+    await cohorts.updateCohort(a.id, { isActive: false });
+    const offed = await riderZoneVerdicts(north.id, ids);
+    assert.equal(offed.blocked.get(ravi.id), RIDER_BLOCK.COHORT_INACTIVE);
+    await cohorts.updateCohort(a.id, { isActive: true });
+
+    // Zone membership changes apply to the next check.
+    await cohorts.updateCohort(b.id, { zoneIds: [south.id, west.id, loose.id] });
+    assert.equal((await ridersOutsideZone(loose.id, [none.id])).has(none.id), true);
+    assert.equal((await ridersOutsideZone(loose.id, [ramesh.id])).size, 0);
+    await cohorts.updateCohort(b.id, { zoneIds: [south.id, west.id] });
+
+    // The rider app sees its cohort and the cohort's zones.
+    await prisma.foodDeliveryPartner.update({ where: { id: ravi.id }, data: { zoneId: north.id } });
+    const area = await getRiderServiceArea(ravi.id);
+    assert.equal(area.cohort.id, a.id);
+    assert.ok(area.zones.some((z) => z.id === east.id && z.fromCohort));
+});
+
+test('riders: cohort in their city, switched on, not changed under another admin', async () => {
+    const z1 = await makeZone('R One', cityA);
+    const z2 = await makeZone('R Two', cityA);
+    const z3 = await makeZone('R Three', cityA);
+    const z4 = await makeZone('R Four', cityA);
+    const b1 = await makeZone('R B One', cityB);
+    const b2 = await makeZone('R B Two', cityB);
+    const c1 = await create({ name: `${tag} R One`, zoneIds: [z1.id, z2.id] });
+    const c2 = await create({ name: `${tag} R Two`, zoneIds: [z3.id, z4.id] });
+    const { cohort: inB } = await cohorts.createCohort({ cityId: cityB.id, name: `${tag} R B`, zoneIds: [b1.id, b2.id] });
+    created.cohorts.push(inB.id);
+    const rider = await makeRider({ zoneId: z1.id });
+    const current = { id: rider.id, cohortId: null };
+
+    assert.deepEqual(await cohorts.resolveRiderCohort({ cohortId: c1.id }, current, { city: cityA.name }), { cohortId: c1.id });
+    await assert.rejects(() => cohorts.resolveRiderCohort({ cohortId: inB.id }, current, { city: cityA.name }), /Choose a cohort in the rider's city/);
+    await cohorts.updateCohort(c2.id, { isActive: false });
+    await assert.rejects(() => cohorts.resolveRiderCohort({ cohortId: c2.id }, current, { city: cityA.name }), /switched off/);
+    await assert.rejects(() => cohorts.resolveRiderCohort({ cohortId: 'f'.repeat(24) }, current, { city: cityA.name }), /no longer available/);
+    assert.deepEqual(await cohorts.resolveRiderCohort({}, current, { city: cityA.name }), {}, 'not sent: unchanged');
+
+    // Another admin moved them to c1 after this form opened with no cohort.
+    await prisma.foodDeliveryPartner.update({ where: { id: rider.id }, data: { cohortId: c1.id } });
+    await assert.rejects(
+        () => cohorts.resolveRiderCohort({ cohortId: '', expectedCohortId: '' }, { id: rider.id, cohortId: c1.id }, { city: cityA.name }),
+        /Someone else changed this rider's cohort/,
+    );
+    // A new city clears the old cohort.
+    assert.deepEqual(
+        await cohorts.resolveRiderCohort({}, { id: rider.id, cohortId: c1.id }, { city: cityB.name, cityChanged: true }),
+        { cohortId: null },
+    );
+    // Their home zone must be in the cohort.
+    await cohorts.assertRiderZonesInCohort(c1.id, z1.id);
+    await assert.rejects(() => cohorts.assertRiderZonesInCohort(c1.id, z3.id), /not in/);
+});
+
+test('deleting: refused with riders or orders under way, then archived and its zones freed', async () => {
+    const z1 = await makeZone('X One', cityA);
+    const z2 = await makeZone('X Two', cityA);
+    const c = await create({ name: `${tag} To Delete`, zoneIds: [z1.id, z2.id] });
+    const rider = await makeRider({ cohortId: c.id, zoneId: z1.id });
+
+    const deps = await getZoneDependencies(z1.id);
+    assert.equal(deps.cohort.id, c.id, 'a zone in a cohort cannot be deleted');
+
+    await assert.rejects(() => cohorts.deleteCohort(c.id), /1 rider is in/);
+    await prisma.foodDeliveryPartner.update({ where: { id: rider.id }, data: { cohortId: null } });
+
+    const out = await cohorts.deleteCohort(c.id);
+    assert.equal(out.zonesReleased, 2);
+    const row = await prisma.foodRiderCohort.findUnique({ where: { id: c.id } });
+    assert.ok(row.deletedAt, 'archived, not removed');
+    await assert.rejects(() => cohorts.deleteCohort(c.id), /already deleted/);
+    await assert.rejects(() => cohorts.updateCohort(c.id, { name: 'x' }), /no longer available/);
+
+    // The zones can go into a new cohort, and the old name is free.
+    await create({ name: `${tag} To Delete`, zoneIds: [z1.id, z2.id] });
+    assert.equal((await ridersOutsideZone(z1.id, [rider.id])).has(rider.id), true);
+});

@@ -55,6 +55,13 @@ export const adminSidebarMenu = [
         icon: "MapPin",
       },
       {
+        // Groups of main zones whose riders are shared (rider dispatch).
+        type: "link",
+        label: "Cohorts",
+        path: "/admin/food/cohorts",
+        icon: "Layers",
+      },
+      {
         // The vocabulary restaurants are filed under, so it sits with them.
         type: "link",
         label: "Cuisines",

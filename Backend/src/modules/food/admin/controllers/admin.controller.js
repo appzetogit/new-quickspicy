@@ -1845,7 +1845,7 @@ export async function getZoneDependencies(req, res, next) {
             return res.status(404).json({ success: false, message: 'This zone is no longer available.' });
         }
         const { zone, ...counts } = result;
-        const canDelete = !counts.riders && !counts.ongoingOrders && !counts.smallZones && !counts.restaurants;
+        const canDelete = !counts.riders && !counts.ongoingOrders && !counts.smallZones && !counts.restaurants && !counts.cohort;
         res.status(200).json({
             success: true,
             message: 'Zone dependencies fetched successfully',

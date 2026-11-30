@@ -211,17 +211,7 @@ test('the public list is active verticals only, in the requested language', asyn
     assert.equal(en.verticals.find((v) => v.slug === 'food').name, 'Food');
 });
 
-// ----- Cohorts -----
-
-test('cohorts (retired screen): zones are checked and names are unique', async () => {
-    const extra = await makeZone('Extra Zone');
-    await assert.rejects(() => cohorts.createRiderCohort({ name: `Bad ${stamp}`, zoneIds: ['b'.repeat(24)] }), /Unknown zone/);
-
-    const { cohort } = await cohorts.createRiderCohort({ name: `Night Shift ${stamp}`, zoneIds: [extra.id, extra.id] });
-    created.cohorts.push(cohort.id);
-    assert.deepEqual(cohort.zoneIds, [extra.id], 'duplicates folded');
-    await assert.rejects(() => cohorts.createRiderCohort({ name: `night shift ${stamp}` }), /already exists/);
-});
+// ----- Rider zones (cohorts are tested in cohort.test.js) -----
 
 const makeSmallZone = async (name, parentZoneId) => {
     const zone = await prisma.foodZone.create({
@@ -254,7 +244,7 @@ test('rider zones: one main zone, home zone first, small zones listed for the ma
     const area = await cohorts.getRiderServiceArea(rider.id);
     assert.equal(area.homeZone.id, north.id);
     assert.equal(area.mainZone.id, main.id);
-    assert.equal(area.cohort, null, 'kept for older apps, always empty');
+    assert.equal(area.cohort, null, 'no cohort given');
     assert.deepEqual(area.zones.map((z) => z.id), [north.id, south.id], 'home zone first');
     assert.ok(area.zones.every((z) => z.isSmallZone));
     assert.ok(Array.isArray(area.zones[0].coordinates), 'boundary sent for the map');
@@ -271,17 +261,6 @@ test('rider zones: one main zone, home zone first, small zones listed for the ma
     const moved = await prisma.foodDeliveryPartner.findUnique({ where: { id: rider.id } });
     assert.equal(moved.zoneId, south.id);
     assert.deepEqual(moved.serviceZoneIds, []);
-});
-
-test('deleting a cohort releases its riders instead of deleting them', async () => {
-    const { cohort } = await cohorts.createRiderCohort({ name: `Temp ${stamp}` });
-    const rider = await makeRider();
-    await cohorts.addRidersToCohort(cohort.id, { riderIds: [rider.id] });
-    const out = await cohorts.deleteRiderCohort(cohort.id);
-    assert.equal(out.ridersReleased, 1);
-    const after = await prisma.foodDeliveryPartner.findUnique({ where: { id: rider.id } });
-    assert.ok(after, 'rider still exists');
-    assert.equal(after.cohortId, null);
 });
 
 // ----- Telugu -----

@@ -6,6 +6,7 @@ import { findDeliveryPartnerByPhone } from '../../../../core/auth/onboardingGate
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { logRiderZoneChange, resolveRiderZones } from '../services/adminRiderCohort.service.js';
+import { resolveRiderCohort, assertRiderZonesInCohort, logRiderCohortChange } from '../services/cohort.service.js';
 
 /** Multipart sends booleans as strings. Missing means yes: approved at once. */
 const wantsApproved = (value) => !['false', '0', 'no', 'off'].includes(String(value ?? 'true').trim().toLowerCase());
@@ -78,6 +79,9 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
         const zones = await resolveRiderZones(body, {}, { city: extras.data.city });
         const zoneId = zones.zoneId || null;
         const serviceZoneIds = zones.serviceZoneIds || [];
+        // Their cohort, if one was picked: active, in their city, holding their zone.
+        const { cohortId = null } = await resolveRiderCohort(body, {}, { city: extras.data.city });
+        if (cohortId) await assertRiderZonesInCohort(cohortId, zoneId);
         // Gig (paid per order, the default) or salaried.
         const payType = String(body.payType || 'gig').trim().toLowerCase();
         if (!['gig', 'salaried'].includes(payType)) throw new ValidationError('Payment type must be gig or salaried');
@@ -94,13 +98,18 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
             body,
             { createdByAdmin: true, adminId: req.user?.userId || null, approve, zoneId },
         );
-        if (serviceZoneIds.length || payType !== 'gig') {
+        if (serviceZoneIds.length || payType !== 'gig' || cohortId) {
             await prisma.foodDeliveryPartner.update({
                 where: { id: partner.id },
-                data: { ...(serviceZoneIds.length ? { serviceZoneIds } : {}), ...(payType !== 'gig' ? { payType } : {}) },
+                data: {
+                    ...(serviceZoneIds.length ? { serviceZoneIds } : {}),
+                    ...(payType !== 'gig' ? { payType } : {}),
+                    ...(cohortId ? { cohortId } : {}),
+                },
             });
         }
         await logRiderZoneChange({}, { id: partner.id, zoneId, serviceZoneIds }, req.user?.userId || null);
+        if (cohortId) await logRiderCohortChange(partner.id, null, cohortId, req.user?.userId || null);
         res.status(201).json({
             success: true,
             message: approve

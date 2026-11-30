@@ -45,26 +45,54 @@ A zone with `parentZoneId` is a **small zone** inside a **main zone** (one level
 
 Add / Edit Deliveryman take `zoneId` (home zone) and `serviceZoneIds` (JSON list in multipart) the same way. A zone newly given to a rider must exist, be switched on, and be in the rider's city (zones with no city are not checked); changing a rider's city requires zones in the new city. Deleted zones are refused. While the rider has an order assigned or accepted and not yet delivered or cancelled, any change to their zones is 400 "This rider has an order in progress (<order id>). Change their zones after it is delivered or cancelled." Re-sending the zones they already have is not a change.
 
-Every zone has `color` (`"#RRGGBB"`, capitals). POST/PUT take `color` as a HEX code (`#abc` is expanded); anything else is 400 "Zone colour must be a HEX code like #FF6B00". A zone created without one gets the next colour of the palette in its city (`#FF6B00`, `#2878D0`, `#2E9D58`, `#8755B5`, `#E74C3C`, then five more). Changing the colour changes nothing else. Zones listed for riders (`/delivery/cohorts` zone summaries, rider service area) include `color`.
+Every zone has `color` (`"#RRGGBB"`, capitals). POST/PUT take `color` as a HEX code (`#abc` is expanded); anything else is 400 "Zone colour must be a HEX code like #FF6B00". A zone created without one gets the next colour of the palette in its city (`#FF6B00`, `#2878D0`, `#2E9D58`, `#8755B5`, `#E74C3C`, then five more). Changing the colour changes nothing else. Zones listed for riders (`/cohorts` zone lists, rider service area) include `color`.
 
 Zone creates, edits and deletes, and every change to a rider's zones, are written to `food_zone_audit_logs` (action, zone, rider, admin, before/after of the changed fields).
 
-## Rider cohorts (retired) — `delivery_management`
+## Cohorts — `system_settings` (reads also `delivery_management`)
 
-Replaced by main/small zones in Nov 2026. The screen is gone and dispatch no longer reads cohorts; active cohorts' zones were copied into their riders' `serviceZoneIds`, and incentive offers aimed at cohorts now aim at those zones. The endpoints below still answer for old data.
+A cohort is **two or more main zones of one city** run together for delivery (Dec 2026, Cohort user stories). Riders mapped to a cohort get orders from every zone in it (and those zones' small zones, by the small-zone rules) and **never** from another cohort's zones, however close. Screen: Admin → Cohorts (`/admin/food/cohorts`).
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/delivery/cohorts` | `?includeInactive=true` | `{ cohorts: [{ id, name, description, zoneIds, zones: [{ id, name, isActive }], isActive, sortOrder, riderCount }] }` |
-| POST | `/delivery/cohorts` | `{ name, description?, zoneIds?, isActive?, sortOrder? }` | `{ cohort }` |
-| PATCH | `/delivery/cohorts/:id` | any of the above | `{ cohort }` |
-| DELETE | `/delivery/cohorts/:id` | — | `{ deleted: true, ridersReleased }` |
-| POST | `/delivery/cohorts/:id/riders` | `{ riderIds: ["…"] }` (max 500) | `{ cohortId, ridersUpdated }` |
+| GET | `/cohorts` | `?cityId&search&status=active\|inactive` (search = name or code) | `{ city, totals: { total, active, inactive }, cohorts: [cohort] }` |
+| GET | `/cohorts/zones` | `?cityId&cohortId?` | `{ city, zones: [{ id, name, color, isActive, coordinates, smallZoneCount, cohort: { id, code, name, isActive } \| null, selectable, reason }] }` — the city's main zones for the form and map |
+| GET | `/cohorts/:id` | — | `{ cohort: { …cohort, ongoingOrders, riders: [{ id, name, phone, availabilityStatus, status, zoneId }] }, history: [{ action, before, after, riderId, zoneId, adminName, createdAt }] }` |
+| POST | `/cohorts` | `{ cityId, name, zoneIds: [≥2], description?, isActive? }` | `{ cohort }` — "Cohort created successfully" |
+| PATCH | `/cohorts/:id` | any of `{ name, description, zoneIds, isActive }` + `expectedUpdatedAt` | `{ cohort, changes: { renamed, zonesAdded, zonesRemoved, activated, deactivated }, ridersToReassign, ridersTold }` |
+| DELETE | `/cohorts/:id` | — | `{ deleted: true, id, code, zonesReleased }` — "Cohort archived successfully" |
 
-- A rider has one home zone and at most one cohort; adding riders to a cohort moves them out of any other.
-- Deleting a cohort leaves its riders with no cohort; it never deletes riders.
-- Riders see the result at `GET /food/delivery/service-area` (see DELIVERY_API_SPEC.md).
-- Dispatch uses this only in zones switched to "riders from this zone only" (next section).
+`cohort` = `{ id, code, name, description, cityId, cityName, isActive, status, zones: [{ id, name, isActive, color }], zoneIds, zoneCount, riderCount, createdAt, updatedAt }`.
+
+Rules (all checked on the server; the quoted messages are what the admin sees):
+- `code` is `CHT001`, `CHT002` … from a sequence: never reused, never changed by a rename.
+- Name required, max 80, unique in its city among cohorts not deleted ("A cohort named … already exists in this city."). The same name may exist in another city.
+- At least two zones ("A cohort must contain a minimum of two zones."). Each must be a main zone ("… is a small zone. Choose its main zone"), in the cohort's city, not deleted, and switched on when newly added. A zone is in **one cohort at most** ("East Zone is already assigned to North-East."); the database enforces this too, so two admins saving at once cannot both take a zone.
+- `expectedUpdatedAt` (the cohort's `updatedAt` when the form opened): if someone saved since, 409 "Someone else saved this cohort at … Reload …" and nothing is written. A deleted cohort is 400 "Cohort is no longer available."
+- Switching off (`isActive: false`): no order from its zones is offered automatically, admins are alerted per order ("Cohort … is switched off"), orders already given out carry on, and its riders get a notification. `ridersToReassign` says how many riders are still in it.
+- Changing zones applies to the next offer; orders already given out keep going. Riders in the cohort get socket event `service_area_updated` and a push "Your delivery area changed".
+- Delete archives the cohort (`deletedAt`) and frees its zones. Refused while riders are mapped to it ("N riders are in …. Move them …") or while orders given out under it are still under way. Past orders keep `cohortId`.
+- A zone in a cohort cannot be deleted, moved to another city or put inside another zone until it is taken out of the cohort (Zone Setup's delete check lists it as `cohort`).
+- Every change is in `food_zone_audit_logs` with `cohortId` (actions `cohort_created`, `cohort_renamed`, `cohort_zones_changed`, `cohort_updated`, `cohort_activated`, `cohort_deactivated`, `cohort_deleted`, `rider_cohort_changed`), the admin, and before/after.
+- A sub-admin sees and changes only the cohorts of their own cities.
+
+### Riders and cohorts
+
+Add Deliveryman (multipart) and Edit (`PATCH` rider profile) take `cohortId` (`""` or `null` = none). The rider list returns `cohortId`.
+- It must be a cohort of the rider's city, not deleted, and switched on (unless it is already theirs). Changing the rider's city without sending a cohort clears the old one.
+- The rider's home zone must be in one of the cohort's main zones (or their small zones).
+- Not while the rider has an order in progress (same message as for zones).
+- Edit sends `expectedCohortId` (the cohort the form opened with); if another admin changed it since, 409 and nothing is saved.
+- Riders cannot change their own cohort.
+
+### Dispatch with cohorts
+
+For every automatic offer, in the manual picker, and again when a rider accepts:
+- The order's zone (the restaurant's) is looked up through its main zone. **In an active cohort:** only that cohort's riders (the picker's `zoneBlock` says why others are out: "In another cohort, not …", "Not in cohort …"). **In a switched-off cohort:** nobody automatically, and admins are alerted. **In no cohort:** not limited by cohorts.
+- A rider with no cohort only gets orders from zones in no cohort.
+- Small zones and "riders from this zone only" still apply on top; a cohort rider counts as serving every main zone of their cohort.
+- Admins can still assign by hand outside the cohort with a reason (logged). A rider accepting an offer after their cohort changed is refused: "This order is no longer in your delivery area."
+- The order stores `cohortId` the first time a rider is given it.
 
 ## Zone-restricted dispatch — `delivery_management`
 

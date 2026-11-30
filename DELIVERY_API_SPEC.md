@@ -173,20 +173,24 @@ Stub. Always returns `{ "success": true, "message": "Submitted" }` — no `data`
 Location freshness drives the offer radius (20 km cap), so keep pinging this while online.
 
 ### `GET /food/delivery/service-area`
-The rider's own zones for the map, set by admin: one **main zone** and the **small zones** inside it the rider serves (Nov 2026; this replaced rider cohorts).
+The rider's own zones for the map, set by admin: one **main zone**, the **small zones** inside it the rider serves, and their **cohort** (a group of main zones of their city, Dec 2026).
 ```json
 {
   "homeZone": { "id": "…", "name": "Markapuram North", "serviceLocation": "Markapuram",
                 "coordinates": [{ "latitude": 15.75, "longitude": 79.27 }, …],
                 "parentZoneId": "…", "color": "#2878D0", "isHomeZone": true, "isSmallZone": true },
   "mainZone": { "id": "…", "name": "Markapuram", "color": "#FF6B00", "coordinates": [ … ] },
-  "cohort":   null,
-  "zones":    [ /* homeZone first, then the rider's other small zones, same shape */ ]
+  "cohort":   { "id": "…", "code": "CHT001", "name": "North-East", "isActive": true,
+                "zones": [{ "id": "…", "name": "North" }, { "id": "…", "name": "East" }] },
+  "zones":    [ /* homeZone first, then the rider's other small zones, then the cohort's other zones with fromCohort: true */ ]
 }
 ```
 - Draw `mainZone.coordinates` faintly and `zones[].coordinates` on top, each in its `color` (`"#RRGGBB"`, set by admin; same colour as the admin map); highlight `isHomeZone`.
 - **Dispatch uses this.** An order from a restaurant inside a small zone is only offered to riders whose `zones` include that small zone. It is never widened to other small zones' riders; admin can still assign by hand.
-- `mainZone` is `null` for a rider whose zone has no small zones (then dispatch goes by distance, as before). `cohort` is always `null` and kept only so older builds still parse.
+- `mainZone` is `null` for a rider whose zone has no small zones.
+- `cohort` is `null` for a rider with no cohort. A rider in a cohort is only offered orders from its zones (and from zones in no cohort); a rider with none only gets orders from zones in no cohort. While `cohort.isActive` is false they get no new orders from its zones.
+- When an admin changes the cohort's zones or switches it off or on, the rider gets socket event `service_area_updated` (`{ cohortId, title, message }`) and a push with `data.type: "service_area_updated"`: reload this endpoint.
+- Accepting an offer after the rider's cohort changed is 400 "This order is no longer in your delivery area. It will go to a rider of its own area."
 
 ---
 

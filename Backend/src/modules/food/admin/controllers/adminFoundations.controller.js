@@ -1,5 +1,6 @@
 import * as verticals from '../services/adminVertical.service.js';
 import * as cohorts from '../services/adminRiderCohort.service.js';
+import * as cohortService from '../services/cohort.service.js';
 import * as translations from '../services/adminTranslation.service.js';
 import * as outlets from '../../restaurant/services/outlets.service.js';
 import { languageFromQuery } from '../../shared/language.js';
@@ -32,13 +33,26 @@ export const setRestaurantVerticals = handle(200, 'Restaurant verticals updated'
 export const listPublicVerticals = handle(200, 'Verticals fetched',
     (req) => verticals.listPublicVerticals(languageFromQuery(req.query)));
 
-// ----- Rider cohorts -----
-export const listRiderCohorts = handle(200, 'Cohorts fetched', (req) => cohorts.listRiderCohorts(req.query));
-export const createRiderCohort = handle(201, 'Cohort created', (req) => cohorts.createRiderCohort(req.body || {}));
-export const updateRiderCohort = handle(200, 'Cohort updated', (req) => cohorts.updateRiderCohort(req.params.id, req.body || {}));
-export const deleteRiderCohort = handle(200, 'Cohort deleted', (req) => cohorts.deleteRiderCohort(req.params.id));
-export const addRidersToCohort = handle(200, 'Riders added to cohort',
-    (req) => cohorts.addRidersToCohort(req.params.id, req.body || {}));
+// ----- Cohorts -----
+const adminOf = (req) => ({ adminId: req.user?.userId || null });
+/** The admin's message for a cohort save: what changed, as the spec words it. */
+const cohortSavedMessage = (d) => {
+    const c = d?.changes || {};
+    if (c.deactivated) return 'Cohort deactivated. New order allocation suspended.';
+    if (c.activated) return 'Cohort activated';
+    if (c.zonesAdded && !c.zonesRemoved && !c.renamed) return 'Zone successfully added';
+    if (c.zonesRemoved && !c.zonesAdded && !c.renamed) return 'Zone successfully removed';
+    return 'Cohort details updated';
+};
+export const listCohorts = handle(200, 'Cohorts fetched', (req) => cohortService.listCohorts(req.query));
+export const listCohortZoneOptions = handle(200, 'Zones fetched', (req) => cohortService.listCohortZoneOptions(req.query));
+export const getCohort = handle(200, 'Cohort fetched', (req) => cohortService.getCohort(req.params.id));
+export const createCohort = handle(201, 'Cohort created successfully',
+    (req) => cohortService.createCohort(req.body || {}, adminOf(req)));
+export const updateCohort = handle(200, cohortSavedMessage,
+    (req) => cohortService.updateCohort(req.params.id, req.body || {}, adminOf(req)));
+export const deleteCohort = handle(200, 'Cohort archived successfully',
+    (req) => cohortService.deleteCohort(req.params.id, adminOf(req)));
 export const setRiderServiceArea = handle(200, 'Rider service area updated',
     (req) => cohorts.setRiderServiceArea(req.params.id, req.body || {}, { adminId: req.user?.userId }));
 /** Rider app: the logged-in rider's own zones. */

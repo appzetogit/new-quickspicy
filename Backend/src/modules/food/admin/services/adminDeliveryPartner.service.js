@@ -6,6 +6,7 @@ import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
 import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
+import { resolveRiderCohort, assertRiderZonesInCohort, logRiderCohortChange } from './cohort.service.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
 import { computeRiderPocket, getRiderSettledPayouts } from '../../delivery/services/deliveryFinance.service.js';
 
@@ -226,6 +227,8 @@ const serializePartner = (doc, stats = {}, sl = 0) => {
         zoneId: doc.zoneId || null,
         zoneName: doc.zone?.name || '',
         serviceZoneIds: doc.serviceZoneIds || [],
+        /// The rider's cohort (a group of main zones), or null.
+        cohortId: doc.cohortId || null,
         /// 'gig' (paid per order) | 'salaried'.
         payType: doc.payType || 'gig',
         city: doc.city || '',
@@ -758,6 +761,7 @@ export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } 
     try {
         const updated = await prisma.foodDeliveryPartner.update({ where: { id: partner.id }, data });
         await logRiderZoneChange(partner, updated, adminId);
+        if (data.cohortId !== undefined) await logRiderCohortChange(partner.id, partner.cohortId, updated.cohortId, adminId);
         return updated;
     } catch (error) {
         // The unique index is the last word, in case the clash appeared between
@@ -794,6 +798,19 @@ async function editableRiderFields(partner, body = {}) {
     const zoneData = await resolveRiderZones(body, currentZones, { city, cityChanged });
     await assertNoActiveOrderForZoneChange({ id: partner.id, ...currentZones }, zoneData);
     Object.assign(data, zoneData);
+    // Their cohort: one of the city's active cohorts, or none. A new city
+    // clears the old one. Their home zone must then be in the cohort.
+    const cohortData = await resolveRiderCohort(body, { id: partner.id, cohortId: partner.cohortId || null }, { city, cityChanged });
+    Object.assign(data, cohortData);
+    // Checked only when the cohort or the home zone actually changes, so an
+    // unrelated edit (bank, vehicle) is never blocked by an older mismatch.
+    const homeZoneChanged = zoneData.zoneId !== undefined && (zoneData.zoneId || null) !== (partner.zoneId || null);
+    if (cohortData.cohortId || (homeZoneChanged && partner.cohortId && cohortData.cohortId === undefined)) {
+        await assertRiderZonesInCohort(
+            cohortData.cohortId !== undefined ? cohortData.cohortId : partner.cohortId,
+            zoneData.zoneId !== undefined ? zoneData.zoneId : partner.zoneId,
+        );
+    }
     // Gig (per order) or salaried (first N orders a day covered by salary).
     if (has('payType')) {
         const payType = text('payType').toLowerCase();

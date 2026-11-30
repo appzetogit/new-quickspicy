@@ -9,6 +9,7 @@ import { zoneLabel } from "@food/utils/entityLabels"
 import RiderRegistrationExtras, { DocThumb } from "@food/components/admin/deliveryman/RiderRegistrationExtras"
 import DeliveryDutyLog from "@food/components/admin/DeliveryDutyLog"
 import RiderZonePicker, { mainZoneOfRider } from "@food/components/admin/zones/RiderZonePicker"
+import RiderCohortPicker, { zonesOfCohort } from "@food/components/admin/zones/RiderCohortPicker"
 const debugError = () => {}
 
 
@@ -39,6 +40,16 @@ export default function DeliverymanList() {
   const [detailsMainZoneId, setDetailsMainZoneId] = useState("")
   const [detailsFor, setDetailsFor] = useState(null)
   const [detailsForm, setDetailsForm] = useState({})
+  const [cities, setCities] = useState([])
+  const [detailsCohorts, setDetailsCohorts] = useState([])
+
+  // Cities, so the Edit dialog can list the rider's city's cohorts.
+  useEffect(() => {
+    adminAPI
+      .getCities({ limit: 500 })
+      .then((res) => setCities(res?.data?.data?.cities || []))
+      .catch(() => setCities([]))
+  }, [])
   const [savingDetails, setSavingDetails] = useState(false)
   const [visibleColumns, setVisibleColumns] = useState({
     si: true,
@@ -534,6 +545,10 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
     setDetailsFor(deliveryman)
     const form = Object.fromEntries(DETAIL_FIELDS.map((k) => [k, deliveryman?.[k] ?? ""]))
     form.serviceZoneIds = Array.isArray(deliveryman?.serviceZoneIds) ? deliveryman.serviceZoneIds : []
+    // The cohort the form opened with: the server refuses the save if another
+    // admin changed it in the meantime.
+    form.cohortId = deliveryman?.cohortId || ""
+    form.expectedCohortId = deliveryman?.cohortId || ""
     setDetailsForm(form)
     setDetailsMainZoneId(mainZoneOfRider(zones, form))
   }
@@ -557,7 +572,8 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
       setSavingDetails(true)
       const response = await adminAPI.updateDeliveryPartnerProfile(id, detailsForm)
       const zone = zones.find((z) => String(z.id || z._id) === String(detailsForm.zoneId))
-      patchRow(id, { ...detailsForm, zoneName: zone?.name || "", zone: zone?.name || detailsForm.city || "" })
+      const { expectedCohortId, ...saved } = detailsForm
+      patchRow(id, { ...saved, cohortId: saved.cohortId || null, zoneName: zone?.name || "", zone: zone?.name || detailsForm.city || "" })
       toast.success(response?.data?.message || "Delivery partner updated")
       setDetailsFor(null)
     } catch (err) {
@@ -1466,10 +1482,34 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="text-xs font-medium text-slate-600 sm:col-span-2">
+                Cohort
+                <div className="mt-1 font-normal">
+                  <RiderCohortPicker
+                    cities={cities}
+                    cityName={detailsForm.city}
+                    value={detailsForm.cohortId || ""}
+                    currentCohortId={detailsFor?.cohortId || ""}
+                    onCohorts={setDetailsCohorts}
+                    onChange={(cohortId, cohort) => {
+                      const keep = !cohort || zonesOfCohort(zones, cohort).some((z) => String(z.id || z._id) === String(detailsMainZoneId))
+                      if (!keep) setDetailsMainZoneId("")
+                      setDetailsForm((f) => ({ ...f, cohortId, ...(keep ? {} : { zoneId: "", serviceZoneIds: [] }) }))
+                    }}
+                    inputClass="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+                  />
+                </div>
+                {String(detailsFor?.cohortId || "") !== String(detailsForm.cohortId || "") ? (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-normal text-amber-800">
+                    This rider's cohort will change. From their next order they only get orders from the new cohort's zones
+                    {detailsForm.cohortId ? "" : " (none: only zones in no cohort)"}. Not possible while they have an order in progress.
+                  </p>
+                ) : null}
+              </div>
+              <div className="text-xs font-medium text-slate-600 sm:col-span-2">
                 Zones
                 <div className="mt-1">
                   <RiderZonePicker
-                    zones={zones}
+                    zones={zonesOfCohort(zones, detailsCohorts.find((c) => String(c.id) === String(detailsForm.cohortId)) || null)}
                     mainZoneId={detailsMainZoneId}
                     onMainZoneChange={setDetailsMainZoneId}
                     value={{ zoneId: detailsForm.zoneId || "", serviceZoneIds: detailsForm.serviceZoneIds || [] }}
@@ -1504,7 +1544,8 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                   City
                   <input
                     value={detailsForm.city ?? ""}
-                    onChange={(e) => setDetailsForm((f) => ({ ...f, city: e.target.value }))}
+                    // A new city needs a new cohort: the old one is in the old city.
+                    onChange={(e) => setDetailsForm((f) => ({ ...f, city: e.target.value, cohortId: "" }))}
                     className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
                   />
                 </label>

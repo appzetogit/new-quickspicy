@@ -23,6 +23,7 @@ const ReferralSettings = lazy(() => import("@food/pages/admin/referral-settings/
 const Referrals = lazy(() => import("@food/pages/admin/referral-settings/Referrals"));
 // Restaurant Management
 const ZoneSetup = lazy(() => import("@food/pages/admin/restaurant/ZoneSetup"));
+const Cohorts = lazy(() => import("@food/pages/admin/restaurant/Cohorts"));
 const AddZone = lazy(() => import("@food/pages/admin/restaurant/AddZone"));
 const ViewZone = lazy(() => import("@food/pages/admin/restaurant/ViewZone"));
 const AllZonesMap = lazy(() => import("@food/pages/admin/restaurant/AllZonesMap"));
@@ -278,6 +279,7 @@ export default function AdminRouter() {
 
             {/* RESTAURANT MANAGEMENT */}
             <Route path="zone-setup" element={<ZoneSetup />} />
+            <Route path="cohorts" element={<Cohorts />} />
             <Route path="zone-setup/map" element={<AllZonesMap />} />
             <Route path="zone-setup/delivery-boy-view" element={<DeliveryBoyViewMap />} />
             <Route path="zone-setup/add" element={<AddZone />} />
@@ -360,8 +362,8 @@ export default function AdminRouter() {
             <Route path="delivery-partners/earning-addon-history" element={<EarningAddonHistory />} />
             <Route path="delivery-partners/earnings" element={<DeliveryEarnings />} />
             <Route path="delivery-partners/duty-log" element={<DutyLog />} />
-            {/* Rider cohorts were replaced by main zones and small zones. */}
-            <Route path="delivery-partners/cohorts" element={<Navigate to="/admin/food/zone-setup" replace />} />
+            {/* The old Rider Cohorts page; cohorts now live under their own menu. */}
+            <Route path="delivery-partners/cohorts" element={<Navigate to="/admin/food/cohorts" replace />} />
 
             {/* REPORTS & SETTINGS */}
             <Route path="transaction-report" element={<TransactionReport />} />
