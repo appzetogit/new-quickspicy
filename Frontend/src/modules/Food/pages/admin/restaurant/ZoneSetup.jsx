@@ -123,6 +123,19 @@ export default function ZoneSetup() {
     )
   })
 
+  // The tiles follow the city filter (not the search box): how many zones the
+  // city has, and how many of them are switched on.
+  const inCity = zones.filter((z) => !cityFilter || z.city === cityFilter)
+  const activeCount = inCity.filter((z) => z.isActive).length
+  const tiles = [
+    { label: "City", value: cityFilter || "All cities" },
+    { label: "Total zones", value: inCity.length },
+    { label: "Active", value: activeCount, tone: "text-emerald-700" },
+    { label: "Inactive", value: inCity.length - activeCount, tone: "text-slate-500" },
+  ]
+  const formatDate = (value) =>
+    value ? new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—"
+
   return (
     <div className="p-2 lg:p-3 bg-slate-50 min-h-screen">
       <div className="w-full mx-auto max-w-7xl">
@@ -190,6 +203,20 @@ export default function ZoneSetup() {
           </div>
           </div>
         </div>
+
+        {/* Zone counts */}
+        {!loading ? (
+          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+            {tiles.map((t) => (
+              <div key={t.label} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{t.label}</p>
+                <p className={`mt-1 truncate text-xl font-semibold ${t.tone || "text-slate-900"}`} title={String(t.value)}>
+                  {t.value}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : null}
 
         {/* Zones List */}
         {loading ? (
@@ -297,6 +324,33 @@ export default function ZoneSetup() {
                     }`}>
                       {zone.isActive ? "Active" : "Inactive"}
                     </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Riders:</span>
+                    <span className="font-medium text-slate-900">
+                      {zone.riderCount ?? 0}
+                      {zone.riderCount ? (
+                        <span className="ml-1 text-xs font-normal text-slate-500">({zone.activeRiderCount ?? 0} approved)</span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Restaurants:</span>
+                    <span className="font-medium text-slate-900">{zone.restaurantCount ?? 0}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Zone ID:</span>
+                    <span className="font-mono text-xs text-slate-700" title={String(zone._id || zone.id)}>
+                      {String(zone._id || zone.id).slice(-8).toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Created:</span>
+                    <span className="text-slate-900">{formatDate(zone.createdAt)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Last updated:</span>
+                    <span className="text-slate-900">{formatDate(zone.updatedAt)}</span>
                   </div>
                   {zone.coordinates && zone.coordinates.length > 0 && (
                     <div className="flex items-center justify-between">

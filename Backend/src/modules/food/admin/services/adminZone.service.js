@@ -279,7 +279,63 @@ export async function getZones(query = {}) {
         prisma.foodZone.count({ where }),
     ]);
 
-    return { zones: zones.map(withKind), total, page, limit };
+    // Active / inactive across the same filters (whatever isActive asked for).
+    const { isActive: _ignored, ...summaryWhere } = where;
+    const [byStatus, counts] = await Promise.all([
+        prisma.foodZone.groupBy({ by: ['isActive'], where: summaryWhere, _count: { _all: true } }),
+        zoneUsageCounts(zones.map((z) => z.id)),
+    ]);
+    const active = byStatus.find((r) => r.isActive)?._count._all ?? 0;
+    const inactive = byStatus.find((r) => !r.isActive)?._count._all ?? 0;
+
+    return {
+        zones: zones.map((z) => ({ ...withKind(z), ...(counts.get(z.id) || EMPTY_USAGE) })),
+        total,
+        page,
+        limit,
+        summary: { total: active + inactive, active, inactive },
+    };
+}
+
+const EMPTY_USAGE = { riderCount: 0, activeRiderCount: 0, restaurantCount: 0 };
+
+/**
+ * Per zone: riders assigned to it (home zone or a zone they serve; not
+ * deleted), of those the approved ones, and restaurants in it (not deleted).
+ * riderCount is the same number that blocks deleting the zone.
+ *
+ * @param {string[]} ids
+ * @returns {Promise<Map<string, {riderCount: number, activeRiderCount: number, restaurantCount: number}>>}
+ */
+export async function zoneUsageCounts(ids) {
+    const out = new Map();
+    const zoneIds = ids.filter(isId).map(String);
+    if (!zoneIds.length) return out;
+    const [riders, restaurants] = await Promise.all([
+        prisma.$queryRaw`
+            SELECT t."zid",
+                   count(DISTINCT t."id")::int AS "riders",
+                   count(DISTINCT t."id") FILTER (WHERE t."status" = 'approved')::int AS "active"
+            FROM (
+                SELECT p."id", p."status", unnest(array_append(p."serviceZoneIds", p."zoneId")) AS "zid"
+                FROM "food_delivery_partners" p
+                WHERE p."deletedAt" IS NULL
+            ) t
+            WHERE t."zid" = ANY(${zoneIds})
+            GROUP BY t."zid"`,
+        prisma.foodRestaurant.groupBy({
+            by: ['zoneId'],
+            where: { zoneId: { in: zoneIds }, deletedAt: null },
+            _count: { _all: true },
+        }),
+    ]);
+    const at = (id) => {
+        if (!out.has(id)) out.set(id, { ...EMPTY_USAGE });
+        return out.get(id);
+    };
+    for (const r of riders) Object.assign(at(r.zid), { riderCount: r.riders, activeRiderCount: r.active });
+    for (const r of restaurants) at(r.zoneId).restaurantCount = r._count._all;
+    return out;
 }
 
 /**
@@ -332,7 +388,9 @@ export async function getZoneById(id) {
             _count: { select: { smallZones: { where: { deletedAt: null } } } },
         },
     });
-    return zone && !zone.deletedAt ? withKind(zone) : null;
+    if (!zone || zone.deletedAt) return null;
+    const counts = await zoneUsageCounts([zone.id]);
+    return { ...withKind(zone), ...(counts.get(zone.id) || EMPTY_USAGE) };
 }
 
 export async function createZone(body = {}, { adminId = null } = {}) {

@@ -198,3 +198,33 @@ test('a zone has a colour: the one picked, else the next of the palette; changin
     const [log] = await auditOf({ zoneId: second.id, action: 'zone_updated' });
     assert.deepEqual(log.after, { color: '#2E9D58' });
 });
+
+test('the zone list counts riders, approved riders and restaurants per zone, and active / inactive zones', async () => {
+    const city = `${tag} CityD`;
+    const { zone: counted } = await addZone({ name: `${tag} Counted`, city, coordinates: rect(0.0, 0.0, 0.2, 0.2) });
+    await addZone({ name: `${tag} Paused`, city, isActive: false, coordinates: rect(0.3, 0.0, 0.5, 0.2) });
+
+    await addRider({ zoneId: counted.id });
+    await addRider({ serviceZoneIds: [counted.id], status: 'pending' });
+    const gone = await addRider({ zoneId: counted.id });
+    await prisma.foodDeliveryPartner.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    const r = await prisma.foodRestaurant.create({
+        data: {
+            restaurantName: `${tag} Counted Restaurant`, ownerName: 'Owner', ownerPhone: uniquePhone('9'), status: 'approved',
+            zoneId: counted.id, latitude: lat0 + 0.1, longitude: lng0 + 0.1,
+        },
+    });
+    restaurants.push(r.id);
+
+    const list = await getZones({ cityId: counted.cityId });
+    const row = list.zones.find((z) => z.id === counted.id);
+    assert.equal(row.riderCount, 2, 'home and service-zone riders, not the deleted one');
+    assert.equal(row.activeRiderCount, 1, 'only the approved one');
+    assert.equal(row.restaurantCount, 1);
+    assert.deepEqual(list.summary, { total: 2, active: 1, inactive: 1 });
+    assert.deepEqual((await getZones({ cityId: counted.cityId, isActive: 'true' })).summary, { total: 2, active: 1, inactive: 1 });
+
+    const one = await getZoneById(counted.id);
+    assert.equal(one.riderCount, 2);
+    assert.equal(one.restaurantCount, 1);
+});
