@@ -1760,7 +1760,7 @@ export async function getZoneById(req, res, next) {
 
 export async function createZone(req, res, next) {
     try {
-        const result = await adminService.createZone(req.body || {});
+        const result = await adminService.createZone(req.body || {}, { adminId: req.user?.userId });
         if (result.error) {
             return res.status(400).json({
                 success: false,
@@ -1779,7 +1779,7 @@ export async function createZone(req, res, next) {
 
 export async function updateZone(req, res, next) {
     try {
-        const result = await adminService.updateZone(req.params.id, req.body || {});
+        const result = await adminService.updateZone(req.params.id, req.body || {}, { adminId: req.user?.userId });
         if (!result) {
             return res.status(404).json({
                 success: false,
@@ -1798,7 +1798,7 @@ export async function updateZone(req, res, next) {
 
 export async function deleteZone(req, res, next) {
     try {
-        const result = await adminService.deleteZone(req.params.id);
+        const result = await adminService.deleteZone(req.params.id, { adminId: req.user?.userId });
         if (!result) {
             return res.status(404).json({
                 success: false,
@@ -1809,6 +1809,25 @@ export async function deleteZone(req, res, next) {
             success: true,
             message: 'Zone deleted successfully',
             data: result
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/** Riders, ongoing orders, small zones and restaurants that would block deleting a zone. */
+export async function getZoneDependencies(req, res, next) {
+    try {
+        const result = await adminService.getZoneDependencies(req.params.id);
+        if (!result) {
+            return res.status(404).json({ success: false, message: 'This zone is no longer available.' });
+        }
+        const { zone, ...counts } = result;
+        const canDelete = !counts.riders && !counts.ongoingOrders && !counts.smallZones && !counts.restaurants;
+        res.status(200).json({
+            success: true,
+            message: 'Zone dependencies fetched successfully',
+            data: { zoneId: zone.id, name: zone.name, ...counts, canDelete },
         });
     } catch (error) {
         next(error);
@@ -1853,8 +1872,9 @@ export async function getCodSettings(req, res, next) {
     try {
         const platformEnabled = await resolvePlatformCodEnabled();
         // Every zone, inactive ones included: a zone that is off today still
-        // carries the COD setting it will come back with.
+        // carries the COD setting it will come back with. Deleted zones never come back.
         const zones = await prisma.foodZone.findMany({
+            where: { deletedAt: null },
             select: ZONE_PAYMENT_SELECT,
             orderBy: [{ city: 'asc' }, { name: 'asc' }],
         });
@@ -2000,7 +2020,7 @@ export async function updateDeliveryBoyWallet(req, res, next) {
 export async function updateDeliveryPartnerProfile(req, res, next) {
     try {
         const { id } = req.params;
-        const data = await adminService.updateDeliveryPartnerProfile(id, req.body || {});
+        const data = await adminService.updateDeliveryPartnerProfile(id, req.body || {}, { adminId: req.user?.userId });
         res.status(200).json({
             success: true,
             message: 'Delivery partner updated successfully',

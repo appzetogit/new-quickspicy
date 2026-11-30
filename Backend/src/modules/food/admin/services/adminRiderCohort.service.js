@@ -1,6 +1,7 @@
 import { prisma } from '../../../../config/prisma.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
+import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
 
 /**
  * Rider cohorts: groups of riders (by shift, vehicle, region ...) that incentive
@@ -169,12 +170,28 @@ export async function addRidersToCohort(cohortId, body = {}) {
  * rider works in one main zone). Fields not sent keep their current value.
  * Returns {} when neither was sent, else { zoneId, serviceZoneIds }.
  *
+ * Checked here, not only on the form:
+ *  - a deleted zone is never accepted;
+ *  - a zone the rider did not already have must be switched on (a zone that is
+ *    switched off later is kept, so turning a zone off does not strip riders);
+ *  - with `city` given, a newly given zone must be in that city, and when the
+ *    rider's city changes (`cityChanged`) every zone they keep must be in the
+ *    new one. Zones with no city recorded are not checked.
+ *
  * @param {object} body
  * @param {{zoneId?: string|null, serviceZoneIds?: string[]}} current
+ * @param {{city?: string|null, cityChanged?: boolean}} [opts]
  */
-export async function resolveRiderZones(body = {}, current = {}) {
+export async function resolveRiderZones(body = {}, current = {}, { city = null, cityChanged = false } = {}) {
     const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
-    if (!has('zoneId') && !has('serviceZoneIds')) return {};
+    if (!has('zoneId') && !has('serviceZoneIds')) {
+        // Only the city changed: the zones they keep must be in the new city.
+        if (cityChanged) {
+            const kept = [current.zoneId, ...(current.serviceZoneIds || [])].filter(isId);
+            await assertRiderZonesUsable(kept, new Set(kept), city, true);
+        }
+        return {};
+    }
 
     let zoneId = has('zoneId') ? String(body.zoneId ?? '').trim() || null : current.zoneId || null;
     let list = current.serviceZoneIds || [];
@@ -194,10 +211,8 @@ export async function resolveRiderZones(body = {}, current = {}) {
     const all = [...new Set([zoneId, ...list].filter(Boolean))];
     if (all.length > 50) throw new ValidationError('Too many zones for one rider');
     if (all.some((id) => !isId(id))) throw new ValidationError('Choose a valid zone');
-    const zones = all.length
-        ? await prisma.foodZone.findMany({ where: { id: { in: all } }, select: { id: true, name: true, parentZoneId: true } })
-        : [];
-    if (zones.length !== all.length) throw new ValidationError('Choose a valid zone');
+    const had = new Set([current.zoneId, ...(current.serviceZoneIds || [])].filter(Boolean).map(String));
+    const zones = await assertRiderZonesUsable(all, had, city, cityChanged);
 
     const mains = new Map();
     for (const z of zones) mains.set(z.parentZoneId || z.id, z.name);
@@ -210,6 +225,57 @@ export async function resolveRiderZones(body = {}, current = {}) {
     if (!zoneId && list.length) [zoneId] = list;
     const serviceZoneIds = [...new Set(list)].filter((id) => id !== zoneId);
     return { zoneId: zoneId || null, serviceZoneIds };
+}
+
+/**
+ * Logs a rider's move between zones (previous zones, new zones, admin, time)
+ * when their zones actually changed.
+ */
+export async function logRiderZoneChange(before = {}, after = {}, adminId = null) {
+    const prev = { zoneId: before.zoneId || null, serviceZoneIds: before.serviceZoneIds || [] };
+    const next = { zoneId: after.zoneId || null, serviceZoneIds: after.serviceZoneIds || [] };
+    const diff = changedFields(prev, next);
+    if (!diff) return;
+    await logZoneAudit({
+        action: 'rider_zones_changed', riderId: after.id || before.id, zoneId: next.zoneId, adminId, before: prev, after: next,
+    });
+}
+
+export const sameCity = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+/**
+ * Loads the given zones and refuses any that are deleted, newly given while
+ * switched off, or in another city (see resolveRiderZones). Returns the zones.
+ *
+ * @param {string[]} ids
+ * @param {Set<string>} had zones the rider already serves
+ * @param {string|null} city the rider's city, if known
+ * @param {boolean} cityChanged check kept zones against the city as well
+ */
+async function assertRiderZonesUsable(ids, had, city, cityChanged) {
+    if (!ids.length) return [];
+    const zones = await prisma.foodZone.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, name: true, parentZoneId: true, isActive: true, deletedAt: true, city: true },
+    });
+    if (zones.length !== ids.length) throw new ValidationError('Choose a valid zone');
+    if (zones.some((z) => z.deletedAt)) {
+        throw new ValidationError('That zone no longer exists. Choose another zone.');
+    }
+    for (const z of zones) {
+        const isNew = !had.has(z.id);
+        if (isNew && !z.isActive) {
+            throw new ValidationError(`${z.name} is switched off. Choose an active zone.`);
+        }
+        if (city && z.city && (isNew || cityChanged) && !sameCity(z.city, city)) {
+            throw new ValidationError(
+                cityChanged && !isNew
+                    ? `The rider now works in ${city}, but ${z.name} is in ${z.city}. Choose their zones in ${city}.`
+                    : `${z.name} is in ${z.city}, not ${city}. Choose a zone in the rider's city.`,
+            );
+        }
+    }
+    return zones;
 }
 
 /**
@@ -232,19 +298,15 @@ export async function resolveCohortId(value) {
  * Sets a rider's home zone and/or cohort. `null` clears either one; a field left
  * out is left as it is.
  */
-export async function setRiderServiceArea(riderId, body = {}) {
+export async function setRiderServiceArea(riderId, body = {}, { adminId = null } = {}) {
     if (!isId(riderId)) throw new ValidationError('Rider not found');
     const rider = await prisma.foodDeliveryPartner.findUnique({
         where: { id: String(riderId) },
-        select: { id: true, deletedAt: true },
+        select: { id: true, deletedAt: true, zoneId: true, serviceZoneIds: true, city: true },
     });
     if (!rider || rider.deletedAt) throw new ValidationError('Rider not found');
 
-    const current = await prisma.foodDeliveryPartner.findUnique({
-        where: { id: rider.id },
-        select: { zoneId: true, serviceZoneIds: true },
-    });
-    const data = await resolveRiderZones(body, current || {});
+    const data = await resolveRiderZones(body, rider, { city: rider.city });
     if (!Object.keys(data).length) throw new ValidationError('Nothing to change: send zoneId and/or serviceZoneIds');
 
     const updated = await prisma.foodDeliveryPartner.update({
@@ -252,6 +314,7 @@ export async function setRiderServiceArea(riderId, body = {}) {
         data,
         select: { id: true, name: true, zoneId: true, serviceZoneIds: true },
     });
+    await logRiderZoneChange(rider, updated, adminId);
     return { rider: updated };
 }
 

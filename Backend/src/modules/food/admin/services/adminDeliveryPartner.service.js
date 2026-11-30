@@ -4,7 +4,7 @@ import { isId, riderDisplayId } from '../../../../utils/helpers.js';
 import { NotFoundError, ValidationError } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
-import { resolveRiderZones } from './adminRiderCohort.service.js';
+import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
 import { computeRiderPocket, getRiderSettledPayouts } from '../../delivery/services/deliveryFinance.service.js';
 
@@ -711,7 +711,7 @@ export async function rejectDeliveryPartner(id, reason) {
  *    sessions are invalidated: the old handset must not keep acting on an
  *    identity that has moved.
  */
-export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } = {}) {
+export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } = {}, { adminId = null } = {}) {
     if (!isId(id)) throw new NotFoundError('Delivery partner not found');
 
     const partner = await prisma.foodDeliveryPartner.findUnique({ where: { id: String(id) } });
@@ -755,7 +755,9 @@ export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } 
     if (!Object.keys(data).length) return partner;
 
     try {
-        return await prisma.foodDeliveryPartner.update({ where: { id: partner.id }, data });
+        const updated = await prisma.foodDeliveryPartner.update({ where: { id: partner.id }, data });
+        await logRiderZoneChange(partner, updated, adminId);
+        return updated;
     } catch (error) {
         // The unique index is the last word, in case the clash appeared between
         // the check above and this write.
@@ -777,20 +779,24 @@ async function editableRiderFields(partner, body = {}) {
     const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
     const text = (key) => String(body[key] ?? '').trim();
 
-    // Home zone plus the other small zones of their main zone.
+    if (has('city')) {
+        if (!text('city')) throw new ValidationError('City cannot be empty');
+        data.city = text('city');
+    }
+    const city = data.city ?? partner.city ?? null;
+    const cityChanged = data.city !== undefined && !sameCity(data.city, partner.city);
+
+    // Home zone plus the other small zones of their main zone: active zones of
+    // the rider's city, and a new city needs zones in that city.
     Object.assign(data, await resolveRiderZones(body, {
         zoneId: partner.zoneId || null,
         serviceZoneIds: partner.serviceZoneIds || [],
-    }));
+    }, { city, cityChanged }));
     // Gig (per order) or salaried (first N orders a day covered by salary).
     if (has('payType')) {
         const payType = text('payType').toLowerCase();
         if (!['gig', 'salaried'].includes(payType)) throw new ValidationError('Payment type must be gig or salaried');
         data.payType = payType;
-    }
-    if (has('city')) {
-        if (!text('city')) throw new ValidationError('City cannot be empty');
-        data.city = text('city');
     }
     if (has('vehicleType')) {
         const type = text('vehicleType').toLowerCase();

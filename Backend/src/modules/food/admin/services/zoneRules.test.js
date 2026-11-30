@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { prisma } from '../../../../config/prisma.js';
+import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
+import { testPatch } from '../../../../utils/testGeo.js';
+import {
+    createZone, deleteZone, getZoneById, getZoneDependencies, getZones, updateZone,
+} from './adminZone.service.js';
+import { resolveRiderZones, setRiderServiceArea } from './adminRiderCohort.service.js';
+
+/**
+ * The Geo Zones rules: unique names per city, boundaries that do not cross
+ * themselves or overlap another zone of the city, delete only once nothing
+ * depends on the zone (and then archive, not erase), and riders only given
+ * active zones of their own city. Every change lands in the zone audit log.
+ */
+
+const tag = uniqueTag('Rules');
+const patch = testPatch(52);
+const lat0 = patch.lat - 0.5;
+const lng0 = patch.lng - 0.5;
+const rect = (a, b, c, d) => [
+    { latitude: lat0 + a, longitude: lng0 + b },
+    { latitude: lat0 + a, longitude: lng0 + d },
+    { latitude: lat0 + c, longitude: lng0 + d },
+    { latitude: lat0 + c, longitude: lng0 + b },
+];
+const cityA = `${tag} CityA`;
+const cityB = `${tag} CityB`;
+
+const zones = [];
+const riders = [];
+const restaurants = [];
+let north;
+let south;
+
+const addZone = async (body) => {
+    const result = await createZone({ createCity: true, ...body });
+    if (result.zone) zones.unshift(result.zone.id);
+    return result;
+};
+const addRider = async (data = {}) => {
+    const r = await prisma.foodDeliveryPartner.create({
+        data: { name: `${tag} Rider`, phone: uniquePhone('6'), status: 'approved', city: cityA, ...data },
+    });
+    riders.push(r.id);
+    return r;
+};
+const auditOf = (where) => prisma.foodZoneAuditLog.findMany({ where, orderBy: { createdAt: 'asc' } });
+
+test.before(async () => {
+    ({ zone: north } = await addZone({ name: `${tag} North`, city: cityA, coordinates: rect(0.5, 0.0, 1.0, 0.5) }));
+    ({ zone: south } = await addZone({ name: `${tag} South`, city: cityA, coordinates: rect(0.0, 0.0, 0.45, 0.5) }));
+});
+
+test.after(async () => {
+    await prisma.foodZoneAuditLog.deleteMany({ where: { OR: [{ zoneId: { in: zones } }, { riderId: { in: riders } }] } });
+    await prisma.foodRestaurant.deleteMany({ where: { id: { in: restaurants } } });
+    await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: riders } } });
+    const cityIds = (await prisma.foodZone.findMany({ where: { id: { in: zones } }, select: { cityId: true } }))
+        .map((z) => z.cityId).filter(Boolean);
+    await prisma.foodZone.deleteMany({ where: { id: { in: zones } } });
+    await prisma.foodCity.deleteMany({ where: { id: { in: cityIds } } });
+});
+
+test('a zone name is unique within its city, ignoring case', async () => {
+    await assert.rejects(
+        () => addZone({ name: `${tag} north`.toUpperCase(), city: cityA, coordinates: rect(0.0, 0.6, 0.3, 0.9) }),
+        /already has a zone called/,
+    );
+    await assert.rejects(() => updateZone(south.id, { name: north.name }), /already has a zone called/);
+
+    // Another city may use the same name.
+    const { zone } = await addZone({ name: north.name, city: cityB, coordinates: rect(0.0, 0.6, 0.3, 0.9) });
+    assert.equal(zone.name, north.name);
+});
+
+test('a boundary that crosses itself is refused', async () => {
+    const bowtie = [
+        { latitude: lat0 + 0.6, longitude: lng0 + 0.6 },
+        { latitude: lat0 + 0.9, longitude: lng0 + 0.9 },
+        { latitude: lat0 + 0.6, longitude: lng0 + 0.9 },
+        { latitude: lat0 + 0.9, longitude: lng0 + 0.6 },
+    ];
+    await assert.rejects(() => addZone({ name: `${tag} Bowtie`, city: cityA, coordinates: bowtie }), /crosses itself/);
+    await assert.rejects(() => updateZone(south.id, { coordinates: bowtie }), /crosses itself/);
+});
+
+test('zones of the same city cannot overlap; other cities may', async () => {
+    await assert.rejects(
+        () => addZone({ name: `${tag} Overlap`, city: cityA, coordinates: rect(0.3, 0.0, 0.7, 0.5) }),
+        /cannot overlap.*North/,
+    );
+    await assert.rejects(() => updateZone(south.id, { coordinates: rect(0.0, 0.0, 0.6, 0.5) }), /cannot overlap/);
+
+    // The same shape in another city is fine.
+    const { zone } = await addZone({ name: `${tag} Elsewhere`, city: cityB, coordinates: rect(0.3, 0.0, 0.7, 0.5) });
+    assert.ok(zone.id);
+});
+
+test('saving a zone unchanged writes nothing; a rename keeps id and shape and is audited', async () => {
+    const before = await prisma.foodZone.findUnique({ where: { id: south.id } });
+    const same = await updateZone(south.id, { name: south.name, coordinates: south.coordinates });
+    assert.equal(same.unchanged, true);
+    const after = await prisma.foodZone.findUnique({ where: { id: south.id } });
+    assert.equal(after.updatedAt.getTime(), before.updatedAt.getTime());
+
+    const renamed = await updateZone(south.id, { name: `${tag} South Central` });
+    assert.equal(renamed.zone.id, south.id);
+    assert.deepEqual(renamed.zone.coordinates, south.coordinates);
+
+    const log = await auditOf({ zoneId: south.id, action: 'zone_updated' });
+    assert.equal(log.length, 1);
+    assert.deepEqual(log[0].before, { name: south.name });
+    assert.deepEqual(log[0].after, { name: `${tag} South Central` });
+    assert.equal((await auditOf({ zoneId: south.id, action: 'zone_created' })).length, 1);
+});
+
+test('riders get only active zones of their own city', async () => {
+    const { zone: off } = await addZone({ name: `${tag} Off`, city: cityA, isActive: false, coordinates: rect(0.6, 0.6, 0.9, 0.9) });
+    const { zone: otherCity } = await addZone({ name: `${tag} Faraway`, city: cityB, coordinates: rect(0.6, 0.6, 0.9, 0.9) });
+
+    await assert.rejects(() => resolveRiderZones({ zoneId: off.id }, {}, { city: cityA }), /switched off/);
+    await assert.rejects(() => resolveRiderZones({ zoneId: otherCity.id }, {}, { city: cityA }), /is in .*CityB/);
+    assert.deepEqual(
+        await resolveRiderZones({ zoneId: north.id }, {}, { city: cityA.toLowerCase() }),
+        { zoneId: north.id, serviceZoneIds: [] },
+    );
+    // A zone the rider already has stays even if it was switched off since.
+    assert.deepEqual(
+        await resolveRiderZones({ zoneId: off.id }, { zoneId: off.id }, { city: cityA }),
+        { zoneId: off.id, serviceZoneIds: [] },
+    );
+    // A new city needs zones in that city.
+    await assert.rejects(
+        () => resolveRiderZones({}, { zoneId: north.id }, { city: cityB, cityChanged: true }),
+        /now works in/,
+    );
+
+    const rider = await addRider({ zoneId: north.id });
+    await setRiderServiceArea(rider.id, { zoneId: south.id }, { adminId: 'a'.repeat(24) });
+    const [move] = await auditOf({ riderId: rider.id, action: 'rider_zones_changed' });
+    assert.equal(move.before.zoneId, north.id);
+    assert.equal(move.after.zoneId, south.id);
+    assert.equal(move.adminId, 'a'.repeat(24));
+});
+
+test('a zone with riders or restaurants cannot be deleted; then it is archived, not erased', async () => {
+    const { zone } = await addZone({ name: `${tag} Doomed`, city: cityA, coordinates: rect(0.0, 0.6, 0.5, 0.95) });
+
+    const rider = await addRider({ serviceZoneIds: [zone.id] });
+    const deps = await getZoneDependencies(zone.id);
+    assert.equal(deps.riders, 1);
+    await assert.rejects(() => deleteZone(zone.id), /1 rider is assigned/);
+    await prisma.foodDeliveryPartner.update({ where: { id: rider.id }, data: { serviceZoneIds: [] } });
+
+    const r = await prisma.foodRestaurant.create({
+        data: {
+            restaurantName: `${tag} Restaurant`, ownerName: 'Owner', ownerPhone: uniquePhone('9'), status: 'approved',
+            zoneId: zone.id, latitude: lat0 + 0.25, longitude: lng0 + 0.75,
+        },
+    });
+    restaurants.push(r.id);
+    await assert.rejects(() => deleteZone(zone.id), /1 restaurant is in it/);
+    await prisma.foodRestaurant.update({ where: { id: r.id }, data: { zoneId: north.id } });
+
+    assert.deepEqual(await deleteZone(zone.id), { id: zone.id });
+    const row = await prisma.foodZone.findUnique({ where: { id: zone.id } });
+    assert.ok(row.deletedAt, 'the row is kept, marked deleted');
+    assert.equal(row.isActive, false);
+    assert.equal(await getZoneById(zone.id), null);
+    assert.equal((await getZones({ search: zone.name })).total, 0);
+    await assert.rejects(() => updateZone(zone.id, { name: 'Back again' }), /no longer available/);
+    assert.equal(await deleteZone(zone.id), null, 'deleting it twice is "not found"');
+    await assert.rejects(() => resolveRiderZones({ zoneId: zone.id }, {}, {}), /no longer exists/);
+    assert.equal((await auditOf({ zoneId: zone.id, action: 'zone_deleted' })).length, 1);
+
+    // Its name is free again.
+    const { zone: reborn } = await addZone({ name: zone.name, city: cityA, coordinates: rect(0.0, 0.6, 0.5, 0.95) });
+    assert.notEqual(reborn.id, zone.id);
+});

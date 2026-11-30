@@ -4,6 +4,67 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 import { resolveZoneCity } from './adminCity.service.js';
 import { invalidateActiveZonesCache } from '../../landing/controllers/zonePublic.controller.js';
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
+import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
+
+/** Order states in which an order is still being worked on. */
+const ONGOING_ORDER_STATUSES = [
+    'created', 'confirmed', 'preparing', 'ready_for_pickup', 'reached_pickup', 'picked_up', 'reached_drop',
+];
+
+/** The fields a zone audit entry records. */
+const AUDITED_ZONE_FIELDS = ['name', 'cityId', 'city', 'parentZoneId', 'isActive', 'coordinates', 'codEnabled',
+    'codMinDeliveredOrders', 'serviceLocation', 'zoneName', 'country', 'unit'];
+const pick = (row, keys) => Object.fromEntries(keys.filter((k) => row[k] !== undefined).map((k) => [k, row[k]]));
+
+/**
+ * Refuses a ring whose edges cross each other (a bow tie), checked before the
+ * write. The zone_boundary_sync trigger would otherwise repair it with
+ * ST_MakeValid into a shape the admin never drew, or fail outright when the
+ * repair comes out as several pieces.
+ */
+async function assertRingIsSimple(coordinates) {
+    const json = JSON.stringify(coordinates);
+    let valid = false;
+    try {
+        const [row] = await prisma.$queryRaw`
+            WITH line AS (
+                SELECT ST_MakeLine(
+                         ST_SetSRID(ST_MakePoint((p->>'longitude')::float8, (p->>'latitude')::float8), 4326)
+                         ORDER BY ord) AS l
+                FROM jsonb_array_elements(${json}::jsonb) WITH ORDINALITY AS t(p, ord)
+            )
+            SELECT ST_IsValid(ST_MakePolygon(
+                     CASE WHEN ST_Equals(ST_StartPoint(l), ST_EndPoint(l)) THEN l
+                          ELSE ST_AddPoint(l, ST_StartPoint(l)) END)) AS "valid"
+            FROM line`;
+        valid = row?.valid === true;
+    } catch {
+        valid = false;
+    }
+    if (!valid) {
+        throw new ValidationError(
+            'The zone boundary crosses itself. Redraw it so the edges only meet at the corners.',
+        );
+    }
+}
+
+/**
+ * Zone names are unique within a city, ignoring case and deleted zones (a
+ * deleted zone's name is free to reuse).
+ */
+async function assertUniqueZoneName(name, cityId, selfId = null) {
+    if (!name || !cityId) return;
+    const clash = await prisma.foodZone.findFirst({
+        where: {
+            cityId: String(cityId),
+            deletedAt: null,
+            name: { equals: name, mode: 'insensitive' },
+            ...(selfId ? { id: { not: String(selfId) } } : {}),
+        },
+        select: { name: true },
+    });
+    if (clash) throw new ValidationError(`This city already has a zone called ${clash.name}. Choose another name.`);
+}
 
 /**
  * Service-zone CRUD, extracted from the 6,258-line admin.service.js.
@@ -36,9 +97,9 @@ async function resolveParentZone(body, selfId = null, db = prisma) {
     if (selfId && id === String(selfId)) throw new ValidationError('A zone cannot be inside itself');
     const parent = await db.foodZone.findUnique({
         where: { id },
-        select: { id: true, name: true, parentZoneId: true, cityId: true, city: true },
+        select: { id: true, name: true, parentZoneId: true, cityId: true, city: true, deletedAt: true },
     });
-    if (!parent) throw new ValidationError('That main zone no longer exists');
+    if (!parent || parent.deletedAt) throw new ValidationError('That main zone no longer exists');
     if (parent.parentZoneId) {
         throw new ValidationError(`${parent.name} is itself a small zone. Pick a main zone.`);
     }
@@ -59,12 +120,35 @@ const OVERLAP_TOLERANCE = 1e-8;
  * main zone and not overlap the other small zones of that main zone; a main
  * zone that was redrawn must still contain all its small zones. Throws, which
  * rolls the write back.
+ *
+ * When the shape or place of the zone changed (`moved`), also: a main zone
+ * must not overlap another main zone of the same city. That is not re-checked
+ * on, say, a rename, so a zone saved before the check existed can still be
+ * renamed. (A ring that crosses itself is refused before the write, by
+ * assertRingIsSimple: the boundary trigger would quietly repair it.)
  */
-async function assertZoneShapes(tx, zoneId) {
+async function assertZoneShapes(tx, zoneId, { moved = true } = {}) {
     const [zone] = await tx.$queryRaw`
         SELECT "id", "name", "parentZoneId", "boundary" IS NOT NULL AS "hasShape"
         FROM "food_zones" WHERE "id" = ${zoneId}`;
     if (!zone || !zone.hasShape) return;
+
+    if (moved && !zone.parentZoneId) {
+        const overlaps = await tx.$queryRaw`
+            SELECT o."name"
+            FROM "food_zones" z
+            JOIN "food_zones" o
+              ON o."cityId" = z."cityId" AND o."id" <> z."id" AND o."parentZoneId" IS NULL
+             AND o."deletedAt" IS NULL AND o."boundary" IS NOT NULL
+            WHERE z."id" = ${zoneId}
+              AND ST_IsValid(o."boundary"::geometry)
+              AND ST_Area(ST_Intersection(o."boundary"::geometry, z."boundary"::geometry)) > ${OVERLAP_TOLERANCE}`;
+        if (overlaps.length) {
+            throw new ValidationError(
+                `Zones in the same city cannot overlap. This one overlaps ${overlaps.map((o) => o.name).join(', ')}. Move the boundary off it and save again.`,
+            );
+        }
+    }
 
     if (zone.parentZoneId) {
         const [inside] = await tx.$queryRaw`
@@ -80,7 +164,8 @@ async function assertZoneShapes(tx, zoneId) {
             FROM "food_zones" z
             JOIN "food_zones" s
               ON s."parentZoneId" = z."parentZoneId" AND s."id" <> z."id" AND s."boundary" IS NOT NULL
-            WHERE z."id" = ${zoneId}
+             AND s."deletedAt" IS NULL
+            WHERE z."id" = ${zoneId} AND ST_IsValid(s."boundary"::geometry) AND ST_IsValid(z."boundary"::geometry)
               AND ST_Area(ST_Intersection(s."boundary"::geometry, z."boundary"::geometry)) > ${OVERLAP_TOLERANCE}`;
         if (overlaps.length) {
             throw new ValidationError(
@@ -93,7 +178,7 @@ async function assertZoneShapes(tx, zoneId) {
     const outside = await tx.$queryRaw`
         SELECT s."name"
         FROM "food_zones" s JOIN "food_zones" z ON z."id" = s."parentZoneId"
-        WHERE z."id" = ${zoneId} AND s."boundary" IS NOT NULL
+        WHERE z."id" = ${zoneId} AND s."boundary" IS NOT NULL AND s."deletedAt" IS NULL
           AND NOT ST_Covers(ST_Buffer(z."boundary"::geometry, ${EDGE_TOLERANCE_DEG}), s."boundary"::geometry)`;
     if (outside.length) {
         throw new ValidationError(
@@ -152,7 +237,7 @@ export async function getZones(query = {}) {
     const city = typeof query.city === 'string' ? query.city.trim() : '';
     const { isActive } = query;
 
-    const where = {};
+    const where = { deletedAt: null };
     if (isActive !== undefined && isActive !== '') {
         where.isActive = isActive === 'true' || isActive === '1';
     }
@@ -187,7 +272,7 @@ export async function getZones(query = {}) {
             include: {
                 cityRef: { select: { id: true, name: true } },
                 parentZone: { select: { id: true, name: true } },
-                _count: { select: { smallZones: true } },
+                _count: { select: { smallZones: { where: { deletedAt: null } } } },
             },
         }),
         prisma.foodZone.count({ where }),
@@ -220,7 +305,7 @@ function withKind(zone) {
 export async function getZoneCities() {
     const rows = await prisma.foodZone.groupBy({
         by: ['city'],
-        where: { city: { not: null } },
+        where: { city: { not: null }, deletedAt: null },
         _count: { _all: true },
     });
 
@@ -238,14 +323,18 @@ export async function getZoneById(id) {
         where: { id: String(id) },
         include: {
             parentZone: { select: { id: true, name: true, coordinates: true } },
-            smallZones: { select: { id: true, name: true, coordinates: true, isActive: true }, orderBy: { name: 'asc' } },
-            _count: { select: { smallZones: true } },
+            smallZones: {
+                where: { deletedAt: null },
+                select: { id: true, name: true, coordinates: true, isActive: true },
+                orderBy: { name: 'asc' },
+            },
+            _count: { select: { smallZones: { where: { deletedAt: null } } } },
         },
     });
-    return zone ? withKind(zone) : null;
+    return zone && !zone.deletedAt ? withKind(zone) : null;
 }
 
-export async function createZone(body = {}) {
+export async function createZone(body = {}, { adminId = null } = {}) {
     const name =
         typeof body.name === 'string' && body.name.trim()
             ? body.name.trim()
@@ -265,6 +354,8 @@ export async function createZone(body = {}) {
         ? { id: parent.cityId, name: parent.city }
         : await resolveZoneCity(body);
     if (!cityRow) return { error: 'Choose the city this zone is in' };
+    await assertUniqueZoneName(name, cityRow.id);
+    await assertRingIsSimple(coordinates);
 
     const zone = await prisma.$transaction(async (tx) => {
         const row = await tx.foodZone.create({
@@ -282,6 +373,7 @@ export async function createZone(body = {}) {
             },
         });
         await assertZoneShapes(tx, row.id);
+        await logZoneAudit({ action: 'zone_created', zoneId: row.id, adminId, after: pick(row, AUDITED_ZONE_FIELDS) }, tx);
         return row;
     });
 
@@ -291,21 +383,25 @@ export async function createZone(body = {}) {
     return { zone, restaurantsMoved };
 }
 
-export async function updateZone(id, body = {}) {
+export async function updateZone(id, body = {}, { adminId = null } = {}) {
     if (!isId(id)) return null;
 
     const existing = await prisma.foodZone.findUnique({ where: { id: String(id) } });
     if (!existing) return null;
+    if (existing.deletedAt) throw new ValidationError('This zone is no longer available.');
 
     const data = {};
-    if (body.name !== undefined) data.name = String(body.name).trim();
+    if (body.name !== undefined) {
+        data.name = String(body.name).trim();
+        if (!data.name) throw new ValidationError('Zone name is required');
+    }
     if (body.zoneName !== undefined) data.zoneName = String(body.zoneName).trim();
     if (body.country !== undefined) data.country = String(body.country).trim();
 
     const parent = await resolveParentZone(body, existing.id);
     if (parent !== undefined) {
         if (parent) {
-            const hasSmallZones = await prisma.foodZone.count({ where: { parentZoneId: existing.id } });
+            const hasSmallZones = await prisma.foodZone.count({ where: { parentZoneId: existing.id, deletedAt: null } });
             if (hasSmallZones) {
                 throw new ValidationError('This zone has small zones of its own, so it cannot go inside another zone.');
             }
@@ -356,9 +452,21 @@ export async function updateZone(id, body = {}) {
         data.serviceLocation = nextName;
     }
 
+    // Saving the form unchanged writes nothing (and logs nothing).
+    const diff = changedFields(existing, data);
+    if (!diff) return { zone: existing, restaurantsMoved: 0, unchanged: true };
+    const changed = (key) => Object.prototype.hasOwnProperty.call(diff.after, key);
+
+    if (changed('name') || changed('cityId')) {
+        await assertUniqueZoneName(nextName, data.cityId ?? existing.cityId, existing.id);
+    }
+    if (changed('coordinates')) await assertRingIsSimple(data.coordinates);
+    const moved = changed('coordinates') || changed('cityId') || changed('parentZoneId');
+
     const zone = await prisma.$transaction(async (tx) => {
         const row = await tx.foodZone.update({ where: { id: existing.id }, data });
-        await assertZoneShapes(tx, row.id);
+        await assertZoneShapes(tx, row.id, { moved });
+        await logZoneAudit({ action: 'zone_updated', zoneId: row.id, adminId, ...diff }, tx);
         return row;
     });
 
@@ -380,33 +488,91 @@ export async function updateZone(id, body = {}) {
     return { zone, restaurantsMoved };
 }
 
-export async function deleteZone(id) {
+/**
+ * What still depends on a zone, for the delete confirmation and the delete
+ * itself: riders who serve it, orders still being worked on there, small zones
+ * inside it, and (for a main zone) restaurants in it.
+ */
+export async function getZoneDependencies(id) {
     if (!isId(id)) return null;
+    const zoneId = String(id);
+    const zone = await prisma.foodZone.findUnique({
+        where: { id: zoneId },
+        select: { id: true, name: true, parentZoneId: true, deletedAt: true },
+    });
+    if (!zone || zone.deletedAt) return null;
 
-    const smallZones = await prisma.foodZone.count({ where: { parentZoneId: String(id) } });
-    if (smallZones) {
-        throw new ValidationError(
-            `This main zone has ${smallZones} small zone${smallZones === 1 ? '' : 's'}. Delete or move them first.`,
-        );
+    const [riders, ongoingOrders, smallZones, restaurants] = await Promise.all([
+        prisma.foodDeliveryPartner.count({
+            where: { deletedAt: null, OR: [{ zoneId }, { serviceZoneIds: { has: zoneId } }] },
+        }),
+        prisma.foodOrder.count({
+            where: {
+                orderStatus: { in: ONGOING_ORDER_STATUSES },
+                OR: [{ zoneId }, { restaurant: { zoneId } }],
+            },
+        }),
+        prisma.foodZone.count({ where: { parentZoneId: zoneId, deletedAt: null } }),
+        // A small zone's restaurants go back to its main zone, so only a main
+        // zone's restaurants stand in the way.
+        zone.parentZoneId ? 0 : prisma.foodRestaurant.count({ where: { zoneId, deletedAt: null } }),
+    ]);
+    return { zone, riders, ongoingOrders, smallZones, restaurants };
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const isAre = (n) => (n === 1 ? 'is' : 'are');
+
+/**
+ * Deletes a zone by archiving it: switched off, hidden from admin lists and
+ * pickers, its name free to reuse, but the row kept so past orders, reports
+ * and payouts still point at it.
+ *
+ * Refused while riders serve it, orders there are still in progress, it has
+ * small zones, or (a main zone) restaurants are in it. A small zone's
+ * restaurants move back to its main zone.
+ */
+export async function deleteZone(id, { adminId = null } = {}) {
+    const deps = await getZoneDependencies(id);
+    if (!deps) return null;
+    const { zone } = deps;
+
+    const blockers = [];
+    if (deps.smallZones) {
+        blockers.push(`it has ${plural(deps.smallZones, 'small zone')} (delete or move them first)`);
+    }
+    if (deps.riders) {
+        blockers.push(`${plural(deps.riders, 'rider')} ${isAre(deps.riders)} assigned to it (move them to another zone first)`);
+    }
+    if (deps.ongoingOrders) {
+        blockers.push(`${plural(deps.ongoingOrders, 'order')} there ${isAre(deps.ongoingOrders)} still in progress (wait until they are delivered or cancelled)`);
+    }
+    if (deps.restaurants) {
+        blockers.push(`${plural(deps.restaurants, 'restaurant')} ${isAre(deps.restaurants)} in it (move them to another zone first)`);
+    }
+    if (blockers.length) {
+        throw new ValidationError(`${zone.name} cannot be deleted yet: ${blockers.join('; ')}.`);
     }
 
-    // A small zone's restaurants go back to its main zone rather than to no zone.
-    const doomed = await prisma.foodZone.findUnique({ where: { id: String(id) }, select: { parentZoneId: true } });
-    if (doomed?.parentZoneId) {
-        await prisma.foodRestaurant.updateMany({ where: { zoneId: String(id) }, data: { zoneId: doomed.parentZoneId } });
-    }
-
-    // deleteMany, so a zone that has already gone returns null rather than
-    // throwing P2025 out of the controller.
-    const { count } = await prisma.foodZone.deleteMany({ where: { id: String(id) } });
-    if (!count) return null;
-
-    // Riders lose the deleted zone from the zones they serve.
-    await prisma.$executeRaw`
-        UPDATE "food_delivery_partners"
-        SET "serviceZoneIds" = array_remove("serviceZoneIds", ${String(id)})
-        WHERE ${String(id)} = ANY("serviceZoneIds")`;
+    const archived = await prisma.$transaction(async (tx) => {
+        // updateMany, so two deletes at once archive it once and the second
+        // gets null ("not found") rather than a second success.
+        const { count } = await tx.foodZone.updateMany({
+            where: { id: zone.id, deletedAt: null },
+            data: { deletedAt: new Date(), isActive: false },
+        });
+        if (!count) return false;
+        if (zone.parentZoneId) {
+            await tx.foodRestaurant.updateMany({ where: { zoneId: zone.id }, data: { zoneId: zone.parentZoneId } });
+        }
+        await logZoneAudit({
+            action: 'zone_deleted', zoneId: zone.id, adminId,
+            before: { name: zone.name, parentZoneId: zone.parentZoneId },
+        }, tx);
+        return true;
+    });
+    if (!archived) return null;
 
     zoneWritten();
-    return { id: String(id) };
+    return { id: zone.id };
 }

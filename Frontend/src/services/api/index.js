@@ -1061,6 +1061,9 @@ export const adminAPI = {
     apiClient.patch(`/food/admin/zones/${id}`, body ?? {}, {
       contextModule: "admin",
     }),
+  /** Riders, ongoing orders, small zones and restaurants that block deleting a zone */
+  getZoneDependencies: (id) =>
+    apiClient.get(`/food/admin/zones/${id}/dependencies`, { contextModule: "admin" }),
   /** Delete zone */
   deleteZone: (id) =>
     apiClient.delete(`/food/admin/zones/${id}`, { contextModule: "admin" }),

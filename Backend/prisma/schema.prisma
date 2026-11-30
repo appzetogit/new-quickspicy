@@ -2406,6 +2406,11 @@ model FoodZone {
 
   isActive Boolean @default(true)
 
+  /// Set when an admin deletes the zone. The row stays (switched off) so past
+  /// orders, reports and payouts keep their zone; admin lists and pickers leave
+  /// it out, and its name is free to reuse.
+  deletedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -2427,6 +2432,27 @@ model FoodZone {
   @@index([country, name])
   @@index([parentZoneId])
   @@map("food_zones")
+}
+
+/// Who changed what about a zone, or about the zones a rider serves.
+///
+/// action: zone_created, zone_updated, zone_deleted, rider_zones_changed.
+/// before/after hold only the fields that changed. Append-only.
+model FoodZoneAuditLog {
+  id String @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
+
+  zoneId  String? @db.VarChar(24)
+  riderId String? @db.VarChar(24)
+  action  String  @db.VarChar(32)
+  adminId String? @db.VarChar(24)
+  before  Json?
+  after   Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([zoneId, createdAt(sort: Desc)])
+  @@index([riderId, createdAt(sort: Desc)])
+  @@map("food_zone_audit_logs")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

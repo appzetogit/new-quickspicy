@@ -797,6 +797,8 @@ router.get(
 );
 router.post('/zones', adminController.createZone);
 router.patch('/zones/:id', adminController.updateZone);
+// What still depends on a zone: shown in the delete confirmation.
+router.get('/zones/:id/dependencies', adminController.getZoneDependencies);
 router.delete('/zones/:id', adminController.deleteZone);
 
 // ----- Cities -----

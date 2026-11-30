@@ -5,7 +5,7 @@ import { registerDeliveryPartner } from '../../delivery/services/delivery.servic
 import { findDeliveryPartnerByPhone } from '../../../../core/auth/onboardingGate.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
-import { resolveRiderZones } from '../services/adminRiderCohort.service.js';
+import { logRiderZoneChange, resolveRiderZones } from '../services/adminRiderCohort.service.js';
 
 /** Multipart sends booleans as strings. Missing means yes: approved at once. */
 const wantsApproved = (value) => !['false', '0', 'no', 'off'].includes(String(value ?? 'true').trim().toLowerCase());
@@ -74,7 +74,8 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
 
         // Home zone plus the other small zones of their main zone, checked
         // before the rider is created.
-        const zones = await resolveRiderZones(body, {});
+        // Active zones of the rider's own city only.
+        const zones = await resolveRiderZones(body, {}, { city: extras.data.city });
         const zoneId = zones.zoneId || null;
         const serviceZoneIds = zones.serviceZoneIds || [];
         // Gig (paid per order, the default) or salaried.
@@ -99,6 +100,7 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
                 data: { ...(serviceZoneIds.length ? { serviceZoneIds } : {}), ...(payType !== 'gig' ? { payType } : {}) },
             });
         }
+        await logRiderZoneChange({}, { id: partner.id, zoneId, serviceZoneIds }, req.user?.userId || null);
         res.status(201).json({
             success: true,
             message: approve

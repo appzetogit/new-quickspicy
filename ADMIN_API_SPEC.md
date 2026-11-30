@@ -37,11 +37,14 @@ A zone with `parentZoneId` is a **small zone** inside a **main zone** (one level
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/zones` | `?kind=main|small`, `?parentZoneId=` | each zone adds `parentZoneId`, `parentZone: { id, name }`, `smallZoneCount`, `kind: "main"|"small"|"zone"` |
-| POST / PUT | `/zones`, `/zones/:id` | `parentZoneId` (null = main zone) | 400 if the small zone is outside its main zone, overlaps a sibling, or the main zone would no longer contain its small zones |
-| DELETE | `/zones/:id` | — | 400 while the main zone still has small zones |
+| POST / PUT | `/zones`, `/zones/:id` | `parentZoneId` (null = main zone) | 400 if the small zone is outside its main zone, overlaps a sibling, or the main zone would no longer contain its small zones; if the name is already used in the city (any case); if the boundary crosses itself; if a main zone overlaps another main zone of the same city. An update that changes nothing returns `{ zone, restaurantsMoved: 0, unchanged: true }` and writes nothing. A deleted zone: 400 "This zone is no longer available." |
+| GET | `/zones/:id/dependencies` | — | `{ zoneId, name, riders, ongoingOrders, smallZones, restaurants, canDelete }`, for the delete confirmation. 404 if deleted. |
+| DELETE | `/zones/:id` | — | Archives the zone (`deletedAt` set, switched off; past orders keep it; its name can be reused). 400 while it has small zones, riders assigned (home or service zone), orders in progress, or (main zone) restaurants. A small zone's restaurants move to its main zone. 404 if already deleted. |
 | PATCH | `/delivery/:id/service-area` | `{ zoneId?, serviceZoneIds? }` | `{ rider: { id, name, zoneId, serviceZoneIds } }` — all in one main zone |
 
-Add / Edit Deliveryman take `zoneId` (home zone) and `serviceZoneIds` (JSON list in multipart) the same way.
+Add / Edit Deliveryman take `zoneId` (home zone) and `serviceZoneIds` (JSON list in multipart) the same way. A zone newly given to a rider must exist, be switched on, and be in the rider's city (zones with no city are not checked); changing a rider's city requires zones in the new city. Deleted zones are refused.
+
+Zone creates, edits and deletes, and every change to a rider's zones, are written to `food_zone_audit_logs` (action, zone, rider, admin, before/after of the changed fields).
 
 ## Rider cohorts (retired) — `delivery_management`
 

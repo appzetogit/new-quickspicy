@@ -40,7 +40,7 @@ export const deleteRiderCohort = handle(200, 'Cohort deleted', (req) => cohorts.
 export const addRidersToCohort = handle(200, 'Riders added to cohort',
     (req) => cohorts.addRidersToCohort(req.params.id, req.body || {}));
 export const setRiderServiceArea = handle(200, 'Rider service area updated',
-    (req) => cohorts.setRiderServiceArea(req.params.id, req.body || {}));
+    (req) => cohorts.setRiderServiceArea(req.params.id, req.body || {}, { adminId: req.user?.userId }));
 /** Rider app: the logged-in rider's own zones. */
 export const getMyServiceArea = handle(200, 'Service area fetched', (req) => cohorts.getRiderServiceArea(req.user?.userId));
 

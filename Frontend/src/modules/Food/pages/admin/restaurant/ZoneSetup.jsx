@@ -44,7 +44,33 @@ export default function ZoneSetup() {
 
 
   const handleDeleteZone = async (zoneId) => {
-    if (!window.confirm("Are you sure you want to delete this zone?")) {
+    // What still depends on the zone. The server refuses the delete anyway;
+    // asking first lets the admin see why before confirming.
+    let deps = null
+    try {
+      const res = await adminAPI.getZoneDependencies(zoneId)
+      deps = res?.data?.data || null
+    } catch (error) {
+      if (error.response?.status === 404) {
+        alert("This zone is no longer available.")
+        fetchZones()
+        return
+      }
+      debugError("Error loading zone dependencies:", error)
+    }
+    if (deps && !deps.canDelete) {
+      const reasons = []
+      if (deps.smallZones) reasons.push(`${deps.smallZones} small zone(s) inside it`)
+      if (deps.riders) reasons.push(`${deps.riders} rider(s) assigned to it`)
+      if (deps.ongoingOrders) reasons.push(`${deps.ongoingOrders} order(s) still in progress`)
+      if (deps.restaurants) reasons.push(`${deps.restaurants} restaurant(s) in it`)
+      alert(`${deps.name} cannot be deleted yet:\n- ${reasons.join("\n- ")}\n\nMove or finish these first.`)
+      return
+    }
+    const name = deps?.name || "this zone"
+    if (!window.confirm(
+      `Delete ${name}?\nAssigned riders: ${deps?.riders ?? 0}\n\nThis may affect rider assignments and order allocation. Past orders keep their zone.`,
+    )) {
       return
     }
     try {
