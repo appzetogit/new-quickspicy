@@ -178,13 +178,13 @@ The rider's own zones for the map, set by admin: one **main zone** and the **sma
 {
   "homeZone": { "id": "…", "name": "Markapuram North", "serviceLocation": "Markapuram",
                 "coordinates": [{ "latitude": 15.75, "longitude": 79.27 }, …],
-                "parentZoneId": "…", "isHomeZone": true, "isSmallZone": true },
-  "mainZone": { "id": "…", "name": "Markapuram", "coordinates": [ … ] },
+                "parentZoneId": "…", "color": "#2878D0", "isHomeZone": true, "isSmallZone": true },
+  "mainZone": { "id": "…", "name": "Markapuram", "color": "#FF6B00", "coordinates": [ … ] },
   "cohort":   null,
   "zones":    [ /* homeZone first, then the rider's other small zones, same shape */ ]
 }
 ```
-- Draw `mainZone.coordinates` faintly and `zones[].coordinates` on top; highlight `isHomeZone`.
+- Draw `mainZone.coordinates` faintly and `zones[].coordinates` on top, each in its `color` (`"#RRGGBB"`, set by admin; same colour as the admin map); highlight `isHomeZone`.
 - **Dispatch uses this.** An order from a restaurant inside a small zone is only offered to riders whose `zones` include that small zone. It is never widened to other small zones' riders; admin can still assign by hand.
 - `mainZone` is `null` for a rider whose zone has no small zones (then dispatch goes by distance, as before). `cohort` is always `null` and kept only so older builds still parse.
 

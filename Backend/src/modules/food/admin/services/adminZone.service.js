@@ -5,6 +5,7 @@ import { resolveZoneCity } from './adminCity.service.js';
 import { invalidateActiveZonesCache } from '../../landing/controllers/zonePublic.controller.js';
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
 import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
+import { normalizeZoneColor, paletteColor } from '../../shared/zoneColors.js';
 
 /** Order states in which an order is still being worked on. */
 const ONGOING_ORDER_STATUSES = [
@@ -12,7 +13,7 @@ const ONGOING_ORDER_STATUSES = [
 ];
 
 /** The fields a zone audit entry records. */
-const AUDITED_ZONE_FIELDS = ['name', 'cityId', 'city', 'parentZoneId', 'isActive', 'coordinates', 'codEnabled',
+const AUDITED_ZONE_FIELDS = ['name', 'color', 'cityId', 'city', 'parentZoneId', 'isActive', 'coordinates', 'codEnabled',
     'codMinDeliveredOrders', 'serviceLocation', 'zoneName', 'country', 'unit'];
 const pick = (row, keys) => Object.fromEntries(keys.filter((k) => row[k] !== undefined).map((k) => [k, row[k]]));
 
@@ -322,10 +323,10 @@ export async function getZoneById(id) {
     const zone = await prisma.foodZone.findUnique({
         where: { id: String(id) },
         include: {
-            parentZone: { select: { id: true, name: true, coordinates: true } },
+            parentZone: { select: { id: true, name: true, coordinates: true, color: true } },
             smallZones: {
                 where: { deletedAt: null },
-                select: { id: true, name: true, coordinates: true, isActive: true },
+                select: { id: true, name: true, coordinates: true, isActive: true, color: true },
                 orderBy: { name: 'asc' },
             },
             _count: { select: { smallZones: { where: { deletedAt: null } } } },
@@ -356,6 +357,10 @@ export async function createZone(body = {}, { adminId = null } = {}) {
     if (!cityRow) return { error: 'Choose the city this zone is in' };
     await assertUniqueZoneName(name, cityRow.id);
     await assertRingIsSimple(coordinates);
+    // The colour the admin picked, else the next palette colour of the city.
+    const color = body.color !== undefined && body.color !== null && String(body.color).trim() !== ''
+        ? normalizeZoneColor(body.color)
+        : paletteColor(await prisma.foodZone.count({ where: { cityId: cityRow.id, deletedAt: null } }));
 
     const zone = await prisma.$transaction(async (tx) => {
         const row = await tx.foodZone.create({
@@ -369,6 +374,7 @@ export async function createZone(body = {}, { adminId = null } = {}) {
                 unit: body.unit === 'miles' ? 'miles' : 'kilometer',
                 coordinates,
                 isActive: body.isActive !== false,
+                color,
                 parentZoneId: parent ? parent.id : null,
             },
         });
@@ -439,6 +445,10 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
     }
     if (body.unit !== undefined) data.unit = body.unit === 'miles' ? 'miles' : 'kilometer';
     if (body.isActive !== undefined) data.isActive = body.isActive !== false;
+    // Only the colour: never touches the shape, riders or dispatch.
+    if (body.color !== undefined && body.color !== null && String(body.color).trim() !== '') {
+        data.color = normalizeZoneColor(body.color);
+    }
 
     // A ring shorter than 3 points is ignored rather than saved — it would make
     // the zone match nothing, and the database would refuse it anyway.

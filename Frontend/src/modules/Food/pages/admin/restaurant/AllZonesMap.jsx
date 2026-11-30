@@ -4,6 +4,7 @@ import { MapPin, ArrowLeft, Search } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
+import { zoneColor } from "@food/utils/zoneColors"
 import { PlaceAutocomplete } from "@food/utils/placesNew"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -183,18 +184,6 @@ export default function AllZonesMap() {
     })
     infoWindowsRef.current = []
 
-    // Colors for different zones
-    const colors = [
-      "#3b82f6", // Blue
-      "#10b981", // Green
-      "#f59e0b", // Orange
-      "#ef4444", // Red
-      "#8b5cf6", // Purple
-      "#ec4899", // Pink
-      "#06b6d4", // Cyan
-      "#84cc16", // Lime
-    ]
-
     const bounds = new google.maps.LatLngBounds()
 
     zones.forEach((zone, index) => {
@@ -212,8 +201,8 @@ export default function AllZonesMap() {
 
       if (path.length < 3) return
 
-      // Select color based on index
-      const color = colors[index % colors.length]
+      // The zone's own colour (the palette by position for one saved without).
+      const color = zoneColor(zone, index)
 
       // Create polygon for zone
       const polygon = new google.maps.Polygon({

@@ -13,7 +13,7 @@ import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
  * shared/riderServiceArea.js); elsewhere riders are still offered by distance.
  */
 
-const ZONE_SUMMARY = { id: true, name: true, isActive: true };
+const ZONE_SUMMARY = { id: true, name: true, isActive: true, color: true };
 
 const serialize = (row, zonesById, riderCount = 0) => ({
     id: row.id,
@@ -338,8 +338,8 @@ export async function getRiderServiceArea(riderId) {
         ? await prisma.foodZone.findMany({
             where: { id: { in: ids }, isActive: true },
             select: {
-                id: true, name: true, serviceLocation: true, coordinates: true, parentZoneId: true,
-                parentZone: { select: { id: true, name: true, coordinates: true } },
+                id: true, name: true, serviceLocation: true, coordinates: true, parentZoneId: true, color: true,
+                parentZone: { select: { id: true, name: true, coordinates: true, color: true } },
             },
         })
         : [];

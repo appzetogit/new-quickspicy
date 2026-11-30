@@ -8,6 +8,7 @@ import {
     createZone, deleteZone, getZoneById, getZoneDependencies, getZones, updateZone,
 } from './adminZone.service.js';
 import { resolveRiderZones, setRiderServiceArea } from './adminRiderCohort.service.js';
+import { ZONE_PALETTE } from '../../shared/zoneColors.js';
 
 /**
  * The Geo Zones rules: unique names per city, boundaries that do not cross
@@ -179,4 +180,21 @@ test('a zone with riders or restaurants cannot be deleted; then it is archived, 
     // Its name is free again.
     const { zone: reborn } = await addZone({ name: zone.name, city: cityA, coordinates: rect(0.0, 0.6, 0.5, 0.95) });
     assert.notEqual(reborn.id, zone.id);
+});
+
+test('a zone has a colour: the one picked, else the next of the palette; changing it changes nothing else', async () => {
+    const { zone: picked } = await addZone({ name: `${tag} Picked`, city: `${tag} CityC`, color: '#abc', coordinates: rect(0.0, 0.0, 0.2, 0.2) });
+    assert.equal(picked.color, '#AABBCC');
+    const { zone: second } = await addZone({ name: `${tag} Second`, city: `${tag} CityC`, coordinates: rect(0.3, 0.0, 0.5, 0.2) });
+    assert.equal(second.color, ZONE_PALETTE[1], 'the second zone of the city gets the second palette colour');
+
+    await assert.rejects(() => addZone({ name: `${tag} Bad`, city: `${tag} CityC`, color: 'orange', coordinates: rect(0.6, 0.0, 0.8, 0.2) }), /HEX code/);
+    await assert.rejects(() => updateZone(second.id, { color: '#12345' }), /HEX code/);
+
+    const recoloured = await updateZone(second.id, { color: '#2e9d58' });
+    assert.equal(recoloured.zone.color, '#2E9D58');
+    assert.deepEqual(recoloured.zone.coordinates, second.coordinates);
+    assert.equal(recoloured.zone.name, second.name);
+    const [log] = await auditOf({ zoneId: second.id, action: 'zone_updated' });
+    assert.deepEqual(log.after, { color: '#2E9D58' });
 });

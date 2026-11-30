@@ -2,6 +2,7 @@ import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import { MapPin, Plus, Search, Edit, Trash2, Eye, Map as MapIcon, Bike } from "lucide-react"
 import { adminAPI } from "@food/api"
+import { zoneColor } from "@food/utils/zoneColors"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -219,8 +220,10 @@ export default function ZoneSetup() {
               <div
                 key={zone._id || zone.id}
                 className={`bg-white rounded-lg shadow-sm border p-6 hover:shadow-md transition-shadow ${
-                  zone.parentZoneId ? "border-slate-200 border-l-4 border-l-emerald-500" : zone.smallZoneCount ? "border-orange-300" : "border-slate-200"
+                  zone.smallZoneCount && !zone.parentZoneId ? "border-orange-300" : "border-slate-200"
                 }`}
+                // The zone's colour down the left edge, as on the map.
+                style={{ borderLeft: `6px solid ${zoneColor(zone, zones.indexOf(zone))}` }}
               >
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1">
@@ -235,7 +238,14 @@ export default function ZoneSetup() {
                         </span>
                       ) : null}
                     </div>
-                    <h3 className="text-lg font-semibold text-slate-900 mb-1">{zone.name || "Unnamed Zone"}</h3>
+                    <h3 className="text-lg font-semibold text-slate-900 mb-1 flex items-center gap-2">
+                      <span
+                        className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300"
+                        style={{ backgroundColor: zoneColor(zone, zones.indexOf(zone)) }}
+                        title={`Zone colour ${zoneColor(zone, zones.indexOf(zone))}`}
+                      />
+                      {zone.name || "Unnamed Zone"}
+                    </h3>
                     <p className="text-sm text-slate-600">{zone.serviceLocation || "N/A"}</p>
                     {!zone.parentZoneId ? (
                       <button
@@ -272,6 +282,10 @@ export default function ZoneSetup() {
                   </div>
                 </div>
                 <div className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Colour:</span>
+                    <span className="font-mono text-xs font-medium text-slate-900">{zoneColor(zone, zones.indexOf(zone))}</span>
+                  </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-600">Unit:</span>
                     <span className="font-medium text-slate-900">{zone.unit || "km"}</span>

@@ -1,4 +1,13 @@
 import { useMemo } from "react"
+import { zoneColor } from "@food/utils/zoneColors"
+
+const Swatch = ({ zone, zones }) => (
+  <span
+    className="inline-block h-3 w-3 shrink-0 rounded-full border border-slate-300"
+    style={{ backgroundColor: zoneColor(zone, zones.indexOf(zone)) }}
+    aria-hidden="true"
+  />
+)
 
 /**
  * Where a rider works: one main zone, and the small zones inside it they serve.
@@ -37,6 +46,7 @@ export default function RiderZonePicker({ zones = [], mainZoneId, onMainZoneChan
   const { mains, smallOf } = useMemo(() => splitZones(zones), [zones])
   const smalls = mainZoneId ? smallOf.get(String(mainZoneId)) || [] : []
   const ticked = [value?.zoneId, ...(value?.serviceZoneIds || [])].filter(Boolean).map(String)
+  const assigned = ticked.map((id) => zones.find((z) => idOf(z) === id)).filter(Boolean)
 
   const pickMain = (id) => {
     onMainZoneChange(id)
@@ -73,6 +83,7 @@ export default function RiderZonePicker({ zones = [], mainZoneId, onMainZoneChan
             {smalls.map((z) => (
               <label key={idOf(z)} className="flex items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" checked={ticked.includes(idOf(z))} onChange={() => toggle(idOf(z))} />
+                <Swatch zone={z} zones={zones} />
                 {z.name || z.zoneName}
                 {ticked[0] === idOf(z) ? <span className="text-xs text-emerald-700">(home)</span> : null}
               </label>
@@ -80,6 +91,24 @@ export default function RiderZonePicker({ zones = [], mainZoneId, onMainZoneChan
           </div>
         </div>
       ) : null}
+      {/* The zone(s) this rider will be given: colour, status, and whether
+          they are assigned at all. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+        {assigned.length ? (
+          assigned.map((z) => (
+            <span key={idOf(z)} className="inline-flex items-center gap-1">
+              <Swatch zone={z} zones={zones} />
+              <span className="font-medium text-slate-800">{z.name || z.zoneName}</span>
+              <span className={z.isActive === false ? "text-red-600" : "text-emerald-700"}>
+                {z.isActive === false ? "Inactive" : "Active"}
+              </span>
+            </span>
+          ))
+        ) : null}
+        <span className={assigned.length ? "text-emerald-700" : "text-amber-700"}>
+          {assigned.length ? "Assigned" : "Unassigned: gets no orders from zones that only take their own riders"}
+        </span>
+      </div>
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
     </div>
   )

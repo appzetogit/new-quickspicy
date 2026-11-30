@@ -4,6 +4,7 @@ import { MapPin, ArrowLeft } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
+import { zoneColor } from "@food/utils/zoneColors"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -167,7 +168,7 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
             // Draw zone polygon if zone data is available
             if (zone && zone.coordinates && zone.coordinates.length >= 3) {
               debugLog("Drawing zone polygon from initializeMap")
-              drawZonePolygon(google, mapInstanceRef.current, zone.coordinates)
+              drawZonePolygon(google, mapInstanceRef.current, zone.coordinates, zoneColor(zone))
             }
           }
         }, 200)
@@ -187,7 +188,7 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
     }
   }
 
-  const drawZonePolygon = (google, map, coordinates) => {
+  const drawZonePolygon = (google, map, coordinates, color = zoneColor(null)) => {
     if (!coordinates || coordinates.length < 3) {
       debugLog("Not enough coordinates to draw polygon:", coordinates?.length)
       return
@@ -220,10 +221,10 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
       // Create polygon
       const polygon = new google.maps.Polygon({
         paths: path,
-        strokeColor: "#9333ea",
+        strokeColor: color,
         strokeOpacity: 0.8,
         strokeWeight: 3,
-        fillColor: "#9333ea",
+        fillColor: color,
         fillOpacity: 0.35,
         editable: false,
         draggable: false,
@@ -251,7 +252,7 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
             icon: {
               path: google.maps.SymbolPath.CIRCLE,
               scale: 8,
-              fillColor: "#9333ea",
+              fillColor: color,
               fillOpacity: 1,
               strokeColor: "#ffffff",
               strokeWeight: 2
@@ -289,7 +290,7 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
           if (polygonRef.current) {
             polygonRef.current.setMap(null)
           }
-          drawZonePolygon(window.google, mapInstanceRef.current, zone.coordinates)
+          drawZonePolygon(window.google, mapInstanceRef.current, zone.coordinates, zoneColor(zone))
         }
       }, 800)
     }
@@ -305,7 +306,7 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
           if (polygonRef.current) {
             polygonRef.current.setMap(null)
           }
-          drawZonePolygon(window.google, mapInstanceRef.current, zone.coordinates)
+          drawZonePolygon(window.google, mapInstanceRef.current, zone.coordinates, zoneColor(zone))
         }
       }, 500)
     }
@@ -376,6 +377,14 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">Country</label>
                   <p className="text-sm text-slate-900">{zone.country || "N/A"}</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1">Colour</label>
+                  <p className="flex items-center gap-2 text-sm text-slate-900">
+                    <span className="inline-block h-4 w-4 rounded-full border border-slate-300" style={{ backgroundColor: zoneColor(zone) }} />
+                    <span className="font-mono">{zoneColor(zone)}</span>
+                  </p>
                 </div>
 
                 <div>

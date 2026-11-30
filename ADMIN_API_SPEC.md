@@ -44,6 +44,8 @@ A zone with `parentZoneId` is a **small zone** inside a **main zone** (one level
 
 Add / Edit Deliveryman take `zoneId` (home zone) and `serviceZoneIds` (JSON list in multipart) the same way. A zone newly given to a rider must exist, be switched on, and be in the rider's city (zones with no city are not checked); changing a rider's city requires zones in the new city. Deleted zones are refused.
 
+Every zone has `color` (`"#RRGGBB"`, capitals). POST/PUT take `color` as a HEX code (`#abc` is expanded); anything else is 400 "Zone colour must be a HEX code like #FF6B00". A zone created without one gets the next colour of the palette in its city (`#FF6B00`, `#2878D0`, `#2E9D58`, `#8755B5`, `#E74C3C`, then five more). Changing the colour changes nothing else. Zones listed for riders (`/delivery/cohorts` zone summaries, rider service area) include `color`.
+
 Zone creates, edits and deletes, and every change to a rider's zones, are written to `food_zone_audit_logs` (action, zone, rider, admin, before/after of the changed fields).
 
 ## Rider cohorts (retired) — `delivery_management`

@@ -2406,6 +2406,10 @@ model FoodZone {
 
   isActive Boolean @default(true)
 
+  /// '#RRGGBB'. The zone's colour on admin maps, in the zone list and on the
+  /// rider form. Given from the palette when none is chosen (shared/zoneColors.js).
+  color String? @db.VarChar(7)
+
   /// Set when an admin deletes the zone. The row stays (switched off) so past
   /// orders, reports and payouts keep their zone; admin lists and pickers leave
   /// it out, and its name is free to reuse.

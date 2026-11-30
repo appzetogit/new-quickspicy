@@ -6,6 +6,7 @@ import CityPicker from "@food/components/admin/zones/CityPicker"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
+import { ZONE_PALETTE, normalizeHex, zoneColor } from "@food/utils/zoneColors"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -47,7 +48,12 @@ export default function AddZone() {
     // inside a main zone; only decides which riders get its orders.
     zoneType: presetParent ? "small" : "main",
     parentZoneId: presetParent,
+    // "#RRGGBB". Blank on a new zone until the admin picks one: the next
+    // palette colour is shown and saved.
+    color: "",
   })
+  // What the HEX box shows while the admin types (may be half a code).
+  const [hexDraft, setHexDraft] = useState("")
   // Edit mode: how many small zones this zone already has (then it cannot
   // become a small zone itself).
   const [ownSmallZoneCount, setOwnSmallZoneCount] = useState(0)
@@ -58,6 +64,12 @@ export default function AddZone() {
   const [searchSuggestions, setSearchSuggestions] = useState([])
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [existingZones, setExistingZones] = useState([])
+  // The colour this zone is drawn and saved in.
+  const drawColor =
+    normalizeHex(formData.color) || ZONE_PALETTE[existingZones.length % ZONE_PALETTE.length].hex
+  // Map listeners outlive renders, so they read the colour from here.
+  const drawColorRef = useRef(drawColor)
+  drawColorRef.current = drawColor
   const autocompleteInputRef = useRef(null)
   const autocompleteServiceRef = useRef(null)
   const placesServiceRef = useRef(null)
@@ -163,7 +175,9 @@ export default function AddZone() {
           unit: zoneData.unit || "kilometer",
           zoneType: zoneData.parentZoneId ? "small" : "main",
           parentZoneId: zoneData.parentZoneId || "",
+          color: normalizeHex(zoneData.color) || "",
         })
+        setHexDraft(normalizeHex(zoneData.color) || "")
         setOwnSmallZoneCount(Number(zoneData.smallZoneCount) || 0)
 
         if (zoneData.coordinates && zoneData.coordinates.length > 0) {
@@ -303,20 +317,21 @@ export default function AddZone() {
 
       if (path.length < 3) return
 
-      // Drawing a small zone: its main zone is outlined in orange (draw inside
-      // it) and the other small zones of that main zone in green (do not
-      // overlap them). Everything else stays faint blue.
+      // Every zone in its own colour. Drawing a small zone: its main zone gets
+      // a thick outline with almost no fill (draw inside it) and
+      // the other small zones of that main zone a strong outline (do not
+      // overlap them). Everything else stays faint.
       const parentId = formData.zoneType === "small" ? formData.parentZoneId : ""
       const isParent = parentId && String(zone._id || zone.id) === parentId
       const isSibling = parentId && String(zone.parentZoneId || "") === parentId
-      const color = isParent ? "#f97316" : isSibling ? "#16a34a" : "#3b82f6"
+      const color = zoneColor(zone, existingZones.indexOf(zone))
       const polygon = new google.maps.Polygon({
         paths: path,
         strokeColor: color,
-        strokeOpacity: isParent || isSibling ? 0.9 : 0.6,
-        strokeWeight: isParent ? 3 : 2,
+        strokeOpacity: isParent || isSibling ? 0.95 : 0.6,
+        strokeWeight: isParent ? 4 : isSibling ? 3 : 2,
         fillColor: color,
-        fillOpacity: isParent ? 0.05 : 0.15, // Lighter opacity so new zone stands out
+        fillOpacity: isParent ? 0.04 : 0.15, // Lighter opacity so new zone stands out
         editable: false, // Not editable
         draggable: false,
         clickable: true,
@@ -356,6 +371,19 @@ export default function AddZone() {
       drawExistingZonesOnMap(window.google, mapInstanceRef.current)
     }
   }, [existingZones, mapLoading, formData.zoneType, formData.parentZoneId])
+
+  // A new colour repaints the zone being drawn straight away.
+  useEffect(() => {
+    polygonRef.current?.setOptions({ strokeColor: drawColor, fillColor: drawColor })
+    draftPolylineRef.current?.setOptions({ strokeColor: drawColor })
+  }, [drawColor])
+
+  const pickColor = (hex) => {
+    const normalized = normalizeHex(hex)
+    if (!normalized) return
+    setFormData((prev) => ({ ...prev, color: normalized }))
+    setHexDraft(normalized)
+  }
 
   // Picking a main zone for a small zone brings it into view.
   useEffect(() => {
@@ -416,7 +444,7 @@ export default function AddZone() {
       icon: {
         path: google.maps.SymbolPath.CIRCLE,
         scale: closer ? 11 : 8,
-        fillColor: closer ? "#16a34a" : "#9333ea",
+        fillColor: closer ? "#16a34a" : drawColorRef.current,
         fillOpacity: 1,
         strokeColor: "#ffffff",
         strokeWeight: 2
@@ -490,7 +518,7 @@ export default function AddZone() {
     draftPolylineRef.current = new google.maps.Polyline({
       path,
       map,
-      strokeColor: "#9333ea",
+      strokeColor: drawColorRef.current,
       strokeOpacity: 0.9,
       strokeWeight: 3,
       clickable: false
@@ -550,10 +578,10 @@ export default function AddZone() {
     // Create polygon
     const polygon = new google.maps.Polygon({
       paths: path,
-      strokeColor: "#9333ea",
-      strokeOpacity: 0.8,
+      strokeColor: drawColorRef.current,
+      strokeOpacity: 0.9,
       strokeWeight: 3,
-      fillColor: "#9333ea",
+      fillColor: drawColorRef.current,
       fillOpacity: 0.35,
       editable: true,
       draggable: false,
@@ -729,6 +757,11 @@ export default function AddZone() {
       return
     }
 
+    if (hexDraft.trim() && !normalizeHex(hexDraft)) {
+      alert("Zone colour must be a HEX code like #FF6B00")
+      return
+    }
+
     try {
       setLoading(true)
       
@@ -782,7 +815,10 @@ export default function AddZone() {
         codEnabled:
           formData.codEnabled === "on" ? true : formData.codEnabled === "off" ? false : null,
         codMinDeliveredOrders: Number(formData.codMinDeliveredOrders) || 0,
-        isActive: true
+        color: drawColor,
+        // Only a new zone starts switched on. Sending it on edit switched a
+        // paused zone back on whenever anyone changed, say, its colour.
+        ...(isEditMode ? {} : { isActive: true }),
       }
 
       debugLog("Sending zone data:", zoneData)
@@ -915,6 +951,57 @@ export default function AddZone() {
                   </p>
                 </div>
 
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">
+                    Zone colour <span className="text-red-500">*</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={drawColor}
+                      onChange={(e) => pickColor(e.target.value)}
+                      aria-label="Pick a custom zone colour"
+                      className="h-12 w-12 shrink-0 cursor-pointer rounded-xl border border-slate-300 bg-white p-1"
+                    />
+                    <input
+                      type="text"
+                      value={hexDraft || drawColor}
+                      onChange={(e) => {
+                        setHexDraft(e.target.value)
+                        const hex = normalizeHex(e.target.value)
+                        if (hex) setFormData((prev) => ({ ...prev, color: hex }))
+                      }}
+                      maxLength={7}
+                      placeholder="#FF6B00"
+                      aria-label="Zone colour HEX code"
+                      className={`w-full rounded-xl border bg-white px-4 py-3 font-mono uppercase text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                        hexDraft.trim() && !normalizeHex(hexDraft) ? "border-red-400" : "border-slate-300"
+                      }`}
+                    />
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Preset zone colours">
+                    {ZONE_PALETTE.map((p) => (
+                      <button
+                        key={p.hex}
+                        type="button"
+                        role="radio"
+                        aria-checked={drawColor === p.hex}
+                        title={`${p.name} ${p.hex}`}
+                        onClick={() => pickColor(p.hex)}
+                        className={`h-6 w-6 rounded-full border-2 transition-transform hover:scale-110 ${
+                          drawColor === p.hex ? "border-slate-900 ring-2 ring-offset-1 ring-slate-400" : "border-white shadow"
+                        }`}
+                        style={{ backgroundColor: p.hex }}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {hexDraft.trim() && !normalizeHex(hexDraft)
+                      ? "Enter a HEX code like #FF6B00."
+                      : "Shown on the maps, the zone list and the rider form. Changing it changes nothing else."}
+                  </p>
+                </div>
+
                 {formData.zoneType === "small" ? (
                   <div>
                     <label className="block text-sm font-semibold text-slate-700 mb-2">
@@ -934,7 +1021,7 @@ export default function AddZone() {
                       ))}
                     </select>
                     <p className="mt-1 text-xs text-slate-500">
-                      Draw inside the orange outline and away from the green small zones. The city is the main zone's.
+                      Draw inside the main zone's thick outline and away from the other small zones (strong outlines). The city is the main zone's.
                     </p>
                   </div>
                 ) : (
