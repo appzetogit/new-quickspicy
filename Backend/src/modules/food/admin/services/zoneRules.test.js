@@ -228,3 +228,37 @@ test('the zone list counts riders, approved riders and restaurants per zone, and
     assert.equal(one.riderCount, 2);
     assert.equal(one.restaurantCount, 1);
 });
+
+test('a rider carrying an order cannot change zones until it is delivered', async () => {
+    const user = await prisma.foodUser.create({ data: { name: `${tag} Customer`, phone: uniquePhone('5') } });
+    const rest = await prisma.foodRestaurant.create({
+        data: {
+            restaurantName: `${tag} Busy Restaurant`, ownerName: 'Owner', ownerPhone: uniquePhone('9'), status: 'approved',
+            zoneId: north.id, latitude: lat0 + 0.7, longitude: lng0 + 0.2,
+        },
+    });
+    restaurants.push(rest.id);
+    const rider = await addRider({ zoneId: north.id });
+    const order = await prisma.foodOrder.create({
+        data: {
+            userId: user.id, restaurantId: rest.id, zoneId: north.id, orderId: uniqueTag('ORD'), order_id: uniqueTag('FOD'),
+            orderStatus: 'picked_up', dispatchStatus: 'accepted', dispatchDeliveryPartnerId: rider.id,
+            paymentMethod: 'cash', addrStreet: '1 Test Street', addrCity: 'Test', addrState: 'TS',
+            subtotal: 100, total: 100, tax: 0, restaurantCommission: 0, platformFee: 0, deliveryFee: 0, platformProfit: 0,
+        },
+    });
+    try {
+        await assert.rejects(
+            () => setRiderServiceArea(rider.id, { zoneId: south.id }),
+            (err) => err.message.includes(`order in progress (${order.order_id})`),
+        );
+        // Sending the zones they already have is not a change.
+        assert.equal((await setRiderServiceArea(rider.id, { zoneId: north.id })).rider.zoneId, north.id);
+
+        await prisma.foodOrder.update({ where: { id: order.id }, data: { orderStatus: 'delivered' } });
+        assert.equal((await setRiderServiceArea(rider.id, { zoneId: south.id })).rider.zoneId, south.id);
+    } finally {
+        await prisma.foodOrder.deleteMany({ where: { id: order.id } });
+        await prisma.foodUser.deleteMany({ where: { id: user.id } });
+    }
+});

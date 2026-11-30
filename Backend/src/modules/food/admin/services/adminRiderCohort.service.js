@@ -2,6 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
+import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
 
 /**
  * Rider cohorts: groups of riders (by shift, vehicle, region ...) that incentive
@@ -307,6 +308,7 @@ export async function setRiderServiceArea(riderId, body = {}, { adminId = null }
     if (!rider || rider.deletedAt) throw new ValidationError('Rider not found');
 
     const data = await resolveRiderZones(body, rider, { city: rider.city });
+    await assertNoActiveOrderForZoneChange(rider, data);
     if (!Object.keys(data).length) throw new ValidationError('Nothing to change: send zoneId and/or serviceZoneIds');
 
     const updated = await prisma.foodDeliveryPartner.update({

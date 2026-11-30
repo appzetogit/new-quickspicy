@@ -6,11 +6,7 @@ import { invalidateActiveZonesCache } from '../../landing/controllers/zonePublic
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
 import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
 import { normalizeZoneColor, paletteColor } from '../../shared/zoneColors.js';
-
-/** Order states in which an order is still being worked on. */
-const ONGOING_ORDER_STATUSES = [
-    'created', 'confirmed', 'preparing', 'ready_for_pickup', 'reached_pickup', 'picked_up', 'reached_drop',
-];
+import { ONGOING_ORDER_STATUSES } from '../../shared/riderActiveOrder.js';
 
 /** The fields a zone audit entry records. */
 const AUDITED_ZONE_FIELDS = ['name', 'color', 'cityId', 'city', 'parentZoneId', 'isActive', 'coordinates', 'codEnabled',

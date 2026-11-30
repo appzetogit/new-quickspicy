@@ -538,6 +538,18 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
     setDetailsMainZoneId(mainZoneOfRider(zones, form))
   }
 
+  // The zones as saved vs. as on the form, to warn before a rider is moved.
+  const zoneKey = (zoneId, serviceZoneIds) =>
+    [String(zoneId || ""), ...[...(serviceZoneIds || [])].map(String).sort()].join(",")
+  const zonesChanged =
+    Boolean(detailsFor) &&
+    zoneKey(detailsFor?.zoneId, detailsFor?.serviceZoneIds) !== zoneKey(detailsForm.zoneId, detailsForm.serviceZoneIds)
+  const zoneNames = (zoneId, serviceZoneIds) =>
+    [zoneId, ...(serviceZoneIds || [])]
+      .filter(Boolean)
+      .map((id) => zones.find((z) => String(z.id || z._id) === String(id))?.name || "a deleted zone")
+      .join(", ")
+
   const saveDetails = async () => {
     const id = String(detailsFor?._id || "")
     if (!id) return
@@ -1465,6 +1477,14 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                     inputClass="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
                   />
                 </div>
+                {zonesChanged ? (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-normal text-amber-800">
+                    This rider's zones will change from{" "}
+                    <strong>{zoneNames(detailsFor?.zoneId, detailsFor?.serviceZoneIds) || "none"}</strong> to{" "}
+                    <strong>{zoneNames(detailsForm.zoneId, detailsForm.serviceZoneIds) || "none"}</strong>. Every new order
+                    then follows the new zones only. Not possible while they have an order in progress.
+                  </p>
+                ) : null}
               </div>
               <label className="text-xs font-medium text-slate-600">
                 Payment type

@@ -5,6 +5,7 @@ import { NotFoundError, ValidationError } from '../../../../core/auth/errors.js'
 import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
 import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
+import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
 import { computeRiderPocket, getRiderSettledPayouts } from '../../delivery/services/deliveryFinance.service.js';
 
@@ -787,11 +788,12 @@ async function editableRiderFields(partner, body = {}) {
     const cityChanged = data.city !== undefined && !sameCity(data.city, partner.city);
 
     // Home zone plus the other small zones of their main zone: active zones of
-    // the rider's city, and a new city needs zones in that city.
-    Object.assign(data, await resolveRiderZones(body, {
-        zoneId: partner.zoneId || null,
-        serviceZoneIds: partner.serviceZoneIds || [],
-    }, { city, cityChanged }));
+    // the rider's city, and a new city needs zones in that city. Not while they
+    // are carrying an order.
+    const currentZones = { zoneId: partner.zoneId || null, serviceZoneIds: partner.serviceZoneIds || [] };
+    const zoneData = await resolveRiderZones(body, currentZones, { city, cityChanged });
+    await assertNoActiveOrderForZoneChange({ id: partner.id, ...currentZones }, zoneData);
+    Object.assign(data, zoneData);
     // Gig (per order) or salaried (first N orders a day covered by salary).
     if (has('payType')) {
         const payType = text('payType').toLowerCase();
