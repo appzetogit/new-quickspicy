@@ -51,12 +51,12 @@ Zone creates, edits and deletes, and every change to a rider's zones, are writte
 
 ## Cohorts — `system_settings` (reads also `delivery_management`)
 
-A cohort is **two or more main zones of one city** run together for delivery (Dec 2026, Cohort user stories). Riders mapped to a cohort get orders from every zone in it (and those zones' small zones, by the small-zone rules) and **never** from another cohort's zones, however close. Screen: Admin → Cohorts (`/admin/food/cohorts`).
+A cohort is **two or more zones of one city** run together for delivery (Dec 2026, Cohort user stories). Any zones can be grouped: zones drawn on their own and small zones drawn inside another zone; no main zone is needed. Riders mapped to a cohort get orders from every zone in it and every small zone inside one of them, and **never** from another cohort's zones, however close. An order's cohort is its zone's, else that of the zone it is drawn inside. Screen: Admin → Cohorts (`/admin/food/cohorts`).
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/cohorts` | `?cityId&search&status=active\|inactive` (search = name or code) | `{ city, totals: { total, active, inactive }, cohorts: [cohort] }` |
-| GET | `/cohorts/zones` | `?cityId&cohortId?` | `{ city, zones: [{ id, name, color, isActive, coordinates, smallZoneCount, cohort: { id, code, name, isActive } \| null, selectable, reason }] }` — the city's main zones for the form and map |
+| GET | `/cohorts/zones` | `?cityId&cohortId?` | `{ city, zones: [{ id, name, color, isActive, coordinates, parentZoneId, parentZoneName, smallZoneCount, cohort: { id, code, name, isActive } \| null, selectable, reason }] }` — every zone of the city (small zones too, each after the zone it is inside) for the form and map |
 | GET | `/cohorts/:id` | — | `{ cohort: { …cohort, ongoingOrders, riders: [{ id, name, phone, availabilityStatus, status, zoneId }] }, history: [{ action, before, after, riderId, zoneId, adminName, createdAt }] }` |
 | POST | `/cohorts` | `{ cityId, name, zoneIds: [≥2], description?, isActive? }` | `{ cohort }` — "Cohort created successfully" |
 | PATCH | `/cohorts/:id` | any of `{ name, description, zoneIds, isActive }` + `expectedUpdatedAt` | `{ cohort, changes: { renamed, zonesAdded, zonesRemoved, activated, deactivated }, ridersToReassign, ridersTold }` |
@@ -67,12 +67,13 @@ A cohort is **two or more main zones of one city** run together for delivery (De
 Rules (all checked on the server; the quoted messages are what the admin sees):
 - `code` is `CHT001`, `CHT002` … from a sequence: never reused, never changed by a rename.
 - Name required, max 80, unique in its city among cohorts not deleted ("A cohort named … already exists in this city."). The same name may exist in another city.
-- At least two zones ("A cohort must contain a minimum of two zones."). Each must be a main zone ("… is a small zone. Choose its main zone"), in the cohort's city, not deleted, and switched on when newly added. A zone is in **one cohort at most** ("East Zone is already assigned to North-East."); the database enforces this too, so two admins saving at once cannot both take a zone.
+- At least two zones ("A cohort must contain a minimum of two zones."). Each must be in the cohort's city, not deleted, and switched on when newly added. A zone is in **one cohort at most** ("East Zone is already assigned to North-East."); the database enforces this too, so two admins saving at once cannot both take a zone.
 - `expectedUpdatedAt` (the cohort's `updatedAt` when the form opened): if someone saved since, 409 "Someone else saved this cohort at … Reload …" and nothing is written. A deleted cohort is 400 "Cohort is no longer available."
 - Switching off (`isActive: false`): no order from its zones is offered automatically, admins are alerted per order ("Cohort … is switched off"), orders already given out carry on, and its riders get a notification. `ridersToReassign` says how many riders are still in it.
 - Changing zones applies to the next offer; orders already given out keep going. Riders in the cohort get socket event `service_area_updated` and a push "Your delivery area changed".
 - Delete archives the cohort (`deletedAt`) and frees its zones. Refused while riders are mapped to it ("N riders are in …. Move them …") or while orders given out under it are still under way. Past orders keep `cohortId`.
-- A zone in a cohort cannot be deleted, moved to another city or put inside another zone until it is taken out of the cohort (Zone Setup's delete check lists it as `cohort`).
+- A zone and the zones drawn inside it are never split across cohorts, and are not both picked ("… is inside …, which is already picked. Pick one of them." / "… has … inside it, which is in cohort …").
+- A zone in a cohort cannot be deleted, moved to another city, or moved in or out of another zone until it is taken out of the cohort (Zone Setup's delete check lists it as `cohort`).
 - Every change is in `food_zone_audit_logs` with `cohortId` (actions `cohort_created`, `cohort_renamed`, `cohort_zones_changed`, `cohort_updated`, `cohort_activated`, `cohort_deactivated`, `cohort_deleted`, `rider_cohort_changed`), the admin, and before/after.
 - A sub-admin sees and changes only the cohorts of their own cities.
 

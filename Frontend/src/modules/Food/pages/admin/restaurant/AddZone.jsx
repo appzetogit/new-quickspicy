@@ -1093,15 +1093,15 @@ export default function AddZone() {
                     disabled={ownSmallZoneCount > 0}
                     className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100"
                   >
-                    <option value="main">Main zone (customers order here)</option>
-                    <option value="small">Small zone (inside a main zone, for riders)</option>
+                    <option value="main">Zone (drawn on its own in the city)</option>
+                    <option value="small">Small zone (drawn inside another zone)</option>
                   </select>
                   <p className="mt-1 text-xs text-slate-500">
                     {ownSmallZoneCount > 0
                       ? `This main zone has ${ownSmallZoneCount} small zone(s), so it stays a main zone.`
                       : formData.zoneType === "small"
                         ? "Orders from restaurants in a small zone go only to riders given this small zone. Blank settings follow the main zone."
-                        : "Customers anywhere in a main zone see its restaurants. Draw small zones inside it to split riders."}
+                        : "The usual choice: draw each area of the city as its own zone and group them into cohorts for riders. Small zones are only for splitting one zone."}
                   </p>
                 </div>
 

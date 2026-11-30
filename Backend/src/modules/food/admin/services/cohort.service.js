@@ -8,13 +8,14 @@ import { ONGOING_ORDER_STATUSES, activeOrderOfRider } from '../../shared/riderAc
 import { notifyOwnersSafely } from '../../orders/services/order.helpers.js';
 
 /**
- * Cohorts: two or more main zones of one city run together for delivery.
+ * Cohorts: two or more zones of one city run together for delivery.
  *
  * - A cohort belongs to one city; its name is unique in that city, its code
  *   (CHT001 ...) is given by the database and never changes.
- * - Only active main zones of that city can be added. A zone is in at most one
- *   cohort (FoodRiderCohortZone has one row per zone), and a zone's small zones
- *   come with it.
+ * - Any active zones of that city can be added: zones drawn on their own and
+ *   small zones drawn inside another. A zone is in at most one cohort
+ *   (FoodRiderCohortZone has one row per zone); a zone's small zones come with
+ *   it, and a zone and the zones inside it are never split across cohorts.
  * - A rider is in at most one cohort (FoodDeliveryPartner.cohortId). Dispatch
  *   then only offers them orders of zones in their cohort, plus zones in no
  *   cohort; see shared/riderServiceArea.js.
@@ -148,11 +149,10 @@ async function checkCohortZones(db, city, value, { cohortId = null, keep = new S
         },
     });
     if (zones.length !== ids.length) throw new ValidationError('Choose a valid zone.');
+    const picked = new Set(ids);
+    const nameOf = new Map(zones.map((z) => [z.id, z.name]));
     for (const z of zones) {
         if (z.deletedAt) throw new ValidationError(`${z.name} no longer exists. Choose another zone.`);
-        if (z.parentZoneId) {
-            throw new ValidationError(`${z.name} is a small zone. Choose its main zone; its small zones come with it.`);
-        }
         if (z.cityId !== city.id) {
             throw new ValidationError(`${z.name} is in ${z.city || 'another city'}, not ${city.name}. A cohort's zones must all be in its city.`);
         }
@@ -161,6 +161,34 @@ async function checkCohortZones(db, city, value, { cohortId = null, keep = new S
         if (owner && !owner.deletedAt && owner.id !== cohortId) {
             throw new ValidationError(`${z.name} Zone is already assigned to ${owner.name}.`);
         }
+        // A small zone and the zone it is drawn inside: one of them is enough.
+        if (z.parentZoneId && picked.has(z.parentZoneId)) {
+            throw new ValidationError(`${z.name} is inside ${nameOf.get(z.parentZoneId)}, which is already picked. Pick one of them.`);
+        }
+    }
+
+    // A zone and the zones drawn inside it are never split across two cohorts:
+    // an order there would not know whose riders it belongs to.
+    const parentIds = [...new Set(zones.map((z) => z.parentZoneId).filter(Boolean))];
+    const related = await db.foodZone.findMany({
+        where: { deletedAt: null, OR: [{ id: { in: parentIds } }, { parentZoneId: { in: ids } }] },
+        select: {
+            id: true, name: true, parentZoneId: true,
+            cohortMembership: { select: { cohort: { select: { id: true, name: true, code: true, deletedAt: true } } } },
+        },
+    });
+    for (const r of related) {
+        const owner = r.cohortMembership?.cohort;
+        if (!owner || owner.deletedAt || owner.id === cohortId) continue;
+        if (r.parentZoneId && picked.has(r.parentZoneId)) {
+            throw new ValidationError(
+                `${nameOf.get(r.parentZoneId)} has ${r.name} inside it, which is in cohort ${owner.name} (${owner.code}). A zone and the zones inside it must be in the same cohort.`,
+            );
+        }
+        const child = zones.find((z) => z.parentZoneId === r.id);
+        throw new ValidationError(
+            `${child?.name || 'This zone'} is inside ${r.name}, which is in cohort ${owner.name} (${owner.code}). A zone and the zones inside it must be in the same cohort.`,
+        );
     }
     return ids;
 }
@@ -264,30 +292,47 @@ export async function getCohort(id) {
 }
 
 /**
- * The main zones of a city for the cohort form and its map: each with its
- * boundary, the cohort it is in (if any) and whether it can be picked for
- * `cohortId` (or for a new cohort when that is empty).
+ * Every zone of a city for the cohort form and its map -- zones drawn on their
+ * own and small zones drawn inside another -- each with its boundary, the
+ * zone it is inside (if any), the cohort it is in (if any) and whether it can
+ * be picked for `cohortId` (or for a new cohort when that is empty).
  */
 export async function listCohortZoneOptions(query = {}) {
     const city = await loadCity(query.cityId);
     const cohortId = isId(query.cohortId) ? String(query.cohortId) : null;
     const zones = await prisma.foodZone.findMany({
-        where: { cityId: city.id, deletedAt: null, parentZoneId: null },
+        where: { cityId: city.id, deletedAt: null },
         select: {
             ...ZONE_SELECT,
             coordinates: true,
+            parentZoneId: true,
             _count: { select: { smallZones: { where: { deletedAt: null } } } },
             cohortMembership: { select: { cohort: { select: { id: true, code: true, name: true, isActive: true, deletedAt: true } } } },
         },
         orderBy: { name: 'asc' },
     });
+    const ownerOf = (z) => (z?.cohortMembership?.cohort && !z.cohortMembership.cohort.deletedAt ? z.cohortMembership.cohort : null);
+    const byId = new Map(zones.map((z) => [z.id, z]));
     return {
         city: { id: city.id, name: city.name, isActive: city.isActive },
-        zones: zones.map((z) => {
-            const owner = z.cohortMembership?.cohort && !z.cohortMembership.cohort.deletedAt ? z.cohortMembership.cohort : null;
+        // Zones drawn on their own first, each followed by the ones inside it.
+        zones: [...zones].sort((a, b) => {
+            const ka = `${byId.get(a.parentZoneId)?.name || a.name}\u0000${a.parentZoneId ? a.name : ''}`;
+            const kb = `${byId.get(b.parentZoneId)?.name || b.name}\u0000${b.parentZoneId ? b.name : ''}`;
+            return ka.localeCompare(kb);
+        }).map((z) => {
+            const owner = ownerOf(z);
             const mine = Boolean(owner && owner.id === cohortId);
+            const parent = z.parentZoneId ? byId.get(z.parentZoneId) : null;
+            const parentOwner = ownerOf(parent);
+            const childOwner = zones
+                .filter((c) => c.parentZoneId === z.id)
+                .map(ownerOf)
+                .find((o) => o && o.id !== cohortId);
             let reason = null;
             if (owner && !mine) reason = `In ${owner.name} (${owner.code})`;
+            else if (parentOwner && parentOwner.id !== cohortId) reason = `Inside ${parent.name}, which is in ${parentOwner.name} (${parentOwner.code})`;
+            else if (childOwner) reason = `A zone inside it is in ${childOwner.name} (${childOwner.code})`;
             else if (!z.isActive && !mine) reason = 'Switched off';
             return {
                 id: z.id,
@@ -295,6 +340,8 @@ export async function listCohortZoneOptions(query = {}) {
                 color: z.color,
                 isActive: z.isActive,
                 coordinates: z.coordinates,
+                parentZoneId: z.parentZoneId || null,
+                parentZoneName: parent?.name || null,
                 smallZoneCount: z._count.smallZones,
                 cohort: owner ? { id: owner.id, code: owner.code, name: owner.name, isActive: owner.isActive } : null,
                 selectable: !reason,
@@ -558,17 +605,21 @@ export async function resolveRiderCohort(body = {}, current = {}, { city = null,
 }
 
 /**
- * A rider in a cohort works in its zones: their home zone (and so their small
- * zones) must be in one of the cohort's main zones. Only checked when the
- * cohort or zones are being changed.
+ * A rider in a cohort works in its zones: their home zone must be one of the
+ * cohort's zones, a small zone inside one of them, or the zone one of them is
+ * drawn inside. Only checked when the cohort or zones are being changed.
  */
 export async function assertRiderZonesInCohort(cohortId, zoneId) {
     if (!cohortId || !zoneId) return;
     const zone = await prisma.foodZone.findUnique({ where: { id: String(zoneId) }, select: { name: true, parentZoneId: true, id: true } });
     if (!zone) return;
-    const mainId = zone.parentZoneId || zone.id;
-    const link = await prisma.foodRiderCohortZone.findUnique({ where: { zoneId: mainId }, select: { cohortId: true } });
-    if (link?.cohortId === cohortId) return;
+    const links = await prisma.foodRiderCohortZone.findMany({
+        where: { cohortId },
+        select: { zoneId: true, zone: { select: { parentZoneId: true } } },
+    });
+    const inCohort = new Set(links.map((l) => l.zoneId));
+    const parentsOfCohortZones = new Set(links.map((l) => l.zone?.parentZoneId).filter(Boolean));
+    if (inCohort.has(zone.id) || (zone.parentZoneId && inCohort.has(zone.parentZoneId)) || parentsOfCohortZones.has(zone.id)) return;
     const cohort = await prisma.foodRiderCohort.findUnique({ where: { id: cohortId }, select: { name: true } });
     throw new ValidationError(`${zone.name} is not in ${cohort?.name || 'the chosen cohort'}. Choose the rider's zone from the cohort's zones.`);
 }

@@ -4,7 +4,9 @@ import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { zoneColor } from "@food/utils/zoneColors"
 
 /**
- * A city's main zones on a map, for picking a cohort's zones by clicking them.
+ * A city's zones on a map, for picking a cohort's zones by clicking them.
+ * Small zones are drawn above the zone they are inside, so a click on one
+ * picks the small zone.
  *
  * zones: [{ id, name, color, coordinates, selectable, reason, cohort }]
  * selected: Set of zone ids. onToggle(zone) is called for a selectable zone.
@@ -86,7 +88,7 @@ export default function CohortZoneMap({ zones = [], selected, onToggle, height =
         fillColor: picked ? "#E64100" : color,
         fillOpacity: picked ? 0.45 : usable ? 0.18 : 0.12,
         clickable: true,
-        zIndex: picked ? 3 : usable ? 2 : 1,
+        zIndex: (zone.parentZoneId ? 10 : 0) + (picked ? 3 : usable ? 2 : 1),
       })
       polygon.setMap(map)
       const tip = new google.maps.InfoWindow()

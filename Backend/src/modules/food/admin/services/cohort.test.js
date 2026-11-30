@@ -10,8 +10,8 @@ import { riderZoneVerdicts, ridersOutsideZone, RIDER_BLOCK } from '../../shared/
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
 
 /**
- * Cohorts (Cohort user stories, Dec 2026): two or more main zones of a city,
- * each zone in one cohort at most, riders mapped to one cohort, and dispatch
+ * Cohorts (Cohort user stories, Dec 2026): two or more zones of a city (small
+ * zones included), each zone in one cohort at most, riders mapped to one cohort, and dispatch
  * offering a cohort zone's orders to that cohort's riders only.
  */
 const tag = `QA TEST Cohort ${Date.now()}`;
@@ -73,7 +73,7 @@ test.after(async () => {
     await prisma.foodCity.deleteMany({ where: { id: { in: created.cities } } });
 });
 
-test('a cohort needs a city, a name and two active main zones of that city', async () => {
+test('a cohort needs a city, a name and two active zones of that city', async () => {
     const north = await makeZone('North', cityA);
     const east = await makeZone('East', cityA);
     const off = await makeZone('Off', cityA, { isActive: false });
@@ -87,7 +87,7 @@ test('a cohort needs a city, a name and two active main zones of that city', asy
     await assert.rejects(() => create({ name: `${tag} Dup`, zoneIds: [north.id, north.id] }), /minimum of two zones/, 'duplicates fold');
     await assert.rejects(() => create({ name: `${tag} City`, zoneIds: [north.id, elsewhere.id] }), /not .*Markapuram/);
     await assert.rejects(() => create({ name: `${tag} Off`, zoneIds: [north.id, off.id] }), /switched off/);
-    await assert.rejects(() => create({ name: `${tag} Small`, zoneIds: [north.id, small.id] }), /small zone/);
+    await assert.rejects(() => create({ name: `${tag} Small`, zoneIds: [north.id, small.id] }), /inside .*already picked/, 'a zone and one inside it');
 
     const c = await create({ name: `${tag} North-East`, zoneIds: [north.id, east.id] });
     assert.match(c.code, /^CHT\d{3,}$/);
@@ -109,7 +109,9 @@ test('a cohort needs a city, a name and two active main zones of that city', asy
     const eastOpt = options.zones.find((z) => z.id === east.id);
     assert.equal(eastOpt.selectable, false);
     assert.equal(eastOpt.cohort.id, c.id);
-    assert.ok(!options.zones.some((z) => z.id === small.id), 'main zones only');
+    const smallOpt = options.zones.find((z) => z.id === small.id);
+    assert.equal(smallOpt.parentZoneId, north.id, 'small zones are offered too');
+    assert.equal(smallOpt.selectable, false, 'its zone is in a cohort already');
     assert.ok(!options.zones.some((z) => z.id === elsewhere.id), "that city's zones only");
 
     const list = await cohorts.listCohorts({ cityId: cityA.id });
@@ -183,12 +185,11 @@ test('dispatch: a cohort zone only goes to its own riders; other zones by the us
     // A zone in no cohort: not limited by cohorts.
     assert.equal((await ridersOutsideZone(loose.id, ids)).size, 0);
 
-    // A small zone inside a cohort's main zone: cohort riders given that small zone.
+    // A small zone inside a cohort's zone belongs to the cohort: all its riders.
     const small = await riderZoneVerdicts(eastSmall.id, ids);
-    assert.equal(small.cohort.id, a.id, 'through its main zone');
-    assert.equal(small.blocked.get(ravi.id), RIDER_BLOCK.NOT_IN_ZONE);
-    await prisma.foodDeliveryPartner.update({ where: { id: ravi.id }, data: { zoneId: eastSmall.id } });
-    assert.equal((await ridersOutsideZone(eastSmall.id, [ravi.id])).size, 0);
+    assert.equal(small.cohort.id, a.id, 'through the zone it is inside');
+    assert.equal(small.blocked.has(ravi.id), false);
+    assert.equal(small.blocked.get(none.id), RIDER_BLOCK.NO_COHORT);
 
     // A switched-off cohort takes nobody.
     await cohorts.updateCohort(a.id, { isActive: false });
@@ -268,4 +269,48 @@ test('deleting: refused with riders or orders under way, then archived and its z
     // The zones can go into a new cohort, and the old name is free.
     await create({ name: `${tag} To Delete`, zoneIds: [z1.id, z2.id] });
     assert.equal((await ridersOutsideZone(z1.id, [rider.id])).has(rider.id), true);
+});
+
+test('a cohort of small zones: their riders only, never split from the zone around them', async () => {
+    const main = await makeZone('S Main', cityA);
+    const s1 = await makeZone('S One', cityA, { parentZoneId: main.id });
+    const s2 = await makeZone('S Two', cityA, { parentZoneId: main.id });
+    const s3 = await makeZone('S Three', cityA, { parentZoneId: main.id });
+    const other = await makeZone('S Other', cityA);
+    const c = await create({ name: `${tag} S Cohort`, zoneIds: [s1.id, s2.id] });
+    assert.equal(c.zoneCount, 2);
+
+    const inC = await makeRider({ cohortId: c.id, zoneId: s1.id });
+    const outside = await makeRider({ zoneId: s3.id });
+    const ids = [inC.id, outside.id];
+
+    // s2: the cohort's, though inC's own zone is s1.
+    const atS2 = await riderZoneVerdicts(s2.id, ids);
+    assert.equal(atS2.cohort.id, c.id);
+    assert.equal(atS2.blocked.has(inC.id), false);
+    assert.equal(atS2.blocked.get(outside.id), RIDER_BLOCK.NO_COHORT);
+    // s3: a small zone in no cohort, its own riders as before.
+    const atS3 = await riderZoneVerdicts(s3.id, ids);
+    assert.equal(atS3.cohort, null);
+    assert.equal(atS3.blocked.has(outside.id), false);
+    assert.equal(atS3.blocked.get(inC.id), RIDER_BLOCK.NOT_IN_ZONE);
+    // The zone around them (a restaurant outside every small zone): no cohort.
+    assert.equal((await riderZoneVerdicts(main.id, ids)).cohort, null);
+
+    // The zone around s1/s2 can't go into another cohort, nor s3 with it.
+    await assert.rejects(() => create({ name: `${tag} S Around`, zoneIds: [main.id, other.id] }), /inside it, which is in cohort/);
+    const options = await cohorts.listCohortZoneOptions({ cityId: cityA.id });
+    assert.match(options.zones.find((z) => z.id === main.id).reason, /inside it is in/);
+    const d = await create({ name: `${tag} S Other`, zoneIds: [s3.id, other.id] });
+    assert.equal(d.zoneCount, 2, 'another small zone of the same main zone can go elsewhere');
+
+    // Riders of the cohort work in its zones, the zones inside them, or the zone around them.
+    await cohorts.assertRiderZonesInCohort(c.id, s2.id);
+    await cohorts.assertRiderZonesInCohort(c.id, main.id);
+    await assert.rejects(() => cohorts.assertRiderZonesInCohort(c.id, other.id), /not in/);
+
+    // The rider app shows the cohort's small zones as small zones.
+    const area = await getRiderServiceArea(inC.id);
+    const s2InArea = area.zones.find((z) => z.id === s2.id);
+    assert.ok(s2InArea?.fromCohort && s2InArea.isSmallZone);
 });

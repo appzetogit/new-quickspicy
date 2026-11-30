@@ -16,10 +16,18 @@ import { adminAPI } from "@food/api"
 const idOf = (x) => String(x?.id || x?._id || "")
 const key = (s) => String(s || "").trim().toLowerCase()
 
+// The zones a cohort rider can be given: the cohort's zones, the small zones
+// inside them, and the zone a small zone of the cohort is drawn inside (so the
+// rider's main-zone picker can show it).
 export function zonesOfCohort(zones = [], cohort) {
   if (!cohort) return zones
-  const mains = new Set((cohort.zoneIds || []).map(String))
-  return zones.filter((z) => mains.has(idOf(z)) || mains.has(String(z.parentZoneId || "")))
+  const inCohort = new Set((cohort.zoneIds || []).map(String))
+  const parents = new Set(
+    zones.filter((z) => inCohort.has(idOf(z)) && z.parentZoneId).map((z) => String(z.parentZoneId)),
+  )
+  return zones.filter(
+    (z) => inCohort.has(idOf(z)) || inCohort.has(String(z.parentZoneId || "")) || parents.has(idOf(z)),
+  )
 }
 
 export default function RiderCohortPicker({ cities = [], cityName, value, currentCohortId = "", onChange, onCohorts, inputClass, error }) {

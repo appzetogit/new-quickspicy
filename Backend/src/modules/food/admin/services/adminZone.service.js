@@ -554,13 +554,14 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
         await assertUniqueZoneName(nextName, data.cityId ?? existing.cityId, existing.id);
     }
     if (changed('coordinates')) await assertRingIsSimple(data.coordinates);
-    if (changed('cityId') || (changed('parentZoneId') && data.parentZoneId)) {
-        // A cohort groups main zones of one city: a zone in one cannot move city
-        // or go inside another zone until it is taken out of the cohort.
+    if (changed('cityId') || changed('parentZoneId')) {
+        // A cohort groups zones of one city, and a zone and the zones inside it
+        // stay in the same cohort: a zone in one cannot move city, or in or out
+        // of another zone, until it is taken out of the cohort.
         const cohort = await cohortHoldingZone(existing.id);
         if (cohort) {
             throw new ValidationError(
-                `${existing.name} is in cohort ${cohort.name} (${cohort.code}). Remove it from the cohort before ${changed('cityId') ? 'moving it to another city' : 'putting it inside another zone'}.`,
+                `${existing.name} is in cohort ${cohort.name} (${cohort.code}). Remove it from the cohort before ${changed('cityId') ? 'moving it to another city' : 'moving it in or out of another zone'}.`,
             );
         }
     }

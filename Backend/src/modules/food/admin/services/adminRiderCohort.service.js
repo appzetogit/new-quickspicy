@@ -176,7 +176,7 @@ export async function getRiderServiceArea(riderId) {
             select: {
                 id: true, code: true, name: true, isActive: true, deletedAt: true,
                 zones: {
-                    select: { zone: { select: { id: true, name: true, serviceLocation: true, coordinates: true, color: true, isActive: true, deletedAt: true } } },
+                    select: { zone: { select: { id: true, name: true, serviceLocation: true, coordinates: true, color: true, isActive: true, deletedAt: true, parentZoneId: true } } },
                 },
             },
         })
@@ -202,7 +202,7 @@ export async function getRiderServiceArea(riderId) {
     const own = new Set(ordered.map((z) => z.id));
     const fromCohort = cohortZones
         .filter((z) => !own.has(z.id))
-        .map(({ isActive, deletedAt, ...z }) => ({ ...z, parentZoneId: null, isHomeZone: false, isSmallZone: false, fromCohort: true }));
+        .map(({ isActive, deletedAt, ...z }) => ({ ...z, parentZoneId: z.parentZoneId || null, isHomeZone: false, isSmallZone: Boolean(z.parentZoneId), fromCohort: true }));
 
     return {
         homeZone: ordered.find((z) => z.isHomeZone) || null,

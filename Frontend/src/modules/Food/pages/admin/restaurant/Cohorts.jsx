@@ -7,7 +7,7 @@ import CohortZoneMap from "@food/components/admin/zones/CohortZoneMap"
 
 /**
  * Cohort Management: a city's cohorts, each a group of two or more of its
- * main zones. Riders mapped to a cohort get orders from every zone in it and
+ * zones -- zones drawn on their own or small zones drawn inside another. Riders mapped to a cohort get orders from every zone in it and
  * none from another cohort's zones (the server enforces this at dispatch).
  *
  * A zone is in one cohort at most, so zones already taken are greyed out when
@@ -222,7 +222,7 @@ function CohortForm({ city, cohort, onClose, onSaved }) {
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <div className="space-y-2">
           <p className="text-sm text-slate-600">
-            Click zones on the map to add or remove them. Grey zones are in another cohort or switched off.
+            Click zones on the map to add or remove them. Small zones are drawn on top of the zone they are inside. Grey zones are in another cohort or switched off.
           </p>
           {loadingZones ? (
             <div className="flex h-[360px] items-center justify-center rounded-lg border border-slate-200 text-sm text-slate-500">
@@ -283,18 +283,19 @@ function CohortForm({ city, cohort, onClose, onSaved }) {
             </div>
             <ul className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
               {zones.length === 0 && !loadingZones && (
-                <li className="p-2 text-sm text-slate-500">This city has no main zones yet. Draw them in Zone Setup first.</li>
+                <li className="p-2 text-sm text-slate-500">This city has no zones yet. Draw them in Zone Setup first.</li>
               )}
               {zones.map((z) => {
                 const picked = selected.has(z.id)
                 const usable = z.selectable || picked
                 return (
-                  <li key={z.id}>
+                  <li key={z.id} className={z.parentZoneId ? "pl-5" : ""}>
                     <label className={`flex items-start gap-2 rounded px-2 py-1 text-sm ${usable ? "cursor-pointer hover:bg-slate-50" : "opacity-60"}`}>
                       <input type="checkbox" className="mt-0.5" checked={picked} disabled={!usable} onChange={() => toggle(z)} />
                       <span>
                         <span className="font-medium text-slate-800">{z.name}</span>
-                        {z.smallZoneCount ? <span className="text-slate-500"> · {z.smallZoneCount} small zone(s)</span> : null}
+                        {z.parentZoneName ? <span className="text-slate-500"> · inside {z.parentZoneName}</span> : null}
+                        {z.smallZoneCount ? <span className="text-slate-500"> · {z.smallZoneCount} small zone(s) inside</span> : null}
                         {!usable && z.reason ? <span className="block text-xs text-slate-500">{z.reason}</span> : null}
                         {picked && !z.isActive ? <span className="block text-xs text-amber-700">Switched off</span> : null}
                       </span>
@@ -496,7 +497,7 @@ export default function Cohorts() {
           <Layers className="h-6 w-6 text-[#E64100]" />
           <div>
             <h1 className="text-xl font-semibold text-slate-900">Cohort Management</h1>
-            <p className="text-sm text-slate-600">Group two or more zones of a city. Riders in a cohort get orders from its zones only.</p>
+            <p className="text-sm text-slate-600">Group two or more zones of a city (small zones too). Riders in a cohort get orders from its zones only.</p>
           </div>
         </div>
         <select
