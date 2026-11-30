@@ -1,6 +1,6 @@
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
-import { ValidationError } from '../../../../core/auth/errors.js';
+import { ConflictError, ValidationError } from '../../../../core/auth/errors.js';
 import { resolveZoneCity } from './adminCity.service.js';
 import { invalidateActiveZonesCache } from '../../landing/controllers/zonePublic.controller.js';
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
@@ -443,12 +443,38 @@ export async function createZone(body = {}, { adminId = null } = {}) {
     return { zone, restaurantsMoved };
 }
 
+/**
+ * `expectedUpdatedAt` from a form: the zone's updatedAt when it was opened.
+ * Missing means "no check" (older screens and other callers); anything that is
+ * not a date is refused rather than quietly skipping the check.
+ */
+function parseExpectedVersion(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const at = new Date(value);
+    if (Number.isNaN(at.getTime())) throw new ValidationError('expectedUpdatedAt must be the zone\'s updatedAt');
+    return at;
+}
+
+const zoneConflict = (savedAt) => {
+    const when = savedAt.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+    return new ConflictError(
+        `Someone else saved this zone at ${when}, after you opened it. Reload the page to see their changes, then make yours again.`,
+    );
+};
+
 export async function updateZone(id, body = {}, { adminId = null } = {}) {
     if (!isId(id)) return null;
 
     const existing = await prisma.foodZone.findUnique({ where: { id: String(id) } });
     if (!existing) return null;
     if (existing.deletedAt) throw new ValidationError('This zone is no longer available.');
+
+    // The version the admin's form was opened on. Someone else saved since:
+    // refuse rather than silently overwrite their change.
+    const expected = parseExpectedVersion(body.expectedUpdatedAt);
+    if (expected && existing.updatedAt.getTime() !== expected.getTime()) {
+        throw zoneConflict(existing.updatedAt);
+    }
 
     const data = {};
     if (body.name !== undefined) {
@@ -528,6 +554,15 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
     const moved = changed('coordinates') || changed('cityId') || changed('parentZoneId');
 
     const zone = await prisma.$transaction(async (tx) => {
+        // Locked and re-read, so a save that landed between the read above and
+        // this write is caught too, not only one that landed before the form
+        // was submitted.
+        const [locked] = await tx.$queryRaw`
+            SELECT "updatedAt", "deletedAt" FROM "food_zones" WHERE "id" = ${existing.id} FOR UPDATE`;
+        if (!locked || locked.deletedAt) throw new ValidationError('This zone is no longer available.');
+        if (new Date(locked.updatedAt).getTime() !== existing.updatedAt.getTime()) {
+            throw zoneConflict(new Date(locked.updatedAt));
+        }
         const row = await tx.foodZone.update({ where: { id: existing.id }, data });
         await assertZoneShapes(tx, row.id, { moved });
         await logZoneAudit({ action: 'zone_updated', zoneId: row.id, adminId, ...diff }, tx);

@@ -54,6 +54,9 @@ export default function AddZone() {
   })
   // What the HEX box shows while the admin types (may be half a code).
   const [hexDraft, setHexDraft] = useState("")
+  // Edit mode: the zone's updatedAt when this form loaded it. Sent with the
+  // save, so a change someone else saved meanwhile is not silently overwritten.
+  const [loadedVersion, setLoadedVersion] = useState("")
   // Edit mode: how many small zones this zone already has (then it cannot
   // become a small zone itself).
   const [ownSmallZoneCount, setOwnSmallZoneCount] = useState(0)
@@ -178,6 +181,7 @@ export default function AddZone() {
           color: normalizeHex(zoneData.color) || "",
         })
         setHexDraft(normalizeHex(zoneData.color) || "")
+        setLoadedVersion(zoneData.updatedAt || "")
         setOwnSmallZoneCount(Number(zoneData.smallZoneCount) || 0)
 
         if (zoneData.coordinates && zoneData.coordinates.length > 0) {
@@ -819,6 +823,7 @@ export default function AddZone() {
         // Only a new zone starts switched on. Sending it on edit switched a
         // paused zone back on whenever anyone changed, say, its colour.
         ...(isEditMode ? {} : { isActive: true }),
+        ...(isEditMode && loadedVersion ? { expectedUpdatedAt: loadedVersion } : {}),
       }
 
       debugLog("Sending zone data:", zoneData)

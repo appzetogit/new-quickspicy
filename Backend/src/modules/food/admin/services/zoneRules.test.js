@@ -262,3 +262,27 @@ test('a rider carrying an order cannot change zones until it is delivered', asyn
         await prisma.foodUser.deleteMany({ where: { id: user.id } });
     }
 });
+
+test('a save based on an old copy of the zone is refused, not silently applied', async () => {
+    const { zone } = await addZone({ name: `${tag} Shared`, city: `${tag} CityE`, coordinates: rect(0.0, 0.0, 0.2, 0.2) });
+    const opened = zone.updatedAt.toISOString();
+
+    // Admin 1 saves first, from the copy both opened.
+    const first = await updateZone(zone.id, { name: `${tag} Shared One`, expectedUpdatedAt: opened });
+    assert.equal(first.zone.name, `${tag} Shared One`);
+
+    // Admin 2 saves from the same, now old, copy.
+    await assert.rejects(
+        () => updateZone(zone.id, { color: '#2E9D58', expectedUpdatedAt: opened }),
+        (err) => err.statusCode === 409 && /Someone else saved this zone/.test(err.message),
+    );
+    const after = await prisma.foodZone.findUnique({ where: { id: zone.id } });
+    assert.equal(after.name, `${tag} Shared One`, 'admin 1\'s change stands');
+    assert.notEqual(after.color, '#2E9D58', 'admin 2\'s change was not applied');
+
+    // Reloaded, admin 2 saves fine.
+    const second = await updateZone(zone.id, { color: '#2E9D58', expectedUpdatedAt: after.updatedAt.toISOString() });
+    assert.equal(second.zone.color, '#2E9D58');
+
+    await assert.rejects(() => updateZone(zone.id, { name: 'x', expectedUpdatedAt: 'yesterday' }), /expectedUpdatedAt/);
+});
