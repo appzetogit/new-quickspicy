@@ -104,3 +104,22 @@ export async function applyZoneView(scope, admin, zoneId) {
         base: scope || null,
     };
 }
+
+/**
+ * The X-Admin-Zone value a request should be narrowed by, or null.
+ *
+ * Only page reads (GET/HEAD) are narrowed. A save looks rows up too -- the
+ * zones a rider is given, the restaurant an order is for -- and narrowing those
+ * to the zone picked in the header made saves fail for anything outside it
+ * (Add Deliveryman in Bhopal with Indore picked: "Choose a valid zone"). A
+ * sub-admin's saves are still limited to their own cities by their real scope.
+ *
+ * The zone and city lists are never narrowed (or the picker could not switch
+ * zones), nor cohorts, which have their own city picker.
+ */
+export function zoneViewHeader(method, path, header) {
+    const m = String(method || '').toUpperCase();
+    if (m !== 'GET' && m !== 'HEAD') return null;
+    if (/^\/(zones|cities|cohorts)(\/|$)/.test(String(path || ''))) return null;
+    return header || null;
+}

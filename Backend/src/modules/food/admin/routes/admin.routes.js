@@ -1,4 +1,4 @@
-import { loadAdminScope, applyZoneView, viewedZoneIds } from '../../../../core/roles/adminScope.service.js';
+import { loadAdminScope, applyZoneView, viewedZoneIds, zoneViewHeader } from '../../../../core/roles/adminScope.service.js';
 import { listOrderRefunds } from '../services/adminRefunds.service.js';
 import { runWithAdminScope } from '../../../../core/roles/adminScope.context.js';
 import express from 'express';
@@ -81,10 +81,9 @@ router.use(async (req, _res, next) => {
         req.adminAccess = admin;
         // A sub-admin's whole request runs inside their city scope, which the
         // Prisma extension applies to every query on a city-bound model.
-        // The zone picked in the admin header narrows what every screen shows.
-        // The zone list itself is not narrowed, or the picker could never switch zones.
-        // Cohorts have their own city picker, so the header does not narrow them either.
-        const zoneHeader = /^\/(zones|cities|cohorts)(\/|$)/.test(req.path) ? null : req.headers['x-admin-zone'];
+        // The zone picked in the admin header narrows what screens show, never
+        // what a save can see (see zoneViewHeader).
+        const zoneHeader = zoneViewHeader(req.method, req.path, req.headers['x-admin-zone']);
         const scope = await applyZoneView(await loadAdminScope(admin), admin, zoneHeader);
         req.adminScope = scope?.viewOnly ? null : scope;
         if (!scope) return next();
