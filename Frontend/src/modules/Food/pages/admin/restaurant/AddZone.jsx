@@ -7,6 +7,7 @@ import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
 import { ZONE_PALETTE, normalizeHex, zoneColor } from "@food/utils/zoneColors"
+import { pointWellInsideZone, zonesOverlap } from "@food/utils/zoneGeometry"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -73,6 +74,11 @@ export default function AddZone() {
   const [draftErrors, setDraftErrors] = useState({})
   const draftPolygonsRef = useRef([])
   const draftKeyRef = useRef(0)
+  // Why the last point was refused, or which zones the shape overlaps. Zones
+  // of a city can't overlap; this says so while drawing instead of on save.
+  const [overlapNotice, setOverlapNotice] = useState("")
+  // Map listeners outlive renders, so they read these from refs.
+  const overlapSourceRef = useRef({ zones: [], drafts: [], cityId: "", city: "" })
   // The colour this zone is drawn and saved in.
   const drawColor =
     normalizeHex(formData.color) ||
@@ -80,6 +86,7 @@ export default function AddZone() {
   // Map listeners outlive renders, so they read the colour from here.
   const drawColorRef = useRef(drawColor)
   drawColorRef.current = drawColor
+  overlapSourceRef.current = { zones: existingZones, drafts, cityId: formData.cityId, city: formData.city }
   const autocompleteInputRef = useRef(null)
   const autocompleteServiceRef = useRef(null)
   const placesServiceRef = useRef(null)
@@ -567,8 +574,45 @@ export default function AddZone() {
   }
 
   /** One more point of the shape being drawn. */
+  // The zones a new shape must stay clear of: the other zones of the chosen
+  // city (every city's while none is chosen yet), plus the zones already drawn
+  // in this session.
+  const zonesToAvoid = () => {
+    const { zones, drafts: listed, cityId, city } = overlapSourceRef.current
+    const cityName = String(city || "").trim().toLowerCase()
+    const sameCity = (z) =>
+      (!cityId && !cityName) ||
+      (cityId && String(z.cityId || z.cityRef?.id || "") === String(cityId)) ||
+      (cityName && String(z.city || z.cityRef?.name || "").trim().toLowerCase() === cityName)
+    return [
+      ...zones.filter((z) => String(z._id || z.id) !== String(id || "") && sameCity(z)),
+      ...listed,
+    ].filter((z) => Array.isArray(z.coordinates) && z.coordinates.length >= 3)
+  }
+
+  // Shape closed or a corner moved: say which zones it overlaps, if any. The
+  // server makes the final call on save.
+  const checkShapeOverlap = (coords) => {
+    if (!coords || coords.length < 3) return setOverlapNotice("")
+    const hits = zonesToAvoid().filter((z) => zonesOverlap(coords, z.coordinates))
+    setOverlapNotice(
+      hits.length
+        ? `This shape overlaps ${hits.map((z) => z.name || "another zone").join(", ")}. Zones can't overlap: move the points off ${hits.length === 1 ? "it" : "them"} before saving.`
+        : "",
+    )
+  }
+
   const addPoint = (latLng) => {
     if (!isDrawingRef.current || !latLng || !window.google || !mapInstanceRef.current) return
+    // A point inside another zone is refused straight away.
+    const lat = latLng.lat()
+    const lng = latLng.lng()
+    const inside = zonesToAvoid().find((z) => pointWellInsideZone(lat, lng, z.coordinates))
+    if (inside) {
+      setOverlapNotice(`That point is inside ${inside.name || "another zone"}. Zones can't overlap, so place the point outside it.`)
+      return
+    }
+    setOverlapNotice("")
     const nextCoords = [
       ...coordinatesRef.current,
       {
@@ -628,6 +672,7 @@ export default function AddZone() {
       const nextCoords = extractCoordinatesFromPath(polygon.getPath())
       setCoordinates(nextCoords)
       renderPathMarkers(google, map, nextCoords)
+      checkShapeOverlap(nextCoords)
     }
 
     const polygonPath = polygon.getPath()
@@ -736,6 +781,7 @@ export default function AddZone() {
     isDrawingRef.current = false
     setIsDrawing(false)
     drawExistingPolygon(window.google, mapInstanceRef.current, coordinatesRef.current)
+    checkShapeOverlap(coordinatesRef.current)
   }
 
   // Enter closes the shape while drawing.
@@ -762,6 +808,7 @@ export default function AddZone() {
   }
 
   const clearDrawing = () => {
+    setOverlapNotice("")
     if (polygonRef.current) {
       polygonRef.current.setMap(null)
       polygonRef.current = null
@@ -1314,9 +1361,14 @@ export default function AddZone() {
                       </p>
                     </div>
                   </div>
-                  <p className={`mt-4 text-sm font-medium ${coordinates.length < 3 ? "text-amber-700" : "text-emerald-700"}`}>
-                    {coordinates.length < 3 ? "Minimum 3 points required" : "Polygon ready to save"}
+                  <p className={`mt-4 text-sm font-medium ${coordinates.length < 3 || overlapNotice ? "text-amber-700" : "text-emerald-700"}`}>
+                    {coordinates.length < 3 ? "Minimum 3 points required" : overlapNotice ? "Overlaps another zone" : "Polygon ready to save"}
                   </p>
+                  {overlapNotice ? (
+                    <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                      {overlapNotice}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
