@@ -757,17 +757,49 @@ export default function AddZone() {
     debugLog("Event listeners attached for polygon editing")
   }
 
+  // The boundary that was on the map when Start Drawing was pressed. Drawing a
+  // new one used to wipe it at once, so a stray click on Start Drawing lost a
+  // saved zone's shape. It now comes back if the new shape is not finished.
+  const previousShapeRef = useRef(null)
+
+  const restorePreviousShape = () => {
+    const prev = previousShapeRef.current
+    previousShapeRef.current = null
+    if (!prev || prev.length < 3 || !window.google || !mapInstanceRef.current) return false
+    clearDraftPath()
+    coordinatesRef.current = prev
+    setCoordinates(prev)
+    drawExistingPolygon(window.google, mapInstanceRef.current, prev)
+    checkShapeOverlap(prev)
+    return true
+  }
+
   const toggleDrawingMode = () => {
     if (isDrawing) {
       // Stopping with a usable shape closes it; it used to leave an open line
       // on the map while the panel said "ready to save".
       if (coordinatesRef.current.length >= 3) {
+        previousShapeRef.current = null
         handleFinishDrawing()
         return
       }
       isDrawingRef.current = false
       setIsDrawing(false)
+      // Stopped before a new shape was finished: put the old boundary back.
+      restorePreviousShape()
     } else {
+      const existing = coordinatesRef.current
+      if (existing.length >= 3) {
+        const ok = window.confirm(
+          `This zone already has a boundary (${existing.length} points).\n\n` +
+            "To change it, drag its points on the map instead.\n\n" +
+            "Draw a new boundary to replace it? The current one comes back if you stop before finishing the new shape.",
+        )
+        if (!ok) return
+        previousShapeRef.current = existing
+      } else {
+        previousShapeRef.current = null
+      }
       if (polygonRef.current) {
         polygonRef.current.setMap(null)
         polygonRef.current = null
@@ -785,6 +817,8 @@ export default function AddZone() {
   const handleFinishDrawing = () => {
     if (!window.google || !mapInstanceRef.current || coordinatesRef.current.length < 3) return
 
+    // The new shape replaces the old one for good.
+    previousShapeRef.current = null
     // Off first, so the closed shape's points are drawn as plain points.
     isDrawingRef.current = false
     setIsDrawing(false)
@@ -816,6 +850,20 @@ export default function AddZone() {
   }
 
   const clearDrawing = () => {
+    // Clear while drawing a replacement only drops the new points: the old
+    // boundary comes back. Clearing a finished boundary asks first.
+    if (isDrawingRef.current && previousShapeRef.current) {
+      isDrawingRef.current = false
+      setIsDrawing(false)
+      restorePreviousShape()
+      return
+    }
+    if (!isDrawingRef.current && coordinatesRef.current.length >= 3) {
+      if (!window.confirm("Remove this zone's boundary from the map? You will need to draw it again before saving.")) return
+    }
+    previousShapeRef.current = null
+    coordinatesRef.current = []
+    isDrawingRef.current = false
     setOverlapNotice("")
     if (polygonRef.current) {
       polygonRef.current.setMap(null)
@@ -1283,7 +1331,7 @@ export default function AddZone() {
                         }`}
                       >
                         <Shapes className="w-4 h-4" />
-                        <span>{isDrawing ? "Stop Drawing" : "Start Drawing"}</span>
+                        <span>{isDrawing ? "Stop Drawing" : coordinates.length >= 3 ? "Redraw Boundary" : "Start Drawing"}</span>
                       </button>
                     </div>
                     {isDrawing && coordinates.length > 0 && (
@@ -1392,7 +1440,7 @@ export default function AddZone() {
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Editing Tips</p>
                   <div className="mt-3 space-y-3 text-sm leading-6 text-slate-600">
-                    <p>Use Start Drawing to begin a new boundary.</p>
+                    <p>Use Start Drawing to begin a new boundary. To change a saved one, drag its points; Redraw Boundary replaces it.</p>
                     <p>Use Undo Point to remove the most recent click.</p>
                     <p>Close the shape by clicking the green first point, pressing Enter, or Finish Shape.</p>
                     <p>Then drag the polygon's points directly on the map.</p>
