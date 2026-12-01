@@ -182,8 +182,15 @@ test('dispatch: a cohort zone only goes to its own riders; other zones by the us
     assert.equal((await ridersOutsideZone(west.id, ids)).has(ravi.id), true);
     assert.equal((await ridersOutsideZone(south.id, ids)).has(ramesh.id), false);
 
-    // A zone in no cohort: not limited by cohorts.
-    assert.equal((await ridersOutsideZone(loose.id, ids)).size, 0);
+    // A zone in no cohort: riders with no cohort only. A cohort rider never
+    // gets an order outside their cohort, however close (Bhopal rider in Indore).
+    const atLoose = await riderZoneVerdicts(loose.id, ids);
+    assert.equal(atLoose.cohort, null);
+    assert.equal(atLoose.blocked.has(none.id), false);
+    assert.equal(atLoose.blocked.get(ravi.id), RIDER_BLOCK.OUTSIDE_COHORT);
+    assert.equal(atLoose.blocked.get(ramesh.id), RIDER_BLOCK.OUTSIDE_COHORT);
+    const otherCity = await makeZone('D Other City', cityB);
+    assert.equal((await riderZoneVerdicts(otherCity.id, [ravi.id])).blocked.get(ravi.id), RIDER_BLOCK.OUTSIDE_COHORT);
 
     // A small zone inside a cohort's zone belongs to the cohort: all its riders.
     const small = await riderZoneVerdicts(eastSmall.id, ids);
@@ -293,9 +300,12 @@ test('a cohort of small zones: their riders only, never split from the zone arou
     const atS3 = await riderZoneVerdicts(s3.id, ids);
     assert.equal(atS3.cohort, null);
     assert.equal(atS3.blocked.has(outside.id), false);
-    assert.equal(atS3.blocked.get(inC.id), RIDER_BLOCK.NOT_IN_ZONE);
-    // The zone around them (a restaurant outside every small zone): no cohort.
-    assert.equal((await riderZoneVerdicts(main.id, ids)).cohort, null);
+    assert.equal(atS3.blocked.get(inC.id), RIDER_BLOCK.OUTSIDE_COHORT);
+    // The zone around them (a restaurant outside every small zone): no cohort,
+    // so not for the cohort's riders either.
+    const atMain = await riderZoneVerdicts(main.id, ids);
+    assert.equal(atMain.cohort, null);
+    assert.equal(atMain.blocked.get(inC.id), RIDER_BLOCK.OUTSIDE_COHORT);
 
     // The zone around s1/s2 can't go into another cohort, nor s3 with it.
     await assert.rejects(() => create({ name: `${tag} S Around`, zoneIds: [main.id, other.id] }), /inside it, which is in cohort/);

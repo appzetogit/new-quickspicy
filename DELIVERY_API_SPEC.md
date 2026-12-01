@@ -188,7 +188,7 @@ The rider's own zones for the map, set by admin: one **main zone**, the **small 
 - Draw `mainZone.coordinates` faintly and `zones[].coordinates` on top, each in its `color` (`"#RRGGBB"`, set by admin; same colour as the admin map); highlight `isHomeZone`.
 - **Dispatch uses this.** An order from a restaurant inside a small zone is only offered to riders whose `zones` include that small zone. It is never widened to other small zones' riders; admin can still assign by hand.
 - `mainZone` is `null` for a rider whose zone has no small zones.
-- `cohort` is `null` for a rider with no cohort. A rider in a cohort is only offered orders from its zones (and from zones in no cohort); a rider with none only gets orders from zones in no cohort. While `cohort.isActive` is false they get no new orders from its zones.
+- `cohort` is `null` for a rider with no cohort. A rider in a cohort is only offered orders from its zones, never from a zone outside it (not even one in no cohort, or in another city where they are online); a rider with none only gets orders from zones in no cohort. While `cohort.isActive` is false they get no new orders at all.
 - When an admin changes the cohort's zones or switches it off or on, the rider gets socket event `service_area_updated` (`{ cohortId, title, message }`) and a push with `data.type: "service_area_updated"`: reload this endpoint.
 - Accepting an offer after the rider's cohort changed is 400 "This order is no longer in your delivery area. It will go to a rider of its own area."
 

@@ -92,7 +92,7 @@ Add Deliveryman (multipart) and Edit (`PATCH` rider profile) take `cohortId` (`"
 
 For every automatic offer, in the manual picker, and again when a rider accepts:
 - The order's zone (the restaurant's) is looked up through its main zone. **In an active cohort:** only that cohort's riders (the picker's `zoneBlock` says why others are out: "In another cohort, not …", "Not in cohort …"). **In a switched-off cohort:** nobody automatically, and admins are alerted. **In no cohort:** not limited by cohorts.
-- A rider with no cohort only gets orders from zones in no cohort.
+- A rider with no cohort only gets orders from zones in no cohort, and a rider in a cohort only from their cohort's zones: never from a zone in no cohort or in another city, however close (picker: "In a cohort that does not include this zone"). While their cohort is switched off they get no automatic offers at all.
 - Small zones and "riders from this zone only" still apply on top; a cohort rider counts as serving every main zone of their cohort.
 - Admins can still assign by hand outside the cohort with a reason (logged). A rider accepting an offer after their cohort changed is refused: "This order is no longer in your delivery area."
 - The order stores `cohortId` the first time a rider is given it.
