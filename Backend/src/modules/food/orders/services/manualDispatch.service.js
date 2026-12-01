@@ -5,7 +5,7 @@ import { logger } from '../../../../utils/logger.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 import { runUnscoped } from '../../../../core/roles/adminScope.context.js';
-import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort } from '../../shared/riderServiceArea.js';
+import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort, CROSS_COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
 import { zoneFamilyIds } from '../../shared/zoneHierarchy.js';
 import {
   buildDeliverySocketPayload,
@@ -433,6 +433,9 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
       reasons.push(maxActiveOrdersPerRider > 1 ? `Already carrying ${activeOrders} orders` : 'On another delivery');
     }
     if (cashBlocked.has(p.id)) reasons.push('Cash limit reached');
+    // A rider in a cohort is never given an order outside it, by hand either.
+    const areaBlock = outsideArea.get(p.id);
+    if (CROSS_COHORT_BLOCKS.has(areaBlock)) reasons.push(riderBlockText(areaBlock, cohort));
     const distanceKm = p.distanceKm == null ? null : Math.round(Number(p.distanceKm) * 10) / 10;
     return {
       id: p.id,
@@ -537,6 +540,12 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
   const pick = riders.find((r) => r.id === String(partnerId));
   if (!pick) {
     if (!force) throw new ValidationError("This rider isn't in the order's zone or city");
+    // Not in the list (too far, another city): the cohort rule still holds.
+    const { blocked, cohort } = await riderZoneVerdicts(row.zoneId || row.restaurant?.zoneId, [String(partnerId)]);
+    const why = blocked.get(String(partnerId));
+    if (CROSS_COHORT_BLOCKS.has(why)) {
+      throw new ValidationError(`Can't assign this rider: ${riderBlockText(why, cohort)}. Riders in a cohort only take orders from its zones.`);
+    }
   } else if (!pick.assignable) {
     throw new ValidationError(`Can't assign ${pick.name}: ${pick.notAssignableReason}`);
   }

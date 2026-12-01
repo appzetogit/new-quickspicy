@@ -24,7 +24,7 @@ import { acceptOrderDelivery, listOrdersAvailableDelivery, rejectOrderDelivery }
  */
 const HERE = testPatch(14);
 const ELSEWHERE = testPatch(15);
-const created = { zones: [], restaurants: [], users: [], foods: [], partners: [] };
+const created = { zones: [], restaurants: [], users: [], foods: [], partners: [], cohorts: [], cities: [] };
 let tag;
 let zoneId;
 let restaurantId;
@@ -111,10 +111,12 @@ test.after(async () => {
     await prisma.orderStatusHistory.deleteMany({ where: { orderId: { in: ids } } });
     await prisma.foodOrder.deleteMany({ where: { id: { in: ids } } });
     await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.partners } } });
+    await prisma.foodRiderCohort.deleteMany({ where: { id: { in: created.cohorts } } });
     await prisma.foodItem.deleteMany({ where: { id: { in: created.foods } } });
     await prisma.foodUser.deleteMany({ where: { id: { in: created.users } } });
     await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
     await prisma.foodZone.deleteMany({ where: { id: { in: created.zones } } });
+    await prisma.foodCity.deleteMany({ where: { id: { in: created.cities } } });
     await prisma.$disconnect();
 });
 
@@ -338,4 +340,29 @@ test('the global setting is saved (it used to always save auto)', async () => {
     assert.equal(s.manualAcceptWindowSeconds, 90);
     await updateDispatchSettings('auto', null, { manualAcceptWindowSeconds: 120 });
     assert.equal((await getDispatchSettings()).dispatchMode, 'auto');
+});
+
+test("a rider in another city's cohort is never assignable here, not even with a reason", async () => {
+    // Bhopal cohort rider, online in this (Indore) zone, which is in no cohort.
+    const city = await prisma.foodCity.create({ data: { name: `${tag} Bhopal`, nameKey: `${tag} bhopal`.toLowerCase() } });
+    created.cities.push(city.id);
+    const z1 = await prisma.foodZone.create({ data: { name: `${tag} B1`, cityId: city.id, coordinates: testPatch(16).ring } });
+    const z2 = await prisma.foodZone.create({ data: { name: `${tag} B2`, cityId: city.id, coordinates: testPatch(17).ring } });
+    created.zones.push(z1.id, z2.id);
+    const cohort = await prisma.foodRiderCohort.create({ data: { name: `${tag} Bhopal Cohort`, cityId: city.id } });
+    created.cohorts.push(cohort.id);
+    await prisma.foodRiderCohortZone.createMany({ data: [{ zoneId: z1.id, cohortId: cohort.id }, { zoneId: z2.id, cohortId: cohort.id }] });
+    const shiva = await makeRider('shiva');
+    await prisma.foodDeliveryPartner.update({ where: { id: shiva.id }, data: { cohortId: cohort.id, zoneId: z1.id } });
+
+    const id = await confirmedOrder();
+    const { riders: list } = await listEligibleRiders(id);
+    const row = list.find((r) => r.id === shiva.id);
+    assert.ok(row, 'listed, so the admin sees why');
+    assert.equal(row.assignable, false);
+    assert.match(row.notAssignableReason, /cohort/);
+    await assert.rejects(() => assignRiderManually(id, shiva.id, null), /cohort/);
+    await assert.rejects(() => assignRiderManually(id, shiva.id, null, { force: true, reason: 'short staffed' }), /cohort/);
+    // A rider with no cohort in the same spot can still be given it.
+    assert.doesNotMatch(list.find((r) => r.id === riders.amit.id)?.notAssignableReason || "", /cohort/);
 });

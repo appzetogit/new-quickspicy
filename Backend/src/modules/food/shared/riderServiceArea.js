@@ -52,6 +52,13 @@ export const COHORT_BLOCKS = new Set([
 ]);
 
 /**
+ * A rider in a cohort used outside it: never allowed, not even by an admin
+ * assigning by hand (AC-30). Riders with no cohort may still be lent to a
+ * cohort zone with a reason when its own riders are not available (AF-05).
+ */
+export const CROSS_COHORT_BLOCKS = new Set([RIDER_BLOCK.OTHER_COHORT, RIDER_BLOCK.OUTSIDE_COHORT]);
+
+/**
  * True when the zone exists and is switched off. A switched-off zone takes no
  * new automatic offers (BR-10): its orders wait for an admin, and orders
  * already given out carry on.
