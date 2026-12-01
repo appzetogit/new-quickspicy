@@ -78,3 +78,33 @@ export function zonesOverlap(aCoords, bCoords) {
   }
   return false
 }
+
+/**
+ * True when the straight line from a to b ({ latitude, longitude }) cuts
+ * through the zone: crosses one of its edges, or runs through its middle.
+ */
+export function segmentCrossesZone(a, b, coords) {
+  const ring = ringOf(coords)
+  if (ring.length < 3) return false
+  const p = pt(a)
+  const q = pt(b)
+  for (let i = 0; i < ring.length; i += 1) {
+    if (segmentsCross(p, q, ring[i], ring[(i + 1) % ring.length])) return true
+  }
+  const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
+  return pointWellInsideZone(mid[1], mid[0], coords)
+}
+
+/** True when two edges of the closed shape cross each other. */
+export function shapeCrossesItself(coords) {
+  const ring = ringOf(coords)
+  const n = ring.length
+  if (n < 4) return false
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 2; j < n; j += 1) {
+      if (i === 0 && j === n - 1) continue // neighbours through the closing edge
+      if (segmentsCross(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) return true
+    }
+  }
+  return false
+}

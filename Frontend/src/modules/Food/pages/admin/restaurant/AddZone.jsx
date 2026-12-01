@@ -7,7 +7,7 @@ import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
 import { ZONE_PALETTE, normalizeHex, zoneColor } from "@food/utils/zoneColors"
-import { pointWellInsideZone, zonesOverlap } from "@food/utils/zoneGeometry"
+import { pointWellInsideZone, segmentCrossesZone, shapeCrossesItself, zonesOverlap } from "@food/utils/zoneGeometry"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -574,18 +574,13 @@ export default function AddZone() {
   }
 
   /** One more point of the shape being drawn. */
-  // The zones a new shape must stay clear of: the other zones of the chosen
-  // city (every city's while none is chosen yet), plus the zones already drawn
-  // in this session.
+  // The zones a new shape must stay clear of: every other saved zone, of any
+  // city (zones of neighbouring cities can't overlap either), plus the zones
+  // already drawn in this session.
   const zonesToAvoid = () => {
-    const { zones, drafts: listed, cityId, city } = overlapSourceRef.current
-    const cityName = String(city || "").trim().toLowerCase()
-    const sameCity = (z) =>
-      (!cityId && !cityName) ||
-      (cityId && String(z.cityId || z.cityRef?.id || "") === String(cityId)) ||
-      (cityName && String(z.city || z.cityRef?.name || "").trim().toLowerCase() === cityName)
+    const { zones, drafts: listed } = overlapSourceRef.current
     return [
-      ...zones.filter((z) => String(z._id || z.id) !== String(id || "") && sameCity(z)),
+      ...zones.filter((z) => String(z._id || z.id) !== String(id || "")),
       ...listed,
     ].filter((z) => Array.isArray(z.coordinates) && z.coordinates.length >= 3)
   }
@@ -595,9 +590,14 @@ export default function AddZone() {
   const checkShapeOverlap = (coords) => {
     if (!coords || coords.length < 3) return setOverlapNotice("")
     const hits = zonesToAvoid().filter((z) => zonesOverlap(coords, z.coordinates))
+    if (hits.length) {
+      return setOverlapNotice(
+        `This shape overlaps ${hits.map((z) => z.name || "another zone").join(", ")}. Zones can't overlap: move the points off ${hits.length === 1 ? "it" : "them"} before saving.`,
+      )
+    }
     setOverlapNotice(
-      hits.length
-        ? `This shape overlaps ${hits.map((z) => z.name || "another zone").join(", ")}. Zones can't overlap: move the points off ${hits.length === 1 ? "it" : "them"} before saving.`
+      shapeCrossesItself(coords)
+        ? "The zone's edges cross each other. Drag the points so the outline doesn't cross itself before saving."
         : "",
     )
   }
@@ -610,6 +610,14 @@ export default function AddZone() {
     const inside = zonesToAvoid().find((z) => pointWellInsideZone(lat, lng, z.coordinates))
     if (inside) {
       setOverlapNotice(`That point is inside ${inside.name || "another zone"}. Zones can't overlap, so place the point outside it.`)
+      return
+    }
+    // The edge to the new point must not cut through another zone either.
+    const last = coordinatesRef.current[coordinatesRef.current.length - 1]
+    const next = { latitude: lat, longitude: lng }
+    const cut = last && zonesToAvoid().find((z) => segmentCrossesZone(last, next, z.coordinates))
+    if (cut) {
+      setOverlapNotice(`The line to that point would cross ${cut.name || "another zone"}. Zones can't overlap, so go around it.`)
       return
     }
     setOverlapNotice("")
@@ -1026,7 +1034,17 @@ export default function AddZone() {
         // Update existing zone
         const response = await adminAPI.updateZone(id, zoneData)
         debugLog("Zone updated successfully:", response)
-        alert("Zone updated successfully!")
+        const outside = response?.data?.data?.restaurantsOutside || []
+        if (outside.length) {
+          const names = outside.slice(0, 5).map((r) => r.name).join(", ")
+          const more = outside.length > 5 ? ` and ${outside.length - 5} more` : ""
+          alert(
+            `Zone updated. ${outside.length} restaurant${outside.length === 1 ? " is" : "s are"} now outside its boundary: ${names}${more}. ` +
+              "They still belong to this zone; move them or widen the zone if that's wrong.",
+          )
+        } else {
+          alert("Zone updated successfully!")
+        }
       } else {
         // Create new zone
         const response = await adminAPI.createZone(zoneData)

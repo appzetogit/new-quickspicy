@@ -22,6 +22,7 @@ const pick = (row, keys) => Object.fromEntries(keys.filter((k) => row[k] !== und
 async function assertRingIsSimple(coordinates) {
     const json = JSON.stringify(coordinates);
     let valid = false;
+    let area = NaN;
     try {
         const [row] = await prisma.$queryRaw`
             WITH line AS (
@@ -30,13 +31,25 @@ async function assertRingIsSimple(coordinates) {
                          ORDER BY ord) AS l
                 FROM jsonb_array_elements(${json}::jsonb) WITH ORDINALITY AS t(p, ord)
             )
-            SELECT ST_IsValid(ST_MakePolygon(
-                     CASE WHEN ST_Equals(ST_StartPoint(l), ST_EndPoint(l)) THEN l
-                          ELSE ST_AddPoint(l, ST_StartPoint(l)) END)) AS "valid"
-            FROM line`;
+            , poly AS (
+                SELECT ST_MakePolygon(CASE WHEN ST_Equals(ST_StartPoint(l), ST_EndPoint(l)) THEN l
+                                           ELSE ST_AddPoint(l, ST_StartPoint(l)) END) AS g
+                FROM line
+            )
+            -- Area of the repaired shape: a crossed outline (bowtie) keeps its real
+            -- area, while points in a line come to nothing.
+            SELECT ST_IsValid(g) AS "valid",
+                   ST_Area(ST_CollectionExtract(ST_MakeValid(g), 3)::geography) AS "area" FROM poly`;
         valid = row?.valid === true;
+        area = Number(row?.area);
     } catch {
         valid = false;
+    }
+    // Points in a line, or a speck: say so, rather than "crosses itself".
+    if (Number.isFinite(area) && area < MIN_ZONE_AREA_M2) {
+        throw new ValidationError(
+            'This zone is too small (under 0.01 km², about 100 m × 100 m). Spread the points out to cover the area you deliver to.',
+        );
     }
     if (!valid) {
         throw new ValidationError(
@@ -49,9 +62,9 @@ async function assertRingIsSimple(coordinates) {
  * Zone names are unique within a city, ignoring case and deleted zones (a
  * deleted zone's name is free to reuse).
  */
-async function assertUniqueZoneName(name, cityId, selfId = null) {
+async function assertUniqueZoneName(name, cityId, selfId = null, db = prisma) {
     if (!name || !cityId) return;
-    const clash = await prisma.foodZone.findFirst({
+    const clash = await db.foodZone.findFirst({
         where: {
             cityId: String(cityId),
             deletedAt: null,
@@ -62,6 +75,31 @@ async function assertUniqueZoneName(name, cityId, selfId = null) {
     });
     if (clash) throw new ValidationError(`This city already has a zone called ${clash.name}. Choose another name.`);
 }
+
+/** Smallest zone that can be saved, in m² (0.01 km², about 100 m × 100 m). */
+const MIN_ZONE_AREA_M2 = 10000;
+const MAX_ZONE_NAME = 80;
+
+/**
+ * A zone name as it is saved: trimmed, runs of spaces made one (so "Indore
+ * Branch" and "Indore  Branch" are the same name), at most 80 characters.
+ */
+function cleanZoneName(value) {
+    const name = String(value ?? '').trim().replace(/\s+/g, ' ');
+    if (name.length > MAX_ZONE_NAME) {
+        throw new ValidationError(`Zone name is too long (at most ${MAX_ZONE_NAME} characters).`);
+    }
+    return name;
+}
+
+/**
+ * Holds a city's zones still for the rest of the transaction, so two admins
+ * saving at the same moment cannot both pass the name and overlap checks and
+ * end up with duplicate names or overlapping zones.
+ */
+const lockZonesOfCity = (tx, cityId) => (cityId
+    ? tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`food_zone:${cityId}`}))`
+    : Promise.resolve());
 
 /**
  * Service-zone CRUD, extracted from the 6,258-line admin.service.js.
@@ -123,18 +161,20 @@ async function assertZoneShapes(tx, zoneId, { moved = true } = {}) {
     if (!zone || !zone.hasShape) return;
 
     if (moved && !zone.parentZoneId) {
+        // Any other zone, in any city: zones of neighbouring cities can't
+        // overlap either, or a place would belong to both.
         const overlaps = await tx.$queryRaw`
-            SELECT o."name"
+            SELECT o."name", o."city", o."cityId" = z."cityId" AS "sameCity"
             FROM "food_zones" z
             JOIN "food_zones" o
-              ON o."cityId" = z."cityId" AND o."id" <> z."id" AND o."parentZoneId" IS NULL
+              ON o."id" <> z."id" AND o."parentZoneId" IS NULL
              AND o."deletedAt" IS NULL AND o."boundary" IS NOT NULL
             WHERE z."id" = ${zoneId}
               AND ST_IsValid(o."boundary"::geometry)
               AND ST_Area(ST_Intersection(o."boundary"::geometry, z."boundary"::geometry)) > ${OVERLAP_TOLERANCE}`;
         if (overlaps.length) {
             throw new ValidationError(
-                `Zones in the same city cannot overlap. This one overlaps ${overlaps.map((o) => o.name).join(', ')}. Move the boundary off it and save again.`,
+                `Zones can't overlap. This one overlaps ${overlaps.map((o) => (o.sameCity ? o.name : `${o.name} (${o.city || 'another city'})`)).join(', ')}. Move the boundary off it and save again.`,
             );
         }
     }
@@ -206,10 +246,11 @@ export async function resortRestaurantsInFamily(zoneId) {
                     ORDER BY ST_Area(z."boundary"::geometry) ASC
                     LIMIT 1) AS "zid"
             FROM "food_restaurants" r2
-            WHERE r2."zoneId" = ANY(${family})
+            -- Restaurants with no zone yet are picked up by a zone drawn around them.
+            WHERE (r2."zoneId" = ANY(${family}) OR (r2."zoneId" IS NULL AND r2."deletedAt" IS NULL))
               AND r2."latitude" IS NOT NULL AND r2."longitude" IS NOT NULL
         ) pick
-        WHERE r."id" = pick."rid" AND pick."zid" IS NOT NULL AND pick."zid" <> r."zoneId"`;
+        WHERE r."id" = pick."rid" AND pick."zid" IS NOT NULL AND pick."zid" IS DISTINCT FROM r."zoneId"`;
 }
 
 const zoneWritten = () => {
@@ -382,10 +423,9 @@ export async function getZoneById(id) {
 }
 
 export async function createZone(body = {}, { adminId = null } = {}) {
-    const name =
-        typeof body.name === 'string' && body.name.trim()
-            ? body.name.trim()
-            : (body.zoneName || '').trim();
+    const name = cleanZoneName(
+        typeof body.name === 'string' && body.name.trim() ? body.name : body.zoneName || '',
+    );
     if (!name) return { error: 'Zone name is required' };
 
     const coordinates = normalizeRing(body.coordinates);
@@ -409,11 +449,14 @@ export async function createZone(body = {}, { adminId = null } = {}) {
         : paletteColor(await prisma.foodZone.count({ where: { cityId: cityRow.id, deletedAt: null } }));
 
     const zone = await prisma.$transaction(async (tx) => {
+        await lockZonesOfCity(tx, cityRow.id);
+        // Again under the lock: another admin may have saved a zone just now.
+        await assertUniqueZoneName(name, cityRow.id, null, tx);
         const row = await tx.foodZone.create({
             data: {
                 cityId: cityRow.id,
                 name,
-                zoneName: body.zoneName?.trim() || name,
+                zoneName: body.zoneName ? cleanZoneName(body.zoneName) || name : name,
                 country: body.country?.trim() || 'India',
                 serviceLocation: body.serviceLocation?.trim() || name,
                 city: cityRow.name,
@@ -473,10 +516,10 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
 
     const data = {};
     if (body.name !== undefined) {
-        data.name = String(body.name).trim();
+        data.name = cleanZoneName(body.name);
         if (!data.name) throw new ValidationError('Zone name is required');
     }
-    if (body.zoneName !== undefined) data.zoneName = String(body.zoneName).trim();
+    if (body.zoneName !== undefined) data.zoneName = cleanZoneName(body.zoneName);
     if (body.country !== undefined) data.country = String(body.country).trim();
 
     const parent = await resolveParentZone(body, existing.id);
@@ -563,11 +606,16 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
         // Locked and re-read, so a save that landed between the read above and
         // this write is caught too, not only one that landed before the form
         // was submitted.
+        const cityIds = [...new Set([existing.cityId, data.cityId].filter(Boolean))].sort();
+        for (const cid of cityIds) await lockZonesOfCity(tx, cid);
         const [locked] = await tx.$queryRaw`
             SELECT "updatedAt", "deletedAt" FROM "food_zones" WHERE "id" = ${existing.id} FOR UPDATE`;
         if (!locked || locked.deletedAt) throw new ValidationError('This zone is no longer available.');
         if (new Date(locked.updatedAt).getTime() !== existing.updatedAt.getTime()) {
             throw zoneConflict(new Date(locked.updatedAt));
+        }
+        if (changed('name') || changed('cityId')) {
+            await assertUniqueZoneName(nextName, data.cityId ?? existing.cityId, existing.id, tx);
         }
         const row = await tx.foodZone.update({ where: { id: existing.id }, data });
         await assertZoneShapes(tx, row.id, { moved });
@@ -590,7 +638,23 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
     if (existing.parentZoneId && existing.parentZoneId !== zone.parentZoneId) {
         restaurantsMoved += await resortRestaurantsInFamily(existing.parentZoneId);
     }
-    return { zone, restaurantsMoved };
+    // Redrawn smaller: restaurants of this zone now outside its boundary keep
+    // the zone, but the admin should know (they may want to move them).
+    const restaurantsOutside = changed('coordinates') ? await restaurantsOutsideZone(zone.id) : [];
+    return { zone, restaurantsMoved, restaurantsOutside };
+}
+
+/** Restaurants of a zone whose location is outside its boundary: [{ id, name }]. */
+async function restaurantsOutsideZone(zoneId) {
+    const rows = await prisma.$queryRaw`
+        SELECT r."id", r."restaurantName" AS "name"
+        FROM "food_restaurants" r JOIN "food_zones" z ON z."id" = r."zoneId"
+        WHERE r."zoneId" = ${zoneId} AND r."deletedAt" IS NULL
+          AND r."latitude" IS NOT NULL AND r."longitude" IS NOT NULL AND z."boundary" IS NOT NULL
+          AND NOT ST_Covers(ST_Buffer(z."boundary"::geometry, ${EDGE_TOLERANCE_DEG}),
+                            ST_SetSRID(ST_MakePoint(r."longitude", r."latitude"), 4326))
+        ORDER BY r."restaurantName"`;
+    return rows.map((r) => ({ id: r.id, name: r.name }));
 }
 
 /**
@@ -785,7 +849,7 @@ export async function createZonesBulk(body = {}, { adminId = null } = {}) {
     const prepared = [];
     for (const [i, draft] of drafts.entries()) {
         try {
-            const name = String(draft?.name ?? '').trim();
+            const name = cleanZoneName(draft?.name);
             if (!name) throw new ValidationError('Zone name is required');
             const coordinates = normalizeRing(draft?.coordinates);
             if (coordinates.length < 3) throw new ValidationError('Draw at least 3 points for this zone');
@@ -845,9 +909,11 @@ export async function createZonesBulk(body = {}, { adminId = null } = {}) {
     let zones;
     try {
         zones = await prisma.$transaction(async (tx) => {
+            await lockZonesOfCity(tx, cityRow.id);
             const rows = [];
             for (const [i, data] of prepared.entries()) {
                 current = i;
+                await assertUniqueZoneName(data.name, cityRow.id, null, tx);
                 const row = await tx.foodZone.create({ data });
                 await assertZoneShapes(tx, row.id);
                 await logZoneAudit({ action: 'zone_created', zoneId: row.id, adminId, after: pick(row, AUDITED_ZONE_FIELDS) }, tx);

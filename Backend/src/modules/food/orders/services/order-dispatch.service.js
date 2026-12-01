@@ -33,10 +33,10 @@ const NO_RIDER_ALERT_TTL_MS = 60 * 60 * 1000;
  * 5-minute unassigned alert: these orders are never widened to other riders.
  * A switched-off cohort blocks automatic assignment outright.
  */
-async function alertNoServingRider(orderId, order, zoneId, cohort) {
+async function alertNoServingRider(orderId, order, zoneId, cohort, zoneInactive = false) {
   if (!zoneId) return;
   const zone = (await loadZoneTree(zoneId)).get(String(zoneId));
-  if (!cohort && !zone?.parentZoneId) return;
+  if (!zoneInactive && !cohort && !zone?.parentZoneId) return;
   const now = Date.now();
   for (const [key, at] of noRiderAlerted) if (now - at > NO_RIDER_ALERT_TTL_MS) noRiderAlerted.delete(key);
   if (noRiderAlerted.has(String(orderId))) return;
@@ -46,7 +46,12 @@ async function alertNoServingRider(orderId, order, zoneId, cohort) {
   let title;
   let body;
   let type;
-  if (cohort && !cohort.isActive) {
+  if (zoneInactive) {
+    const zoneName = zone?.zoneName || zone?.name || 'its zone';
+    title = `${zoneName} is switched off`;
+    body = `${ref} is waiting: ${zoneName} is switched off, so no rider is offered it automatically. Assign one by hand or switch the zone back on.`;
+    type = 'admin_alert_zone_inactive';
+  } else if (cohort && !cohort.isActive) {
     title = `Cohort ${cohort.name} is switched off`;
     body = `${ref} is waiting: its zone is in cohort ${cohort.name} (${cohort.code}), which is switched off, so no rider is offered it automatically. Assign one by hand or switch the cohort back on.`;
     type = 'admin_alert_cohort_inactive';
@@ -571,11 +576,11 @@ export async function tryAutoAssign(orderId, options = {}) {
     // zone only" skips riders who don't serve it. Other zones go by distance
     // alone. See shared/riderServiceArea.js.
     const orderZoneId = row.zoneId || row.restaurant?.zoneId;
-    const { blocked: outsideZone, cohort } = await riderZoneVerdicts(orderZoneId, candidateIds);
+    const { blocked: outsideZone, cohort, zoneInactive } = await riderZoneVerdicts(orderZoneId, candidateIds);
     // These orders never widen to other riders, so say so straight away when
     // none of the riders who may take it is near the restaurant.
     if (partners.length === 0 || partners.every((p) => outsideZone.has(String(p.partnerId)))) {
-      await alertNoServingRider(id, order, orderZoneId, cohort);
+      await alertNoServingRider(id, order, orderZoneId, cohort, zoneInactive);
     }
 
     // Nearest first (listNearbyOnlineDeliveryPartners sorts by distance).

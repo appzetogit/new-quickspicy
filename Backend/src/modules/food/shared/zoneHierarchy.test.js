@@ -5,7 +5,7 @@ import { prisma } from '../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../utils/testIds.js';
 import { testPatch } from '../../../utils/testGeo.js';
 import { createZone, createZonesBulk, updateZone, deleteZone, getZones } from '../admin/services/adminZone.service.js';
-import { ridersOutsideZone } from './riderServiceArea.js';
+import { RIDER_BLOCK, riderZoneVerdicts, ridersOutsideZone } from './riderServiceArea.js';
 import { findZoneForPoint } from './zone.service.js';
 import {
     invalidateZoneTree,
@@ -202,3 +202,18 @@ test('a coupon for the main zone covers its small zones, not the other way round
     assert.equal(offerCoversZone(forWest, west.id, null, main.id), true);
 });
 
+
+test('a switched-off zone offers its orders to no rider; switched back on, as before', async () => {
+    const own = await rider({ zoneId: main.id });
+    const other = await rider({});
+    const ids = [own.id, other.id];
+    await prisma.foodZone.update({ where: { id: main.id }, data: { isActive: false } });
+    try {
+        const verdict = await riderZoneVerdicts(main.id, ids);
+        assert.equal(verdict.zoneInactive, true);
+        assert.deepEqual([...verdict.blocked.values()], [RIDER_BLOCK.ZONE_INACTIVE, RIDER_BLOCK.ZONE_INACTIVE]);
+    } finally {
+        await prisma.foodZone.update({ where: { id: main.id }, data: { isActive: true } });
+    }
+    assert.equal((await ridersOutsideZone(main.id, ids)).size, 0);
+});

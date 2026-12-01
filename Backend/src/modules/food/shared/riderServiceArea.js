@@ -33,6 +33,7 @@ import { loadZoneTree } from './zoneHierarchy.js';
 
 /** Why a rider may not take an order from a zone. */
 export const RIDER_BLOCK = Object.freeze({
+    ZONE_INACTIVE: 'zone_inactive',
     COHORT_INACTIVE: 'cohort_inactive',
     OTHER_COHORT: 'other_cohort',
     NO_COHORT: 'no_cohort',
@@ -40,7 +41,18 @@ export const RIDER_BLOCK = Object.freeze({
 });
 
 /** Cohort reasons: the ones a rider accepting an offer is re-checked for. */
-export const COHORT_BLOCKS = new Set([RIDER_BLOCK.COHORT_INACTIVE, RIDER_BLOCK.OTHER_COHORT, RIDER_BLOCK.NO_COHORT]);
+export const COHORT_BLOCKS = new Set([RIDER_BLOCK.ZONE_INACTIVE, RIDER_BLOCK.COHORT_INACTIVE, RIDER_BLOCK.OTHER_COHORT, RIDER_BLOCK.NO_COHORT]);
+
+/**
+ * True when the zone exists and is switched off. A switched-off zone takes no
+ * new automatic offers (BR-10): its orders wait for an admin, and orders
+ * already given out carry on.
+ */
+export async function zoneIsSwitchedOff(zoneId) {
+    if (!isId(zoneId)) return false;
+    const zone = await prisma.foodZone.findUnique({ where: { id: String(zoneId) }, select: { isActive: true } });
+    return Boolean(zone && !zone.isActive);
+}
 
 /** True when the zone only takes riders who serve it. */
 export async function zoneRestrictsRiders(zoneId) {
@@ -101,7 +113,13 @@ export async function riderZoneVerdicts(zoneId, partnerIds = []) {
     const blocked = new Map();
     if (!isId(zoneId)) return { blocked, cohort: null };
 
-    const [cohort, restricts] = await Promise.all([cohortOfZone(zoneId), zoneRestrictsRiders(zoneId)]);
+    const [cohort, restricts, switchedOff] = await Promise.all([
+        cohortOfZone(zoneId), zoneRestrictsRiders(zoneId), zoneIsSwitchedOff(zoneId),
+    ]);
+    if (switchedOff) {
+        for (const id of ids) blocked.set(id, RIDER_BLOCK.ZONE_INACTIVE);
+        return { blocked, cohort, zoneInactive: true };
+    }
     if (!ids.length || (!cohort && !restricts)) return { blocked, cohort };
 
     const riders = await prisma.foodDeliveryPartner.findMany({
@@ -162,6 +180,7 @@ export function zonesOfRider(rider) {
 export function riderBlockText(reason, cohort) {
     const name = cohort?.name ? `${cohort.name} (${cohort.code})` : 'its cohort';
     switch (reason) {
+        case RIDER_BLOCK.ZONE_INACTIVE: return 'The zone is switched off';
         case RIDER_BLOCK.COHORT_INACTIVE: return `Cohort ${name} is switched off`;
         case RIDER_BLOCK.OTHER_COHORT: return `In another cohort, not ${name}`;
         case RIDER_BLOCK.NO_COHORT: return `Not in cohort ${name}`;
