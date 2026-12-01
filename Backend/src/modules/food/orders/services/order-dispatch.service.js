@@ -16,7 +16,7 @@ import {
 } from './order.helpers.js';
 import { fetchDrivingRoute } from '../utils/googleMaps.js';
 import { parseGeoPoint } from '../../shared/geo.utils.js';
-import { riderZoneVerdicts, snapshotOrderCohort } from '../../shared/riderServiceArea.js';
+import { riderZoneVerdicts, snapshotOrderCohort, riderGpsFreshSince } from '../../shared/riderServiceArea.js';
 import { loadZoneTree } from '../../shared/zoneHierarchy.js';
 
 /**
@@ -271,8 +271,7 @@ async function listNearbyOnlineDeliveryPartners(restaurant, { maxKm = 15, limit 
   // the background location upload, the GPS goes stale, the rider is excluded, so
   // no push is sent to wake the app, so the GPS stays stale. Coordinates half an
   // hour old and 3 km away still beat offering the order to nobody.
-  const STALE_GPS_MS = Number(process.env.DISPATCH_STALE_GPS_MS) || 45 * 60 * 1000;
-  const freshSince = new Date(Date.now() - STALE_GPS_MS);
+  const freshSince = riderGpsFreshSince();
   const radiusMeters = Math.max(0.1, Number(maxKm) || 15) * 1000;
   const take = Math.max(1, Math.trunc(Number(limit) || 25));
 

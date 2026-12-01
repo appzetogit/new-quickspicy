@@ -54,6 +54,14 @@ export async function zoneIsSwitchedOff(zoneId) {
     return Boolean(zone && !zone.isActive);
 }
 
+/**
+ * Oldest GPS fix that still counts a rider as reachable: dispatch skips online
+ * riders whose last ping is older (DISPATCH_STALE_GPS_MS, default 45 min), and
+ * the admin maps show the same set.
+ */
+export const riderGpsFreshSince = () =>
+    new Date(Date.now() - (Number(process.env.DISPATCH_STALE_GPS_MS) || 45 * 60 * 1000));
+
 /** True when the zone only takes riders who serve it. */
 export async function zoneRestrictsRiders(zoneId) {
     if (!isId(zoneId)) return false;

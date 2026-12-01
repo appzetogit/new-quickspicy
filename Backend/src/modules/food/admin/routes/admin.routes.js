@@ -34,6 +34,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { requireAdminPermission, requireAnyAdminPermission, requireAdminSubmenuAccess } from '../../../../core/roles/adminPermission.middleware.js';
 import { resolveSubmenuFromRequest } from '../../../../constants/adminPermissionCatalog.js';
+import { ADMIN_PERMISSION_SECTIONS } from '../../../../constants/permissions.js';
 import * as driverRegField from '../../delivery/controllers/driverRegistrationField.controller.js';
 import * as cashbackSettings from '../controllers/cashbackSettings.controller.js';
 import * as restaurantAppBanner from '../controllers/restaurantAppBanner.controller.js';
@@ -764,44 +765,24 @@ router.put('/translations', requireAdminPermission('food_management', 'edit'), f
 router.patch('/translations/:entity/:id', requireAdminPermission('food_management', 'edit'), foundations.updateTranslation);
 
 // ----- Zones -----
+// The zone list is the filter and the header zone picker on nearly every page
+// (orders, banners, coupons, ...), so any granted section may read it; the
+// admin scope still limits a sub-admin to their own cities' zones.
+const ANY_SECTION_VIEW = ADMIN_PERMISSION_SECTIONS.map((section) => ({ section, action: 'view' }));
 router.get(
     '/zones',
-    requireAnyAdminPermission([
-        { section: 'dashboard', action: 'view' },
-        { section: 'restaurant_management', action: 'view' },
-        { section: 'point_of_sale', action: 'view' },
-        { section: 'food_management', action: 'view' },
-        { section: 'delivery_management', action: 'view' },
-        { section: 'report_management', action: 'view' },
-        { section: 'system_settings', action: 'view' },
-    ]),
+    requireAnyAdminPermission(ANY_SECTION_VIEW),
     adminController.getZones
 );
 // Before /zones/:id, or "cities" is read as a zone id.
 router.get(
     '/zones/cities',
-    requireAnyAdminPermission([
-        { section: 'dashboard', action: 'view' },
-        { section: 'restaurant_management', action: 'view' },
-        { section: 'point_of_sale', action: 'view' },
-        { section: 'food_management', action: 'view' },
-        { section: 'delivery_management', action: 'view' },
-        { section: 'report_management', action: 'view' },
-        { section: 'system_settings', action: 'view' },
-    ]),
+    requireAnyAdminPermission(ANY_SECTION_VIEW),
     adminController.getZoneCities
 );
 router.get(
     '/zones/:id',
-    requireAnyAdminPermission([
-        { section: 'dashboard', action: 'view' },
-        { section: 'restaurant_management', action: 'view' },
-        { section: 'point_of_sale', action: 'view' },
-        { section: 'food_management', action: 'view' },
-        { section: 'delivery_management', action: 'view' },
-        { section: 'report_management', action: 'view' },
-        { section: 'system_settings', action: 'view' },
-    ]),
+    requireAnyAdminPermission(ANY_SECTION_VIEW),
     adminController.getZoneById
 );
 router.post('/zones', adminController.createZone);

@@ -15,10 +15,11 @@ import {
  * `userId` is polymorphic, so the author lookup is the part worth pinning: a
  * restaurant's name lives in a different column from a customer's.
  */
-const created = { feedback: [], users: [], restaurants: [], partners: [] };
+const created = { feedback: [], users: [], restaurants: [], partners: [], orders: [] };
 
 test.after(async () => {
     await prisma.feedbackExperience.deleteMany({ where: { id: { in: created.feedback } } });
+    await prisma.foodOrder.deleteMany({ where: { id: { in: created.orders } } });
     await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
     await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.partners } } });
     await prisma.foodUser.deleteMany({ where: { id: { in: created.users } } });
@@ -169,4 +170,48 @@ test('deleting reports whether anything went', async () => {
     assert.equal(await deleteFeedbackExperience(fb.id), true);
     assert.equal(await deleteFeedbackExperience(fb.id), false, 'already gone');
     assert.equal(await deleteFeedbackExperience('not-an-id'), false);
+});
+
+test('customer ratings left on orders are listed as user feedback', async () => {
+    const tag = uniqueTag('Fo');
+    const user = await prisma.foodUser.create({ data: { name: `${tag} Eater`, phone: uniquePhone('5') } });
+    const restaurant = await prisma.foodRestaurant.create({
+        data: { restaurantName: `${tag} Dhaba`, ownerName: 'O', ownerPhone: uniquePhone('9') },
+    });
+    created.users.push(user.id);
+    created.restaurants.push(restaurant.id);
+
+    const day = new Date('2031-06-11T10:00:00Z');
+    const window = { startDate: '2031-06-11', endDate: '2031-06-11' };
+    const order = await prisma.foodOrder.create({
+        data: {
+            userId: user.id, restaurantId: restaurant.id, orderStatus: 'delivered', paymentMethod: 'cash',
+            addrStreet: '1 St', addrCity: 'Indore', addrState: 'MP', subtotal: 100, total: 100,
+            restaurantRating: 4, restaurantRatingComment: 'tasty',
+            partnerRating: 2, partnerRatingComment: 'late',
+            createdAt: day,
+        },
+    });
+    created.orders.push(order.id);
+    const fb = await prisma.feedbackExperience.create({
+        data: { userId: user.id, userModel: 'FoodUser', module: 'user', rating: 3, createdAt: day },
+    });
+    created.feedback.push(fb.id);
+
+    const res = await getFeedbackExperiences({ ...window, limit: 1000 });
+    assert.equal(res.pagination.total, 2, 'survey row + order rating');
+    const row = res.feedbacks.find((f) => f.source === 'order');
+    assert.equal(row.userName, `${tag} Eater`);
+    assert.equal(row.restaurant.restaurantName, `${tag} Dhaba`);
+    assert.equal(row.restaurantRating, 4);
+    assert.equal(row.deliveryRating, 2);
+    assert.equal(row.comment, 'tasty | late');
+    assert.equal(res.statistics.averageRating, 6, '(3+4+2)/3 = 3, doubled');
+    assert.equal(res.statistics.minRating, 4);
+    assert.equal(res.statistics.maxRating, 8);
+
+    // Order ratings are the customer's; the restaurant/rider survey views skip them.
+    assert.equal((await getFeedbackExperiences({ ...window, module: 'restaurant' })).pagination.total, 0);
+    // The rating filter matches either the restaurant or the rider score.
+    assert.equal((await getFeedbackExperiences({ ...window, rating: '4' })).feedbacks[0].source, 'order');
 });

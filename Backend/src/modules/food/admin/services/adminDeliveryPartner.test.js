@@ -326,3 +326,17 @@ test('the Edit rider form sets the small zones of one main zone, and refuses two
         await prisma.foodZone.deleteMany({ where: { id: { in: [north.id, south.id, main.id, other.id] } } });
     }
 });
+
+test('?online=true lists the riders dispatch would use, zone or not', async () => {
+    const tag = `Online ${stamp()}`;
+    const now = new Date();
+    const fresh = await makePartner({ name: `${tag} fresh`, availabilityStatus: 'online', lastLat: 22.7, lastLng: 75.8, lastLocationAt: now });
+    await makePartner({ name: `${tag} stale`, availabilityStatus: 'online', lastLat: 22.7, lastLng: 75.8, lastLocationAt: new Date(now - 2 * 3600e3) });
+    await makePartner({ name: `${tag} nogps`, availabilityStatus: 'online' });
+    await makePartner({ name: `${tag} offline`, availabilityStatus: 'offline', lastLat: 22.7, lastLng: 75.8, lastLocationAt: now });
+
+    const { deliveryPartners } = await getDeliveryPartners({ online: 'true', search: tag, limit: 100 });
+    assert.deepEqual(deliveryPartners.map((p) => p.id), [fresh.id]);
+    assert.equal(deliveryPartners[0].zoneId, null, 'a rider with no zone still shows');
+    assert.equal(deliveryPartners[0].lastLocation.lat, 22.7);
+});

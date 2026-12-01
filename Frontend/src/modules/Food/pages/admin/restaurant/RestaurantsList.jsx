@@ -2128,6 +2128,9 @@ export default function RestaurantsList() {
                           <span className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${r?.isActive !== false ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                             {r?.isActive !== false ? 'Active' : 'Inactive'}
                           </span>
+                          <span className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${r?.pureVegRestaurant === true ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                            {r?.pureVegRestaurant === true ? 'Pure Veg' : 'Non-Veg'}
+                          </span>
                         </div>
                       </div>
                       <div className="flex items-center justify-center md:justify-start gap-6 flex-wrap">

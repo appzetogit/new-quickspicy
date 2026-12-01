@@ -222,3 +222,38 @@ test('a rider profile photo sent as base64 JSON is not refused as too large', as
     // Every other route keeps the small cap.
     assert.equal((await http.post('/api/v1/food/delivery/wallet/withdraw', { body })).status, 413);
 });
+
+test('a sub-admin reaches exactly the modules granted, and the shared reads their pages need', async () => {
+    const make = async (permissions) => {
+        const sub = await prisma.foodAdmin.create({
+            data: {
+                name: `${tag} Sub`, email: `${tag}-${created.admins.length}@sub.test`, password: 'x',
+                adminType: 'sub_admin', permissions,
+            },
+        });
+        created.admins.push(sub.id);
+        return tokenFor({ userId: sub.id, role: 'ADMIN', adminType: 'sub_admin' });
+    };
+
+    // Banners only: the banner screen also reads zones and the restaurant list.
+    const banners = await make({ banner_management: ['view'] });
+    assert.equal((await http.get(`${ADMIN_BASE}/zones`, { token: banners })).status, 200, `banners zones`);
+    assert.equal((await http.get(`${ADMIN_BASE}/restaurants?limit=1`, { token: banners })).status, 200, `banners restaurants?limit=1`);
+    assert.equal((await http.get(`${ADMIN_BASE}/orders?status=pending`, { token: banners })).status, 403, `banners orders?status=pending`);
+    assert.equal((await http.get(`${ADMIN_BASE}/reports/transactions`, { token: banners })).status, 403, `banners reports/transactions`);
+
+    // Orders only: the orders screens filter by zone.
+    const orders = await make({ order_management: ['view'] });
+    assert.equal((await http.get(`${ADMIN_BASE}/zones`, { token: orders })).status, 200, 'orders zones');
+    assert.equal((await http.get(`${ADMIN_BASE}/zones`, { token: await make({}) })).status, 403, 'nothing granted');
+
+    // Restaurants: "Changes to Review" is a restaurant page, and its submenu can be narrowed.
+    const restaurants = await make({ restaurant_management: ['view'] });
+    assert.equal((await http.get(`${ADMIN_BASE}/profile-changes`, { token: restaurants })).status, 200, `restaurants profile-changes`);
+    const narrowed = await make({
+        restaurant_management: ['view'],
+        submenus: { restaurant_management: { 'restaurant-changes': [] } },
+    });
+    assert.equal((await http.get(`${ADMIN_BASE}/profile-changes`, { token: narrowed })).status, 403, `narrowed profile-changes`);
+    assert.equal((await http.get(`${ADMIN_BASE}/profile-changes`, { token: banners })).status, 403, `banners profile-changes`);
+});

@@ -85,6 +85,8 @@ const PATH_PREFIX_TO_SECTION = [
   { prefix: "/admin/food/cohorts", section: "system_settings" },
 
   { prefix: "/admin/food/cuisines", section: "restaurant_management" },
+  // Reads/writes /profile-changes, which the API guards with restaurant_management.
+  { prefix: "/admin/food/restaurant-changes", section: "restaurant_management" },
   { prefix: "/admin/food/restaurants", section: "restaurant_management" },
   { prefix: "/admin/food/orders", section: "order_management" },
   { prefix: "/admin/food/order-detect-delivery", section: "order_management" },

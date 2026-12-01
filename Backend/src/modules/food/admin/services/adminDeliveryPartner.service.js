@@ -7,6 +7,7 @@ import { notifyApplicationDecision } from './decisionNotify.js';
 import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
 import { resolveRiderCohort, assertRiderZonesInCohort, logRiderCohortChange } from './cohort.service.js';
+import { riderGpsFreshSince } from '../../shared/riderServiceArea.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
 import { computeRiderPocket, getRiderSettledPayouts } from '../../delivery/services/deliveryFinance.service.js';
 
@@ -326,6 +327,11 @@ export async function getDeliveryPartners(query = {}) {
         ...(isId(query.zoneId) ? { zoneId: String(query.zoneId) } : {}),
         ...(['gig', 'salaried'].includes(String(query.payType || '')) ? { payType: String(query.payType) } : {}),
         ...searchWhere(query.search),
+        // ?online=true: the riders dispatch would consider -- online, with a
+        // GPS fix it still trusts. Zone is not required: most riders have none.
+        ...(String(query.online) === 'true'
+            ? { availabilityStatus: 'online', lastLat: { not: null }, lastLng: { not: null }, lastLocationAt: { gt: riderGpsFreshSince() } }
+            : {}),
     };
 
     const [list, total] = await Promise.all([

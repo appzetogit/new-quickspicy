@@ -92,7 +92,7 @@ const loadAuthors = async (rows) => {
 };
 
 export async function getFeedbackExperiences(query = {}) {
-    const limit = Math.min(Math.max(parseInt(query.limit, 10) || 10, 1), 100);
+    const limit = Math.min(Math.max(parseInt(query.limit, 10) || 10, 1), 1000); // the report page loads its whole range at once
     const page = Math.max(parseInt(query.page, 10) || 1, 1);
     const skip = (page - 1) * limit;
 
@@ -113,49 +113,122 @@ export async function getFeedbackExperiences(query = {}) {
     if (query.rating) where.rating = Math.ceil(parseInt(query.rating, 10) / 2) || 1;
     if (RATING_BY_EXPERIENCE[query.experience]) where.rating = RATING_BY_EXPERIENCE[query.experience];
 
-    const [rows, total, stats] = await Promise.all([
+    // Customers rate their orders (restaurant + rider), not the survey, so those
+    // ratings are listed here too as customer ("user") feedback.
+    const withOrders = !where.module || where.module === 'user';
+    const orderWhere = {
+        AND: [
+            { OR: [{ restaurantRating: { not: null } }, { partnerRating: { not: null } }] },
+            ...(where.createdAt ? [{ createdAt: where.createdAt }] : []),
+            ...(where.rating ? [{ OR: [{ restaurantRating: where.rating }, { partnerRating: where.rating }] }] : []),
+        ],
+    };
+
+    // Two date-sorted sources: take the first skip+limit of each, merge, slice.
+    const [rows, total, stats, orders, orderTotal, orderStats] = await Promise.all([
         prisma.feedbackExperience.findMany({
             where,
             orderBy: { createdAt: 'desc' },
-            skip,
-            take: limit,
+            take: skip + limit,
             include: { restaurant: { select: { id: true, restaurantName: true } } },
         }),
         prisma.feedbackExperience.count({ where }),
-        // Aggregated in the database. The old code fetched every matching row
-        // and reduced it in Node just to get an average.
         prisma.feedbackExperience.aggregate({
             where,
             _avg: { rating: true },
             _min: { rating: true },
             _max: { rating: true },
+            _count: { rating: true },
         }),
+        withOrders
+            ? prisma.foodOrder.findMany({
+                where: orderWhere,
+                orderBy: { createdAt: 'desc' },
+                take: skip + limit,
+                select: {
+                    id: true, orderId: true, order_id: true, createdAt: true,
+                    restaurantRating: true, restaurantRatingComment: true,
+                    partnerRating: true, partnerRatingComment: true,
+                    user: { select: { name: true, phone: true, email: true } },
+                    restaurant: { select: { id: true, restaurantName: true } },
+                },
+            })
+            : [],
+        withOrders ? prisma.foodOrder.count({ where: orderWhere }) : 0,
+        withOrders
+            ? prisma.foodOrder.aggregate({
+                where: orderWhere,
+                _avg: { restaurantRating: true, partnerRating: true },
+                _min: { restaurantRating: true, partnerRating: true },
+                _max: { restaurantRating: true, partnerRating: true },
+                _count: { restaurantRating: true, partnerRating: true },
+            })
+            : null,
     ]);
 
     const authors = await loadAuthors(rows);
 
-    const feedbacks = rows.map((row) => {
+    const surveyRows = rows.map((row) => {
         const author = authors.get(row.userId) || {};
         return {
             ...row,
             _id: row.id,
+            source: 'survey',
             userName: author.name || 'N/A',
             userPhone: author.phone || 'N/A',
             userEmail: author.email || 'N/A',
         };
     });
 
+    const orderRows = orders.map((o) => ({
+        id: o.id,
+        _id: o.id,
+        source: 'order',
+        module: 'user',
+        orderId: o.orderId || o.order_id,
+        rating: o.restaurantRating ?? o.partnerRating,
+        restaurantRating: o.restaurantRating,
+        restaurantRatingComment: o.restaurantRatingComment,
+        deliveryRating: o.partnerRating,
+        deliveryRatingComment: o.partnerRatingComment,
+        comment: [o.restaurantRatingComment, o.partnerRatingComment].filter(Boolean).join(' | '),
+        restaurantId: o.restaurant?.id || null,
+        restaurant: o.restaurant,
+        userName: o.user?.name || 'N/A',
+        userPhone: o.user?.phone || 'N/A',
+        userEmail: o.user?.email || 'N/A',
+        createdAt: o.createdAt,
+    }));
+
+    const feedbacks = [...surveyRows, ...orderRows]
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        .slice(skip, skip + limit);
+
+    // Every rating value (survey, restaurant, rider) weighs the same in the stats.
+    const parts = [[stats._avg.rating, stats._min.rating, stats._max.rating, stats._count.rating]];
+    if (orderStats) {
+        for (const k of ['restaurantRating', 'partnerRating']) {
+            parts.push([orderStats._avg[k], orderStats._min[k], orderStats._max[k], orderStats._count[k]]);
+        }
+    }
+    const used = parts.filter(([, , , n]) => n > 0);
+    const n = used.reduce((s, [, , , c]) => s + c, 0);
+    const avg = n ? used.reduce((s, [a, , , c]) => s + a * c, 0) / n : null;
+    const min = used.length ? Math.min(...used.map(([, m]) => m)) : null;
+    const max = used.length ? Math.max(...used.map(([, , m]) => m)) : null;
+
     // Everything the panel shows is out of 10.
     const outOfTen = (value) => (value == null ? 0 : value * 2);
+    const all = total + orderTotal;
 
     return {
         feedbacks,
-        pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+        pagination: { total: all, page, limit, pages: Math.ceil(all / limit) || 1 },
         statistics: {
-            totalFeedback: total,
-            averageRating: outOfTen(stats._avg.rating),
-            minRating: outOfTen(stats._min.rating),
-            maxRating: outOfTen(stats._max.rating),
+            totalFeedback: all,
+            averageRating: outOfTen(avg),
+            minRating: outOfTen(min),
+            maxRating: outOfTen(max),
         },
     };
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import { MapPin, ArrowLeft, Search, Bike } from "lucide-react"
 import { adminAPI } from "@food/api"
@@ -24,7 +24,15 @@ export default function DeliveryBoyViewMap() {
   const [googleMapsApiKey, setGoogleMapsApiKey] = useState("")
   const [mapLoading, setMapLoading] = useState(true)
   const [zones, setZones] = useState([])
-  const [deliveryBoys, setDeliveryBoys] = useState([])
+  // Firebase only carries riders who are on an order; idle online riders come
+  // from the database (the same set dispatch would offer to). Live wins per id.
+  const [liveBoys, setLiveBoys] = useState([])
+  const [dbBoys, setDbBoys] = useState([])
+  const deliveryBoys = useMemo(() => {
+    const byId = new Map(dbBoys.map((b) => [b._id, b]))
+    for (const b of liveBoys) byId.set(b._id, b)
+    return [...byId.values()]
+  }, [dbBoys, liveBoys])
   const deliveryMetaByIdRef = useRef(new Map())
   const [loading, setLoading] = useState(true)
   const [locationSearch, setLocationSearch] = useState("")
@@ -73,7 +81,7 @@ export default function DeliveryBoyViewMap() {
           })
           .filter(Boolean)
 
-        setDeliveryBoys(nextDeliveryBoys)
+        setLiveBoys(nextDeliveryBoys)
         setLoading(false)
       },
       (error) => {
@@ -166,6 +174,25 @@ export default function DeliveryBoyViewMap() {
         })
         deliveryMetaByIdRef.current = nextMap
       }
+
+      const online = await adminAPI.getDeliveryPartners({ limit: 1000, status: "active", online: true })
+      const rows = online.data?.data?.deliveryPartners || []
+      setDbBoys(rows
+        .filter((boy) => Number.isFinite(boy.lastLat) && Number.isFinite(boy.lastLng))
+        .map((boy) => {
+          const at = boy.lastLocationAt ? new Date(boy.lastLocationAt).getTime() : Date.now()
+          return {
+            _id: String(boy._id || boy.id),
+            name: boy.name || "Delivery Partner",
+            phone: boy.phone || "N/A",
+            availability: {
+              isOnline: true,
+              currentLocation: { type: "Point", coordinates: [boy.lastLng, boy.lastLat], heading: 0, speed: 0, lastUpdate: at },
+              lastLocationUpdate: at,
+            },
+          }
+        }))
+      setLoading(false)
     } catch (error) {
       debugError("Error fetching delivery partner directory:", error)
     }

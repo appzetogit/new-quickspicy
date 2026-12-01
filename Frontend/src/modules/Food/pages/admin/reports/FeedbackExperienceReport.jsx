@@ -75,8 +75,12 @@ export default function FeedbackExperienceReport() {
             userName: fb.userName || 'N/A',
             userEmail: fb.userEmail || 'N/A',
             userPhone: fb.userPhone || 'N/A',
-            restaurantName: fb.restaurantId?.restaurantName || 'N/A',
+            restaurantName: fb.restaurant?.restaurantName || 'N/A',
             rating: ratingValue,
+            source: fb.source,
+            orderId: fb.orderId,
+            restaurantRating: fb.restaurantRating,
+            deliveryRating: fb.deliveryRating,
             experience: normalizeExperienceScaleText(fb.comment || 'N/A'),
             module: fb.module,
             createdAt: fb.createdAt
@@ -497,6 +501,12 @@ export default function FeedbackExperienceReport() {
                           <span className={`px-3 py-1 rounded-full text-xs font-medium ${getRatingColor(feedback.rating)}`}>
                             {feedback.rating}/5
                           </span>
+                          {feedback.source === 'order' && (
+                            <div className="text-[11px] text-slate-500 mt-1">
+                              {feedback.restaurantRating != null && <div>Restaurant: {feedback.restaurantRating}/5</div>}
+                              {feedback.deliveryRating != null && <div>Delivery: {feedback.deliveryRating}/5</div>}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span className="text-sm text-slate-700">{getExperienceLabel(feedback.experience)}</span>
@@ -520,13 +530,13 @@ export default function FeedbackExperienceReport() {
                             >
                               <Eye className="w-4 h-4" />
                             </button>
-                            <button
+                            {feedback.source !== 'order' && <button
                               onClick={() => handleDelete(feedback._id)}
                               className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 transition-colors"
                               title="Delete"
                             >
                               <Trash2 className="w-4 h-4" />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       </tr>
@@ -592,6 +602,13 @@ export default function FeedbackExperienceReport() {
                       </span>
                     </p>
                   </div>
+                  {selectedFeedback.source === 'order' && (
+                    <div>
+                      <label className="text-sm font-semibold text-slate-700 mb-1 block">Order Rating</label>
+                      <p className="text-sm text-slate-900 mt-1">Order #{selectedFeedback.orderId} · {selectedFeedback.restaurantName}</p>
+                      <p className="text-sm text-slate-900">Restaurant: {selectedFeedback.restaurantRating ?? '—'}/5 · Delivery: {selectedFeedback.deliveryRating ?? '—'}/5</p>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

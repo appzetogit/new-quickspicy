@@ -38,6 +38,7 @@ export const ADMIN_SUBMENU_CATALOG = Object.freeze({
         entry(P('cuisines'), 'Cuisines'),
         entry(P('restaurants'), 'Restaurants List'),
         entry(P('restaurants/joining-request'), 'New Joining Request'),
+        entry(P('restaurant-changes'), 'Changes to Review'),
         entry(P('restaurants/unregistered'), 'Unregistered Restaurants'),
         entry(P('restaurants/reviews'), 'Restaurant Reviews'),
         entry(P('restaurants/complaints'), 'Restaurant Complaints'),
@@ -200,6 +201,7 @@ export const ADMIN_SUBMENU_API_RULES = Object.freeze([
     // GET is shared with Add Restaurant (prefill from an unregistered lead).
     rule('/restaurants/unregistered', 'restaurant_management', 'restaurants/unregistered', ['DELETE']),
     rule('/restaurants/pending', 'restaurant_management', 'restaurants/joining-request'),
+    rule('/profile-changes', 'restaurant_management', 'restaurant-changes'),
     rule('/restaurants/fssai-compliance', 'restaurant_management', 'restaurants/fssai'),
     rule('/restaurants/bulk-import', 'restaurant_management', 'restaurants/bulk-import'),
     rule('/restaurant-settings', 'restaurant_management', 'restaurants/settings'),
