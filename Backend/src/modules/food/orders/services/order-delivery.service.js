@@ -146,7 +146,7 @@ function emitOrderUpdate(order, deliveryPartnerId, customerEvent = null) {
         riderTitle = 'Payment collected!';
         // The cash part only: a wallet part was paid when the order was placed.
         const amt = cashCollectedOnDelivery(order);
-        riderBody = `You have collected Rs ${amt} cash for Order #${orderNumber}.`;
+        riderBody = `You have collected Rs ${Number.isInteger(Number(amt)) ? amt : Number(amt).toFixed(2)} cash for Order #${orderNumber}.`;
       }
     }
 
