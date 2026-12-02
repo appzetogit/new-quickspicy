@@ -428,3 +428,38 @@ test('De-assign & Resend works before the rider has answered, and on an outside 
     assert.equal(after.externalRiderName, null);
     assert.notEqual(after.dispatchStatus, 'accepted');
 });
+
+test('admin order screens show the order cohort as "Name (CHT...)" (207)', async () => {
+    const { listOrdersAdmin, getOrderById } = await import('./order.service.js');
+    const id = await confirmedOrder();
+    const row = await orderRow(id);
+
+    // The zone is in no cohort: none.
+    assert.equal((await getOrderById(id, { admin: true })).orderCohort, null);
+
+    const city = await prisma.foodCity.create({ data: { name: `${tag} Ref City`, nameKey: `${tag} ref city`.toLowerCase() } });
+    created.cities.push(city.id);
+    const cohort = await prisma.foodRiderCohort.create({ data: { name: `${tag} Ref Cohort`, cityId: city.id } });
+    created.cohorts.push(cohort.id);
+    await prisma.foodRiderCohortZone.create({ data: { zoneId, cohortId: cohort.id } });
+    try {
+        // Not snapshotted yet: the cohort the zone is in now.
+        const live = (await getOrderById(id, { admin: true })).orderCohort;
+        assert.equal(live.label, `${cohort.name} (${cohort.code})`);
+        assert.match(live.code, /^CHT[0-9]{3,}$/);
+        assert.equal(live.current, true);
+        const listed = (await listOrdersAdmin({ search: row.orderId, limit: 5 })).orders.find((o) => o.orderId === row.orderId);
+        assert.equal(listed?.orderCohort?.code, cohort.code);
+
+        // The snapshot taken at dispatch wins over the zone's cohort now.
+        const other = await prisma.foodRiderCohort.create({ data: { name: `${tag} Old Cohort`, cityId: city.id } });
+        created.cohorts.push(other.id);
+        await prisma.foodOrder.update({ where: { id }, data: { cohortId: other.id } });
+        const snap = (await getOrderById(id, { admin: true })).orderCohort;
+        assert.equal(snap.code, other.code);
+        assert.equal(snap.current, false);
+    } finally {
+        await prisma.foodRiderCohortZone.deleteMany({ where: { zoneId } });
+        await prisma.foodOrder.update({ where: { id }, data: { cohortId: null } });
+    }
+});

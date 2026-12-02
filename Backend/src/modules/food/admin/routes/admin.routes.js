@@ -904,6 +904,23 @@ router.get('/alerts/ending-soon', async (req, res, next) => {
     }
 });
 
+// Every alert sent to admins (notifyAdminsSafely keeps one row per admin), for
+// the bell and the Notifications page. Any admin, own rows only.
+const adminInbox = (fn) => async (req, res, next) => {
+    try {
+        const svc = await import('../../../../core/notifications/notification.service.js');
+        const owner = { ownerType: 'ADMIN', ownerId: String(req.user?.userId || '') };
+        return res.status(200).json({ success: true, message: 'OK', data: await fn(svc, owner, req) });
+    } catch (error) {
+        return next(error);
+    }
+};
+router.get('/alerts/inbox', adminInbox((svc, owner, req) =>
+    svc.getInboxNotifications({ ...owner, page: req.query.page, limit: req.query.limit || 50 })));
+router.delete('/alerts/inbox', adminInbox((svc, owner) => svc.dismissAllNotifications(owner)));
+router.delete('/alerts/inbox/:id', adminInbox((svc, owner, req) =>
+    svc.dismissNotification({ ...owner, notificationId: req.params.id })));
+
 // Order bill, running late, change to wallet, company UPI collection (opsMoney.routes.js).
 router.use(opsMoneyRoutes);
 

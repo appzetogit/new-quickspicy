@@ -783,6 +783,8 @@ export default function OrdersPage({ statusKey = "all" }) {
         deliveryPartnerPhone,
         isOutsideRider: Boolean(outsideRider),
         outsideRiderProvider: outsideRider?.provider || "",
+        // "Name (CHT001)": the cohort the order belongs to (null: zone in no cohort).
+        orderCohort: order.orderCohort || null,
         deliveryType: order.deliveryType || "Home Delivery",
         orderOtp: order.deliveryOtp,
         address: order.address || order.customerAddress || order.deliveryAddress,

@@ -617,6 +617,13 @@ export const adminAPI = {
   // Promotional/offer banners and admin coupons ending within the alert window.
   getEndingSoonAlerts: () =>
     apiClient.get("/food/admin/alerts/ending-soon", { contextModule: "admin" }),
+  // Every alert sent to this admin (kept by the server when it is sent).
+  getAdminAlertInbox: (params = {}) =>
+    apiClient.get("/food/admin/alerts/inbox", { params, contextModule: "admin" }),
+  dismissAdminAlert: (id) =>
+    apiClient.delete(`/food/admin/alerts/inbox/${encodeURIComponent(id)}`, { contextModule: "admin" }),
+  dismissAllAdminAlerts: () =>
+    apiClient.delete("/food/admin/alerts/inbox", { contextModule: "admin" }),
   getExpiredFssaiNotifications: (params = {}) =>
     apiClient.get("/food/admin/notifications/fssai-expired", {
       params,

@@ -776,6 +776,41 @@ export const adminLinkFor = (data = {}) => {
 };
 
 /**
+ * Keeps an admin alert in each active admin's inbox (food_notifications,
+ * ownerType ADMIN), so the panel's notification list shows every alert that
+ * popped up, not only those it can rebuild from a pending queue. Never throws.
+ */
+const saveAdminAlerts = async (payload = {}) => {
+    const title = String(payload.title || '').trim();
+    const message = String(payload.body || payload.message || '').trim();
+    if (!title && !message) return;
+    try {
+        const admins = await prisma.foodAdmin.findMany({
+            where: { isActive: true, isDeleted: false },
+            select: { id: true },
+        });
+        if (!admins.length) return;
+        const data = payload.data || {};
+        await prisma.foodNotification.createMany({
+            data: admins.map((a) => ({
+                ownerType: 'ADMIN',
+                ownerId: a.id,
+                title: title || 'Admin alert',
+                message: message || title,
+                link: String(data.link || ''),
+                category: String(data.type || 'admin_alert').slice(0, 64),
+                source: 'ADMIN_ALERT',
+                metadata: Object.fromEntries(
+                    Object.entries(data).map(([k, v]) => [k, v == null ? '' : String(v)]),
+                ),
+            })),
+        });
+    } catch (e) {
+        logger.warn(`Admin alert inbox write failed: ${e?.message || e}`);
+    }
+};
+
+/**
  * Tells every admin: the FCM push to each admin's devices, plus
  * `admin_notification` on the admin socket room so an open panel refreshes its
  * bell and shows a toast straight away. Never throws.
@@ -784,6 +819,8 @@ export const notifyAdminsSafely = async (payload = {}) => {
     const data = { ...(payload.data || {}) };
     data.link = adminLinkFor(data);
     payload = { ...payload, data };
+    // Kept first, so the panel's refresh on the socket event below finds it.
+    await saveAdminAlerts(payload);
     try {
         const { getIO, rooms } = await import('../../config/socket.js');
         getIO()?.to(rooms.admin()).emit('admin_notification', {

@@ -329,6 +329,11 @@ export default function OrdersTable({
                 {visibleColumns.restaurant && (
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className="text-sm font-medium text-slate-700">{formatRestaurantName(order.restaurant)}</span>
+                    {order.orderCohort && (
+                      <span className="block text-xs text-slate-500 mt-0.5" title="Order cohort">
+                        Cohort: {order.orderCohort.name} <span className="font-mono">({order.orderCohort.code})</span>
+                      </span>
+                    )}
                   </td>
                 )}
                 {visibleColumns.foodItems && (

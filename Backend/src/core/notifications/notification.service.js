@@ -13,6 +13,9 @@ const normalizeOwnerType = (role) => {
     if (normalized === 'USER') return 'USER';
     if (normalized === 'RESTAURANT') return 'RESTAURANT';
     if (normalized === 'DELIVERY_PARTNER') return 'DELIVERY_PARTNER';
+    // Reached only through the admin routes (the /notifications routes accept
+    // USER, RESTAURANT and DELIVERY_PARTNER tokens only).
+    if (normalized === 'ADMIN') return 'ADMIN';
     return null;
 };
 

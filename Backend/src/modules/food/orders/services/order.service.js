@@ -1515,6 +1515,38 @@ async function buildRestaurantFinanceView(order) {
   }
 }
 
+/**
+ * The cohort each order belongs to, for the admin order screens, as
+ * { id, name, code, label: "Name (CHT001)", current }. The snapshot taken when
+ * a rider was first given the order wins; before that it is the cohort the
+ * order's zone (or its restaurant's zone) is in now (current: true). Null when
+ * the zone is in no cohort. Keyed by row id.
+ */
+async function orderCohortsOf(rows = []) {
+  const out = new Map();
+  const snapIds = [...new Set(rows.map((r) => r?.cohortId).filter(isId))];
+  const zoneOf = (r) => r?.zoneId || r?.restaurant?.zoneId || null;
+  const zoneIds = [...new Set(rows.filter((r) => !r?.cohortId).map(zoneOf).filter(isId))];
+  const [snaps, links] = await Promise.all([
+    snapIds.length
+      ? prisma.foodRiderCohort.findMany({ where: { id: { in: snapIds } }, select: { id: true, name: true, code: true } })
+      : [],
+    zoneIds.length
+      ? prisma.foodRiderCohortZone.findMany({
+        where: { zoneId: { in: zoneIds }, cohort: { deletedAt: null } },
+        select: { zoneId: true, cohort: { select: { id: true, name: true, code: true } } },
+      })
+      : [],
+  ]);
+  const byId = new Map(snaps.map((c) => [c.id, c]));
+  const byZone = new Map(links.map((l) => [l.zoneId, l.cohort]));
+  for (const r of rows) {
+    const c = r?.cohortId ? byId.get(r.cohortId) : byZone.get(zoneOf(r));
+    out.set(r.id, c ? { id: c.id, name: c.name, code: c.code, label: `${c.name} (${c.code})`, current: !r?.cohortId } : null);
+  }
+  return out;
+}
+
 export async function getOrderById(
   orderId,
   { userId, restaurantId, deliveryPartnerId, admin } = {},
@@ -1533,6 +1565,7 @@ export async function getOrderById(
   if (admin) {
     const out = normalizeOrderForClient(order);
     out.transaction = await buildAdminTransactionView(order.id);
+    out.orderCohort = (await orderCohortsOf([row])).get(row.id) || null;
     return out;
   }
 
@@ -2928,8 +2961,12 @@ export async function listOrdersAdmin(query) {
     prisma.foodOrder.count({ where }),
   ]);
 
+  const cohorts = await orderCohortsOf(rows);
   const paginated = buildPaginatedResult({
-    docs: toOrders(rows).map((order) => normalizeOrderForClient(order)),
+    docs: toOrders(rows).map((order, i) => ({
+      ...normalizeOrderForClient(order),
+      orderCohort: cohorts.get(rows[i].id) || null,
+    })),
     total,
     page,
     limit,

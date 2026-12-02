@@ -36,6 +36,8 @@ enum OwnerType {
   USER
   RESTAURANT
   DELIVERY_PARTNER
+  /// An admin's alert inbox (notifyAdminsSafely).
+  ADMIN
 }
 
 enum ActorRole {
@@ -507,6 +509,8 @@ enum NotificationSource {
   ORDER_EVENT
   /// Monthly subscription invoice / overdue notices to a restaurant.
   SUBSCRIPTION_BILLING
+  /// An alert sent to every admin (approval / withdrawal requests, chats ...).
+  ADMIN_ALERT
 }
 
 enum BroadcastTargetType {

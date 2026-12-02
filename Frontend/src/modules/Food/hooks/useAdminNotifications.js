@@ -271,6 +271,36 @@ const mapEndingSoon = (response) => {
   }));
 };
 
+const ALERT_PREFIX = "alert-";
+
+/**
+ * Every alert the server sent this admin (kept when it was sent), so whatever
+ * popped up as a toast or push is in the list too -- not only what can be
+ * rebuilt from a pending queue (profile and bank changes, chats, rider
+ * documents, a restaurant sending its request again after a rejection ...).
+ */
+const mapAdminAlerts = (response) => {
+  const rows = response?.data?.data?.items || [];
+  return (Array.isArray(rows) ? rows : []).map((item) => ({
+    id: `${ALERT_PREFIX}${item.id}`,
+    title: item.title || "Admin alert",
+    message: item.message || "",
+    type: "alert",
+    category: item.category || "admin_alert",
+    path: String(item.link || "").startsWith("/admin") ? item.link : "",
+    createdAt: item.createdAt,
+    timeLabel: toDateLabel(item.createdAt),
+    metaLabel: "",
+    // What the alert is about, to skip it while the same request is listed already.
+    refs: [item?.metadata?.id, item?.metadata?.withdrawalId, item?.metadata?.partnerId]
+      .filter(Boolean)
+      .map(String),
+  }));
+};
+
+/** The record id at the end of a pending-queue item id ("approval-food-<id>"). */
+const refOf = (id = "") => String(id).split("-").pop();
+
 /**
  * One socket for the whole panel, however many components use this hook (the
  * navbar bell and the notifications page are often mounted together). The
@@ -326,6 +356,7 @@ export default function useAdminNotifications(options = {}) {
         adminAPI.getRestaurantAddons({ approvalStatus: "pending", page: 1, limit: 50 }),
         adminAPI.getWithdrawals({ status: "pending", page: 1, limit: 50 }),
         adminAPI.getDeliveryWithdrawals({ status: "pending", page: 1, limit: 50 }),
+        adminAPI.getAdminAlertInbox({ page: 1, limit: 50 }),
       ]);
       const [
         restaurantsRes,
@@ -338,6 +369,7 @@ export default function useAdminNotifications(options = {}) {
         addonApprovalRes,
         restaurantWithdrawRes,
         deliveryWithdrawRes,
+        alertInboxRes,
       ] = settled.map((r) => (r.status === "fulfilled" ? r.value : null));
 
       const restaurantRows =
@@ -345,7 +377,7 @@ export default function useAdminNotifications(options = {}) {
         restaurantsRes?.data?.restaurants ||
         [];
 
-      const aggregated = uniqueById([
+      const queued = uniqueById([
         ...mapPendingRestaurants(restaurantRows),
         ...mapDeliveryJoinRequests(deliveryJoinRes),
         ...mapFoodApprovals(foodApprovalRes),
@@ -356,8 +388,13 @@ export default function useAdminNotifications(options = {}) {
         ...mapDeliverySupport(deliverySupportRes),
         ...mapExpiredFssai(fssaiExpiredRes),
         ...mapEndingSoon(endingSoonRes),
-      ])
-        .filter((item) => !dismissed.has(item.id))
+      ]).filter((item) => !dismissed.has(item.id));
+      const queuedRefs = new Set(queued.map((item) => refOf(item.id)));
+      const alerts = mapAdminAlerts(alertInboxRes).filter(
+        (item) => !item.refs.some((ref) => queuedRefs.has(ref))
+      );
+
+      const aggregated = [...queued, ...alerts]
         .sort((a, b) => toDateValue(b.createdAt) - toDateValue(a.createdAt));
 
       setItems(aggregated);
@@ -396,6 +433,14 @@ export default function useAdminNotifications(options = {}) {
 
   const dismissOne = useCallback((id) => {
     if (!id) return;
+    if (String(id).startsWith(ALERT_PREFIX)) {
+      setItems((prev) => prev.filter((item) => item.id !== id));
+      adminAPI
+        .dismissAdminAlert(String(id).slice(ALERT_PREFIX.length))
+        .catch(() => {})
+        .finally(dispatchAdminNotificationsUpdated);
+      return;
+    }
     const dismissed = [...new Set([...getDismissedIds(), id])];
     saveDismissedIds(dismissed);
     setItems((prev) => prev.filter((item) => item.id !== id));
@@ -404,6 +449,9 @@ export default function useAdminNotifications(options = {}) {
 
   const clearAll = useCallback(() => {
     const ids = items.map((item) => item.id).filter(Boolean);
+    if (ids.some((id) => id.startsWith(ALERT_PREFIX))) {
+      adminAPI.dismissAllAdminAlerts().catch(() => {}).finally(dispatchAdminNotificationsUpdated);
+    }
     saveDismissedIds([...new Set([...getDismissedIds(), ...ids])]);
     setItems([]);
     dispatchAdminNotificationsUpdated();
