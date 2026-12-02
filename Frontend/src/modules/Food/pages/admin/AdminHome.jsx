@@ -187,6 +187,8 @@ export default function AdminHome() {
   const totalAddons = dashboardData?.addons?.total || 0
   const totalCustomers = dashboardData?.customers?.total || 0
   const pendingOrders = dashboardData?.orderStats?.pending || 0
+  // Placed or accepted, not started: what the Pending tab lists (47).
+  const awaitingOrders = dashboardData?.orderStats?.awaiting ?? 0
   const completedOrders = dashboardData?.orderStats?.completed || 0
   const activeOrdersTotal = pendingOrders
 
@@ -421,8 +423,8 @@ export default function AdminHome() {
             />
             <MetricCard
               title="Pending orders"
-              value={pendingOrders.toLocaleString("en-IN")}
-              helper="Orders awaiting processing"
+              value={awaitingOrders.toLocaleString("en-IN")}
+              helper="Placed or accepted, not yet being prepared"
               icon={<Clock className="h-5 w-5 text-red-600" />}
               accent="bg-red-200/40"
               path="/admin/food/orders/pending"
@@ -498,12 +500,12 @@ export default function AdminHome() {
             </Card>
 
             <Card className="min-w-0 border-neutral-200 bg-white">
-              <CardHeader className="flex items-center justify-between border-b border-neutral-200 pb-4">
-                <div>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-neutral-200 pb-4">
+                <div className="min-w-0">
                   <CardTitle className="text-lg text-neutral-900">Order mix</CardTitle>
                   <p className="text-sm text-neutral-500">Distribution by state</p>
                 </div>
-                <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs text-neutral-700">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-neutral-100 px-3 py-1 text-xs text-neutral-700">
                   {orderStats.reduce((s, o) => s + o.value, 0)} orders
                 </span>
               </CardHeader>
@@ -531,7 +533,8 @@ export default function AdminHome() {
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {/* One column while the card is a narrow third of the row (lg), so the counts stay inside it (181). */}
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                   {orderStats.map((item) => (
                     <div
                       key={item.label}

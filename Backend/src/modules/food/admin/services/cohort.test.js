@@ -115,7 +115,7 @@ test('a cohort needs a city, a name and two active zones of that city', async ()
     assert.ok(!options.zones.some((z) => z.id === elsewhere.id), "that city's zones only");
 
     const list = await cohorts.listCohorts({ cityId: cityA.id });
-    assert.deepEqual(list.totals, { total: 1, active: 1, inactive: 0 });
+    assert.deepEqual(list.totals, { total: 1, active: 1, inactive: 0, archived: 0 });
     assert.equal((await cohorts.listCohorts({ cityId: cityA.id, search: c.code })).cohorts.length, 1);
 });
 
@@ -323,4 +323,42 @@ test('a cohort of small zones: their riders only, never split from the zone arou
     const area = await getRiderServiceArea(inC.id);
     const s2InArea = area.zones.find((z) => z.id === s2.id);
     assert.ok(s2InArea?.fromCohort && s2InArea.isSmallZone);
+});
+
+test('archived cohorts are listed and can be restored with zones picked again', async () => {
+    const z1 = await makeZone('R One', cityA);
+    const z2 = await makeZone('R Two', cityA);
+    const z3 = await makeZone('R Three', cityA);
+    const c = await create({ name: `${tag} Archived`, zoneIds: [z1.id, z2.id] });
+    await cohorts.deleteCohort(c.id);
+
+    // Listed only under "archived", with the zones it had.
+    const live = await cohorts.listCohorts({ cityId: cityA.id });
+    assert.ok(!live.cohorts.some((x) => x.id === c.id));
+    assert.ok(live.totals.archived >= 1);
+    const archived = await cohorts.listCohorts({ cityId: cityA.id, status: 'archived' });
+    const row = archived.cohorts.find((x) => x.id === c.id);
+    assert.equal(row.status, 'archived');
+    assert.deepEqual([...row.formerZoneNames].sort(), [z1.name, z2.name].sort());
+    // Every city at once.
+    assert.ok((await cohorts.listCohorts({ status: 'archived' })).cohorts.some((x) => x.id === c.id));
+
+    // Zones are needed again: two or more, free.
+    await assert.rejects(() => cohorts.restoreCohort(c.id, { zoneIds: [z1.id] }), /minimum of two zones|two or more|at least two/i);
+    const taker = await create({ name: `${tag} Taker`, zoneIds: [z1.id, z3.id] });
+    await assert.rejects(() => cohorts.restoreCohort(c.id, { zoneIds: [z1.id, z2.id] }), new RegExp(taker.name));
+
+    // Its name taken by a live cohort meanwhile: refused.
+    await cohorts.updateCohort(taker.id, { name: `${tag} Archived` });
+    await assert.rejects(() => cohorts.restoreCohort(c.id, { zoneIds: [z2.id, z3.id] }));
+    await cohorts.deleteCohort(taker.id);
+
+    const { cohort } = await cohorts.restoreCohort(c.id, { zoneIds: [z1.id, z2.id] });
+    assert.equal(cohort.isActive, true);
+    assert.equal(cohort.code, c.code, 'same cohort, same code');
+    assert.deepEqual([...cohort.zoneIds].sort(), [z1.id, z2.id].sort());
+    assert.ok((await cohorts.listCohorts({ cityId: cityA.id })).cohorts.some((x) => x.id === c.id));
+    await assert.rejects(() => cohorts.restoreCohort(c.id, { zoneIds: [z1.id, z2.id] }), /not archived/);
+    const log = await prisma.foodZoneAuditLog.findFirst({ where: { cohortId: c.id, action: 'cohort_restored' } });
+    assert.ok(log);
 });

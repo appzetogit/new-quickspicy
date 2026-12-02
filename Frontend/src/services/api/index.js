@@ -1024,6 +1024,8 @@ export const adminAPI = {
   /** Body: any of { name, description, zoneIds, isActive }, plus expectedUpdatedAt. */
   updateCohort: (id, body) => apiClient.patch(`/food/admin/cohorts/${String(id)}`, body ?? {}, { contextModule: "admin" }),
   deleteCohort: (id) => apiClient.delete(`/food/admin/cohorts/${String(id)}`, { contextModule: "admin" }),
+  /** Archived cohort back: { zoneIds (2+, picked again), name?, description?, isActive? }. */
+  restoreCohort: (id, body) => apiClient.post(`/food/admin/cohorts/${String(id)}/restore`, body ?? {}, { contextModule: "admin" }),
   /** Restaurant report (admin). */
   getRestaurantReport: (params = {}) =>
     apiClient.get("/food/admin/reports/restaurants", {

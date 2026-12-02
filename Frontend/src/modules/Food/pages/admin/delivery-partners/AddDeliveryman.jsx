@@ -77,6 +77,8 @@ export default function AddDeliveryman() {
   const [serverError, setServerError] = useState("")
   const [saving, setSaving] = useState(false)
   const [added, setAdded] = useState(null)
+  // A popup on success: the banner alone sits above a long form, out of sight.
+  const [showAdded, setShowAdded] = useState(false)
   const [cities, setCities] = useState([])
   const [signupOpen, setSignupOpen] = useState(true)
   const [zones, setZones] = useState([])
@@ -182,6 +184,8 @@ export default function AddDeliveryman() {
       setSaving(true)
       const res = await adminAPI.createDeliveryPartner(fd)
       setAdded({ ...(res?.data?.data || { name: form.name, phone: form.phone }), message: res?.data?.message })
+      setShowAdded(true)
+      window.scrollTo({ top: 0, behavior: "smooth" })
       setForm(empty)
       setMainZoneId("")
       setFiles({})
@@ -400,6 +404,29 @@ export default function AddDeliveryman() {
           </div>
         </form>
       </div>
+
+      {showAdded && added ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 text-center shadow-xl">
+            <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
+            <h2 className="mt-3 text-lg font-semibold text-slate-900">Delivery partner added successfully</h2>
+            <p className="mt-2 text-sm text-slate-600">
+              <b>{added.name}</b>{" "}
+              {added.status === "pending"
+                ? "was added as pending. Approve them from Join requests."
+                : `can now log in to the delivery app with OTP on ${added.phone}.`}
+            </p>
+            <div className="mt-5 flex justify-center gap-2">
+              <button type="button" onClick={() => setShowAdded(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">
+                Add another
+              </button>
+              <Link to="/admin/food/delivery-partners" className="rounded-lg bg-[#E64100] px-4 py-2 text-sm font-medium text-white">
+                View riders
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

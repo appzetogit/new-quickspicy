@@ -5,7 +5,7 @@ import { logger } from '../../../../utils/logger.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 import { runUnscoped } from '../../../../core/roles/adminScope.context.js';
-import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort, CROSS_COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
+import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort, cohortOfZone, CROSS_COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
 import { zoneFamilyIds } from '../../shared/zoneHierarchy.js';
 import {
   buildDeliverySocketPayload,
@@ -322,12 +322,21 @@ export const ELIGIBLE_OFFLINE_PAGE = 20;
  * the candidates come from one query each: online riders nearest first, at
  * most ELIGIBLE_ONLINE_CAP; offline riders a page at a time, by name. The
  * per-rider lookups run only for the riders returned. A rider belongs if
- * they are in the zone (GPS inside its boundary) or their city matches.
+ * they are in the zone (GPS inside its boundary), it is their home or service
+ * zone, or they are in its cohort; riders of other cohorts never do. An order
+ * with no zone falls back to the riders of its city.
  */
-async function eligibleRiderCandidates({ zoneId, cityKey, lat, lng, online, search, limit, offset }) {
+async function eligibleRiderCandidates({ zoneId, cityKey, lat, lng, online, search, limit, offset, zoneFamily = [], cohortId = '' }) {
   const hasPoint = Number.isFinite(lat) && Number.isFinite(lng);
   const q = String(search || '').trim().slice(0, 60);
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  // An order with a zone lists only that zone's riders (195): riders whose home
+  // or service zone it is, riders of its cohort, and riders inside it right now
+  // -- never a rider of another cohort, nor one in a cohort when the zone is in
+  // none. It used to list every rider of the city. No zone: the city, as before.
+  const scoped = Boolean(zoneId);
+  const family = zoneFamily.map(String);
+  const cohort = String(cohortId || '');
   return prisma.$queryRaw`
     SELECT * FROM (
     SELECT p."id", p."name", p."phone", p."city", p."vehicleType", p."rating", p."lastLocationAt",
@@ -342,8 +351,16 @@ async function eligibleRiderCandidates({ zoneId, cityKey, lat, lng, online, sear
     WHERE p."status"::text = 'approved'
       AND (p."availabilityStatus"::text = 'online') = ${online}
       AND (
-        (${cityKey} <> '' AND lower(p."city") = ${cityKey})
+        (NOT ${scoped} AND ${cityKey} <> '' AND lower(p."city") = ${cityKey})
         OR (z."boundary" IS NOT NULL AND p."lastLocation" IS NOT NULL AND ST_Covers(z."boundary", p."lastLocation"))
+        OR (${scoped} AND p."zoneId" = ANY(${family}::text[]))
+        OR (${scoped} AND p."serviceZoneIds" && ${family}::text[])
+        OR (${scoped} AND ${cohort} <> '' AND p."cohortId" = ${cohort})
+      )
+      AND (
+        NOT ${scoped}
+        OR (${cohort} <> '' AND (p."cohortId" IS NULL OR p."cohortId" = ${cohort}))
+        OR (${cohort} = '' AND p."cohortId" IS NULL)
       )
       AND (${q} = '' OR p."name" ILIKE ${like} OR p."phone" LIKE ${like})
     ) c
@@ -369,7 +386,12 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
   const lat = Number(row.restaurant?.latitude);
   const lng = Number(row.restaurant?.longitude);
   const page = Math.max(1, Math.trunc(Number(offlinePage) || 1));
-  const common = { zoneId, cityKey, lat, lng, search };
+  // The zone the order is dispatched by (the restaurant's when the order has none).
+  const areaZoneId = zoneId || row.restaurant?.zoneId || null;
+  const [zoneFamily, areaCohort] = areaZoneId
+    ? await Promise.all([zoneFamilyIds(areaZoneId), cohortOfZone(areaZoneId)])
+    : [[], null];
+  const common = { zoneId: areaZoneId, cityKey, lat, lng, search, zoneFamily, cohortId: areaCohort?.id || '' };
 
   const [onlineRows, offlineRows] = await Promise.all([
     // One past the cap, to say whether the list was cut.
@@ -477,14 +499,24 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
 
 // ---- assigning -------------------------------------------------------------------
 
-async function notifyRiderOfAssignment(row, partnerId, windowMs) {
+/**
+ * The rider's accept popup, the same as for an automatic offer. The offer's id
+ * and expiry go with it (200): manual offers were sent without them and stored
+ * with no expiresAt, so the rider app -- which counts down from offerExpiresAt
+ * and polls /orders/available for it -- had no live offer to show.
+ */
+async function notifyRiderOfAssignment(row, partnerId, windowMs, offer = null) {
   const order = toOrder(row);
   const basePayload = buildDeliverySocketPayload(order, row.restaurant);
   const payload = await enrichPayloadWithTripRoadDistance(order, basePayload);
-  const acceptanceDeadlineAt = new Date(Date.now() + windowMs);
+  const acceptanceDeadlineAt = offer?.expiresAt || new Date(Date.now() + windowMs);
+  const offerFields = offer
+    ? { offerId: offer.id, offerExpiresAt: acceptanceDeadlineAt }
+    : {};
   try {
     getIO()?.to(rooms.delivery(partnerId)).emit('new_order', {
       ...payload,
+      ...offerFields,
       acceptanceDeadlineAt,
       acceptTimeoutSeconds: Math.round(windowMs / 1000),
       assignedByAdmin: true,
@@ -498,7 +530,10 @@ async function notifyRiderOfAssignment(row, partnerId, windowMs) {
       body: `Order #${row.order_id || row.id} has been assigned to you. Tap to accept.`,
       androidTag: `order_${row.id}`,
       androidChannelId: 'incoming_orders_channel_v4',
-      data: buildIncomingOrderPushData(order, payload, acceptanceDeadlineAt, windowMs),
+      data: {
+        ...buildIncomingOrderPushData(order, payload, acceptanceDeadlineAt, windowMs),
+        ...(offer ? { offerId: offer.id, offerExpiresAt: acceptanceDeadlineAt.toISOString() } : {}),
+      },
     });
   } catch (err) {
     logger.warn(`Assign push failed for ${row.id}: ${err?.message || err}`);
@@ -539,13 +574,14 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
   const { riders } = await listEligibleRiders(row.id, { includeOffline: true });
   const pick = riders.find((r) => r.id === String(partnerId));
   if (!pick) {
-    if (!force) throw new ValidationError("This rider isn't in the order's zone or city");
-    // Not in the list (too far, another city): the cohort rule still holds.
+    // Not in the list (another zone or cohort, too far): the cohort rule holds
+    // first -- the picker no longer lists other cohorts' riders at all (195).
     const { blocked, cohort } = await riderZoneVerdicts(row.zoneId || row.restaurant?.zoneId, [String(partnerId)]);
     const why = blocked.get(String(partnerId));
     if (CROSS_COHORT_BLOCKS.has(why)) {
       throw new ValidationError(`Can't assign this rider: ${riderBlockText(why, cohort)}. Riders in a cohort only take orders from its zones.`);
     }
+    if (!force) throw new ValidationError("This rider isn't in the order's zone or cohort");
   } else if (!pick.assignable) {
     throw new ValidationError(`Can't assign ${pick.name}: ${pick.notAssignableReason}`);
   }
@@ -599,7 +635,10 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
     });
     tellRiderWithdrawn(previous, row);
   }
-  await prisma.orderDispatchOffer.create({ data: { orderId: row.id, partnerId: partner.id, action: 'offered' } });
+  const offeredAt = new Date();
+  const offer = await prisma.orderDispatchOffer.create({
+    data: { orderId: row.id, partnerId: partner.id, action: 'offered', at: offeredAt, expiresAt: new Date(offeredAt.getTime() + windowMs) },
+  });
   await pushStatusHistory(row.id, {
     byRole: 'ADMIN',
     byId: adminId,
@@ -609,9 +648,9 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
   });
 
   const fresh = await loadOrderForAssign(row.id);
-  await notifyRiderOfAssignment(fresh, partner.id, windowMs);
+  await notifyRiderOfAssignment(fresh, partner.id, windowMs, offer);
   await addOrderJob(
-    { action: 'DISPATCH_TIMEOUT_CHECK', orderMongoId: row.id, orderId: row.id, partnerId: partner.id, manual: true },
+    { action: 'DISPATCH_TIMEOUT_CHECK', orderMongoId: row.id, orderId: row.id, partnerId: partner.id, offerId: offer.id, manual: true },
     { delay: windowMs },
   );
   emitToAdmins('order_assignment_update', row.zoneId, { orderId: row.id, assignedTo: partner });
@@ -619,7 +658,8 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
   return {
     orderId: row.id,
     assignedTo: partner,
-    deadlineAt: new Date(Date.now() + windowMs),
+    offerId: offer.id,
+    deadlineAt: offer.expiresAt,
   };
 }
 
@@ -642,6 +682,18 @@ export async function assignExternalRider(orderId, adminId, { provider = '', nam
   const via = String(provider || '').trim().slice(0, 40);
   if (riderName.length < 2) throw new ValidationError("Enter the rider's name");
   if (!/^[6-9]\d{9}$/.test(digits)) throw new ValidationError("Enter the rider's 10-digit mobile number");
+  // An outside rider has no app and is sent no order request (200). A Quick
+  // Spicy rider's number entered here was taken as an outside rider, and the
+  // rider waited for a request that never came.
+  const registered = await prisma.foodDeliveryPartner.findFirst({
+    where: { phone: { in: [digits, `+91${digits}`, `91${digits}`] } },
+    select: { name: true },
+  });
+  if (registered) {
+    throw new ValidationError(
+      `${digits} is the number of Quick Spicy rider ${registered.name}. An outside rider gets no order request in the app: assign ${registered.name} from the rider list instead.`,
+    );
+  }
 
   const previous = row.dispatchStatus === 'assigned' ? row.dispatchDeliveryPartnerId : null;
   const { count } = await prisma.foodOrder.updateMany({

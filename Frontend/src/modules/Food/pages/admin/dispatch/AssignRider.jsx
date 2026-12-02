@@ -364,8 +364,9 @@ export function RiderPicker({ order, onClose, onAssigned }) {
             <div className="space-y-2">
               <p className="font-medium text-slate-800">Outside rider</p>
               <p className="text-xs text-slate-500">
-                For emergencies. The customer and restaurant see this name and number as the rider. They have no app, so
-                mark the order picked up and delivered from Orders.
+                For emergencies. The customer and restaurant see this name and number as the rider. They have no app and
+                get no order request, so call them with the order, then mark it picked up and delivered from Orders. For a
+                Quick Spicy rider, use Assign in the list below.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input

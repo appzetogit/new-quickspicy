@@ -33,7 +33,10 @@ export default function RiderRegistrationExtras({ details }) {
   )
   const customDocs = details.documents?.custom || []
   const hasPayout = details.upiId || details.upiQrCode
-  const hasOther = details.zoneName || details.referralCode || details.countryCode
+  const referredBy = details.referredBy
+    ? [details.referredBy.name, details.referredBy.phone].filter(Boolean).join(" · ")
+    : ""
+  const hasOther = details.zoneName || details.referralCode || details.countryCode || referredBy
 
   if (!customFields.length && !customDocs.length && !hasPayout && !hasOther) return null
 
@@ -44,6 +47,7 @@ export default function RiderRegistrationExtras({ details }) {
         {details.countryCode && <Field label="Country Code">{details.countryCode}</Field>}
         {details.zoneName && <Field label="Zone">{details.zoneName}</Field>}
         {details.referralCode && <Field label="Referral Code">{details.referralCode}</Field>}
+        {referredBy && <Field label="Referred By">{referredBy}</Field>}
         {details.upiId && <Field label="UPI ID">{details.upiId}</Field>}
         {details.upiQrCode && (
           <Field label="UPI QR Code"><DocThumb url={details.upiQrCode} label="UPI QR code" /></Field>

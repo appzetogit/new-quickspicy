@@ -48,14 +48,19 @@ export async function invoiceHtmlToPdf(html, filename = "bill.pdf") {
       windowHeight: height,
     })
 
+    // Blank rows at the foot (the page's bottom padding, sub-pixel rounding)
+    // are cut off: a bill that only just ran past one page used to come out
+    // with a blank second page holding nothing but that white band (48).
+    const sheet = trimBlankBottom(canvas)
+
     const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" })
     const pageW = pdf.internal.pageSize.getWidth()
     const pageH = pdf.internal.pageSize.getHeight()
     const margin = 8
     const imgW = pageW - margin * 2
-    const imgH = (canvas.height * imgW) / canvas.width
+    const imgH = (sheet.height * imgW) / sheet.width
     const usable = pageH - margin * 2
-    const image = canvas.toDataURL("image/jpeg", 0.92)
+    const image = sheet.toDataURL("image/jpeg", 0.92)
 
     // One tall image, shifted up a page at a time; the margin band hides the cut.
     let shown = 0
@@ -73,6 +78,39 @@ export async function invoiceHtmlToPdf(html, filename = "bill.pdf") {
     pdf.save(filename)
   } finally {
     frame.remove()
+  }
+}
+
+/**
+ * The canvas without its trailing near-white rows (plus a small margin), or
+ * the canvas itself when there is nothing to cut or it cannot be read.
+ */
+function trimBlankBottom(canvas, pad = 24) {
+  try {
+    const ctx = canvas.getContext("2d")
+    const { width, height } = canvas
+    if (!ctx || !width || !height) return canvas
+    const { data } = ctx.getImageData(0, 0, width, height)
+    let last = -1
+    for (let y = height - 1; y >= 0 && last < 0; y -= 1) {
+      const row = y * width * 4
+      for (let x = 0; x < width; x += 1) {
+        const i = row + x * 4
+        if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) {
+          last = y
+          break
+        }
+      }
+    }
+    const keep = Math.min(height, last + 1 + pad)
+    if (last < 0 || keep >= height) return canvas
+    const out = document.createElement("canvas")
+    out.width = width
+    out.height = keep
+    out.getContext("2d").drawImage(canvas, 0, 0)
+    return out
+  } catch {
+    return canvas
   }
 }
 

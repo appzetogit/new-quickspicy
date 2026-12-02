@@ -231,11 +231,14 @@ const zoneNames = (row) => (row.zones || []).map((l) => l.zone?.name).filter(Boo
  */
 export async function listCohorts(query = {}) {
     const city = query.cityId ? await loadCity(query.cityId) : null;
-    const base = { deletedAt: null, ...(city ? { cityId: city.id } : { cityId: { not: null } }) };
+    const inCity = city ? { cityId: city.id } : { cityId: { not: null } };
+    const base = { deletedAt: null, ...inCity };
     const search = String(query.search ?? '').trim();
     const status = String(query.status ?? '').trim();
+    // 'archived': deleted cohorts, which can be restored.
+    const archived = status === 'archived';
     const where = {
-        ...base,
+        ...(archived ? { ...inCity, deletedAt: { not: null } } : base),
         ...(status === 'active' ? { isActive: true } : status === 'inactive' ? { isActive: false } : {}),
         ...(search ? {
             OR: [
@@ -244,17 +247,82 @@ export async function listCohorts(query = {}) {
             ],
         } : {}),
     };
-    const [rows, total, active] = await Promise.all([
+    const [rows, total, active, archivedCount] = await Promise.all([
         prisma.foodRiderCohort.findMany({ where, include: cohortInclude, orderBy: [{ code: 'asc' }] }),
         prisma.foodRiderCohort.count({ where: base }),
         prisma.foodRiderCohort.count({ where: { ...base, isActive: true } }),
+        prisma.foodRiderCohort.count({ where: { ...inCity, deletedAt: { not: null } } }),
     ]);
     const counts = await riderCounts(rows.map((r) => r.id));
+    const former = archived ? await formerZonesOf(rows.map((r) => r.id)) : new Map();
     return {
         city: city ? { id: city.id, name: city.name, isActive: city.isActive } : null,
-        totals: { total, active, inactive: total - active },
-        cohorts: rows.map((row) => serialize(row, { riderCount: counts.get(row.id) || 0 })),
+        totals: { total, active, inactive: total - active, archived: archivedCount },
+        cohorts: rows.map((row) => ({
+            ...serialize(row, { riderCount: counts.get(row.id) || 0 }),
+            ...(archived ? { status: 'archived', archivedAt: row.deletedAt, formerZoneNames: former.get(row.id) || [] } : {}),
+        })),
     };
+}
+
+/** The zone names each archived cohort had when it was archived (its zones were freed then). */
+async function formerZonesOf(cohortIds) {
+    if (!cohortIds.length) return new Map();
+    const logs = await prisma.foodZoneAuditLog.findMany({
+        where: { cohortId: { in: cohortIds }, action: 'cohort_deleted' },
+        orderBy: { createdAt: 'desc' },
+        select: { cohortId: true, before: true },
+    });
+    const out = new Map();
+    for (const l of logs) {
+        if (!out.has(l.cohortId)) out.set(l.cohortId, Array.isArray(l.before?.zones) ? l.before.zones : []);
+    }
+    return out;
+}
+
+/**
+ * Brings an archived cohort back. Its zones were freed when it was archived,
+ * so the admin picks them again (two or more, free, in its city); the name must
+ * not be taken by a live cohort of the city meanwhile.
+ * Body: { zoneIds, name?, description?, isActive? (default true) }.
+ */
+export async function restoreCohort(id, body = {}, { adminId = null } = {}) {
+    if (!isId(id)) throw new NotFoundError('Cohort not found');
+    const existing = await prisma.foodRiderCohort.findUnique({ where: { id: String(id) }, include: cohortInclude });
+    if (!existing) throw new NotFoundError('Cohort not found');
+    if (!existing.deletedAt) throw new ValidationError('This cohort is not archived.');
+    const city = await loadCity(existing.cityId, { mustBeActive: true });
+    const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+    const name = has('name') ? cleanName(body.name) : existing.name;
+    const description = has('description') ? cleanDescription(body.description) : existing.description;
+    const isActive = body.isActive !== false && body.isActive !== 'false';
+
+    let restored;
+    try {
+        restored = await prisma.$transaction(async (tx) => {
+            await lockCity(tx, city.id);
+            const [locked] = await tx.$queryRaw`
+                SELECT "deletedAt" FROM "food_rider_cohorts" WHERE "id" = ${existing.id} FOR UPDATE`;
+            if (!locked?.deletedAt) throw new ValidationError('This cohort is not archived.');
+            await assertNameFree(tx, city.id, name, existing.id);
+            const zoneIds = await checkCohortZones(tx, city, body.zoneIds, { cohortId: existing.id });
+            await tx.foodRiderCohortZone.createMany({ data: zoneIds.map((zoneId) => ({ zoneId, cohortId: existing.id })) });
+            await tx.foodRiderCohort.update({
+                where: { id: existing.id },
+                data: { deletedAt: null, isActive, name, description, updatedAt: new Date() },
+            });
+            return tx.foodRiderCohort.findUnique({ where: { id: existing.id }, include: cohortInclude });
+        });
+    } catch (error) {
+        if (isZoneTaken(error)) throw zoneTakenError();
+        throw error;
+    }
+    await logZoneAudit({
+        action: 'cohort_restored', cohortId: restored.id, adminId,
+        before: null,
+        after: { code: restored.code, name: restored.name, cityId: city.id, zones: zoneNames(restored), isActive },
+    });
+    return { cohort: serialize(restored) };
 }
 
 /** One cohort with its riders and its change history. */

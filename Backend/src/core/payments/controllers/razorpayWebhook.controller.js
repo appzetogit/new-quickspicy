@@ -113,7 +113,7 @@ export const handleRazorpayWebhook = async (req, res) => {
                         `Webhook [payment.captured]: AMOUNT MISMATCH for RZ-Order ${rzOrderId} — paid ${paidPaise} paise, expected ${expectedPaise} paise. Order NOT marked paid.`,
                     );
                     await prisma.foodOrder.updateMany({
-                        where: { id: existingOrder.id, paymentStatus: { not: 'paid' } },
+                        where: { id: existingOrder.id, paymentStatus: { notIn: ['paid', 'refunded'] } },
                         data: { paymentStatus: 'failed', razorpayPaymentId: rzPaymentId },
                     });
                     return res.status(200).json({ status: 'ok' });
@@ -121,8 +121,10 @@ export const handleRazorpayWebhook = async (req, res) => {
             }
 
             // Claim the transition. count is 1 only for the delivery that won.
+            // 'refunded' is excluded like 'paid': a late or redelivered capture
+            // event must not turn a refunded order back into a paid one.
             const { count } = await prisma.foodOrder.updateMany({
-                where: { razorpayOrderId: rzOrderId, paymentStatus: { not: 'paid' } },
+                where: { razorpayOrderId: rzOrderId, paymentStatus: { notIn: ['paid', 'refunded'] } },
                 data: { paymentStatus: 'paid', razorpayPaymentId: rzPaymentId },
             });
 

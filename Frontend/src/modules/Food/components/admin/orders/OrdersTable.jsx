@@ -113,7 +113,8 @@ export default function OrdersTable({
     const phase = String(order?.deliveryState?.currentPhase || "").trim().toLowerCase()
     return (
       ["confirmed", "preparing", "ready_for_pickup", "reached_pickup"].includes(backendStatus) &&
-      order?.dispatch?.status === "accepted" &&
+      // Also a rider who was offered / assigned the order and has not answered (202).
+      ["accepted", "assigned"].includes(order?.dispatch?.status) &&
       Boolean(order?.dispatch?.deliveryPartnerId) &&
       !order?.deliveryState?.pickedUpAt &&
       !["en_route_to_delivery", "at_drop", "delivered", "completed"].includes(phase)
@@ -460,8 +461,16 @@ export default function OrdersTable({
                   <td className="px-6 py-4 whitespace-nowrap">
                     {order.deliveryPartnerName ? (
                       <div className="flex flex-col">
-                        <span className="text-sm font-semibold text-slate-800">
+                        <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
                           {order.deliveryPartnerName}
+                          {order.isOutsideRider ? (
+                            <span
+                              className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
+                              title={order.outsideRiderProvider ? `Outside rider from ${order.outsideRiderProvider}` : "Outside rider (no Quick Spicy app)"}
+                            >
+                              Outside rider
+                            </span>
+                          ) : null}
                         </span>
                         <span className="mt-0.5 text-xs text-slate-500">
                           {order.deliveryPartnerPhone || "Phone not available"}
@@ -554,7 +563,7 @@ export default function OrdersTable({
                           title={
                             canDeassignAndResend(order)
                               ? "Remove the current delivery partner and resend this order"
-                              : "Available only for an accepted delivery before pickup"
+                              : "Available only for an assigned delivery before pickup"
                           }
                         >
                           {actionLoadingOrderId === (order.id || order.orderId) ? (

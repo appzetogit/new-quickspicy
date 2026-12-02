@@ -397,6 +397,10 @@ export async function getDashboardStats(query = {}) {
     const delivered = countFor(['delivered']);
     const cancelled = countFor(CANCELLED_ORDER_STATUSES);
     const pending = countFor(PENDING_ORDER_STATUSES);
+    // The "Pending orders" tile opens the Pending tab (placed or accepted, not
+    // started), so it counts those. It showed the in-progress count instead, so
+    // one order being prepared read "1 pending" over an empty tab (47).
+    const awaiting = countFor(['created', 'confirmed']);
 
     const sums = deliveredTotals._sum;
     // Riders online right now (not the period): see countLiveDeliveryAgents.
@@ -428,7 +432,7 @@ export async function getDashboardStats(query = {}) {
         foods: { total: foodsTotal },
         addons: { total: addonsTotal },
         customers: { total: customersTotal },
-        orderStats: { pending, completed: delivered },
+        orderStats: { pending, awaiting, completed: delivered },
         // The window every order figure above covers; null for overall.
         range: range ? { period: range.period, from: range.fromDay, to: range.toDay } : null,
         // Trend buckets, oldest first: days or months (trendGranularity).

@@ -1549,7 +1549,8 @@ export default function FoodsList() {
                 >
                   <option value="" disabled>Choose Veg or Non-Veg</option>
                   <option value="Veg">Veg</option>
-                  <option value="Non-Veg" disabled={selectedRestaurantIsPureVeg}>Non-Veg</option>
+                  {/* Pure veg restaurant: Veg is the only type offered. */}
+                  {selectedRestaurantIsPureVeg ? null : <option value="Non-Veg">Non-Veg</option>}
                   {/* The restaurant app has no Egg type; shown only for a dish that already is Egg. */}
                   {foodForm.foodType === "Egg" ? <option value="Egg" disabled={selectedRestaurantIsPureVeg}>Egg</option> : null}
                 </select>

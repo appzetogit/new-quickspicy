@@ -425,11 +425,18 @@ export async function getRiderActiveOrders() {
 export async function getDeliveryPartnerById(id) {
     if (!isId(id)) return null;
 
-    const doc = await prisma.foodDeliveryPartner.findUnique({ where: { id: String(id) }, include: partnerZone });
+    const doc = await prisma.foodDeliveryPartner.findUnique({
+        where: { id: String(id) },
+        include: { ...partnerZone, referredBy: { select: { id: true, name: true, phone: true } } },
+    });
     if (!doc) return null;
 
     const stats = (await getBulkDeliveryPartnerStats([doc.id])).get(doc.id) || {};
-    return serializePartner(doc, stats, 1);
+    // The referral code entered at sign-up, shown as the referring rider.
+    const referredBy = doc.referredBy
+        ? { id: doc.referredBy.id, name: doc.referredBy.name || '', phone: doc.referredBy.phone || '' }
+        : null;
+    return { ...serializePartner(doc, stats, 1), referredBy };
 }
 
 /**

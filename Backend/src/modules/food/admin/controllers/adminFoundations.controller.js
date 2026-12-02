@@ -53,6 +53,8 @@ export const updateCohort = handle(200, cohortSavedMessage,
     (req) => cohortService.updateCohort(req.params.id, req.body || {}, adminOf(req)));
 export const deleteCohort = handle(200, 'Cohort archived successfully',
     (req) => cohortService.deleteCohort(req.params.id, adminOf(req)));
+export const restoreCohort = handle(200, 'Cohort restored successfully',
+    (req) => cohortService.restoreCohort(req.params.id, req.body || {}, adminOf(req)));
 export const setRiderServiceArea = handle(200, 'Rider service area updated',
     (req) => cohorts.setRiderServiceArea(req.params.id, req.body || {}, { adminId: req.user?.userId }));
 /** Rider app: the logged-in rider's own zones. */

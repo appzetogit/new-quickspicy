@@ -243,7 +243,15 @@ export default function AdminSidebar({ isOpen = false, onClose, onCollapseChange
         // keep default enabled if API fails
       }
     }
-    loadFeatureSettings()
+    // Logout clears admin_user, which re-runs this effect: asking again with no
+    // token only drew an "Authentication token missing" toast (QA #208).
+    let signedIn = false
+    try {
+      signedIn = Boolean(localStorage.getItem("admin_accessToken"))
+    } catch (_e) {
+      signedIn = false
+    }
+    if (signedIn) loadFeatureSettings()
 
     const handleFeatureUpdate = async (event) => {
       const detail = event?.detail || {}

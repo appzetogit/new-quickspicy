@@ -289,7 +289,7 @@ export async function globalSearch(query = '') {
 
     const contains = { contains: term, mode: 'insensitive' };
 
-    const [orders, users, restaurants, items, categories, addons] = await Promise.all([
+    const [orders, users, restaurants, items, categories, addons, riders] = await Promise.all([
         prisma.foodOrder.findMany({
             // orderStatus is an enum now, so it cannot be pattern-matched the
             // way the Mongo version did; the order number is what an admin
@@ -324,6 +324,12 @@ export async function globalSearch(query = '') {
             where: { isDeleted: false, draft: { path: ['name'], string_contains: term } },
             take: 3,
             select: { id: true, draft: true },
+        }),
+        // Delivery partners were never searched (197).
+        prisma.foodDeliveryPartner.findMany({
+            where: { OR: [{ name: contains }, { phone: contains }, { email: contains }] },
+            take: 5,
+            select: { id: true, name: true, phone: true, city: true, status: true },
         }),
     ]);
 
@@ -369,6 +375,16 @@ export async function globalSearch(query = '') {
             title: a.draft?.name || 'Addon',
             description: `Price: ₹${Number(a.draft?.price) || 0}`,
             path: '/admin/food/addons',
+        })),
+        ...riders.map((p) => ({
+            id: p.id,
+            type: 'Delivery Partner',
+            title: p.name || 'Unnamed',
+            description: [p.phone, p.city, p.status].filter(Boolean).join(' · '),
+            // Riders waiting for approval are listed on Join Requests, not the list.
+            path: p.status === 'pending'
+                ? `/admin/food/delivery-partners/join-request?search=${encodeURIComponent(p.phone || p.name || '')}`
+                : `/admin/food/delivery-partners?search=${encodeURIComponent(p.phone || p.name || '')}&partnerId=${p.id}`,
         })),
     ];
 }

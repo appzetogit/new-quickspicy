@@ -64,7 +64,8 @@ export async function reconcileOrderPayment(order) {
             return 'pending';
         }
         const { count } = await prisma.foodOrder.updateMany({
-            where: { id: order.id, paymentStatus: { not: 'paid' } },
+            // Not 'refunded' either: a late order.paid must not undo a refund.
+            where: { id: order.id, paymentStatus: { notIn: ['paid', 'refunded'] } },
             data: { paymentStatus: 'paid', razorpayPaymentId: captured.id },
         });
         if (count) {

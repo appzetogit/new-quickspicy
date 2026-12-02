@@ -705,6 +705,7 @@ router.get('/cohorts/:id', cohortReaders, foundations.getCohort);
 router.post('/cohorts', requireAdminPermission('system_settings', 'create'), foundations.createCohort);
 router.patch('/cohorts/:id', requireAdminPermission('system_settings', 'edit'), foundations.updateCohort);
 router.delete('/cohorts/:id', requireAdminPermission('system_settings', 'delete'), foundations.deleteCohort);
+router.post('/cohorts/:id/restore', requireAdminPermission('system_settings', 'edit'), foundations.restoreCohort);
 router.patch('/delivery/:id/service-area', requireAdminPermission('delivery_management', 'edit'), foundations.setRiderServiceArea);
 router.get('/delivery/:id/documents', requireAdminPermission('delivery_management', 'view'), foundations.getRiderDocuments);
 router.patch('/delivery/:id/documents/:key', requireAdminPermission('delivery_management', 'edit'), foundations.reviewRiderDocument);

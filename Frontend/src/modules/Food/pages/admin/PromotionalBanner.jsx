@@ -537,7 +537,9 @@ export default function PromotionalBanner() {
                       >
                         <option value="">Every zone</option>
                         {zones.map(z => (
-                          <option key={z._id} value={z._id}>{z.name || z.zoneName}</option>
+                          // Zones come back with `id` only. With z._id undefined the option value
+                          // fell back to the zone name, so picking a zone matched no restaurant.
+                          <option key={z._id || z.id} value={z._id || z.id}>{z.name || z.zoneName}</option>
                         ))}
                       </select>
                     </div>

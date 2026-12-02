@@ -349,7 +349,15 @@ apiClient.interceptors.response.use(
     const refreshToken = getRefreshToken(module);
     if (!refreshToken) {
       clearModuleAuth(module);
-      notifyApiError(err);
+      // An admin request sent with no token at all is one still in flight (or
+      // a poll) as the admin logs out; the login screen already says so, and
+      // "Authentication token missing" on it read as an error (QA #208).
+      // Sign-in calls (/auth/...) send no token either and keep their message.
+      const signedOut =
+        module === "admin" &&
+        !original.headers?.Authorization &&
+        !String(original.url || "").includes("/auth/");
+      if (!signedOut) notifyApiError(err);
       return Promise.reject(err);
     }
 

@@ -194,9 +194,112 @@ async function deassignOrderForRedispatch({
     return { order, deliveryPartnerId: assignedPartnerId };
 }
 
+/**
+ * De-assign & Resend on an order no rider has accepted yet (202): the offer is
+ * still ringing on the rider's phone, or an admin assigned it by hand and the
+ * rider never answered. The offer is taken back -- that rider is not asked
+ * again -- and the order goes out afresh. It used to be refused ("Order
+ * assignment changed..."), and the button was greyed out for it, so an admin
+ * could not move such an order on.
+ */
+async function withdrawPendingOfferForRedispatch(existingOrder, adminId) {
+    const partnerId = existingOrder.dispatchDeliveryPartnerId;
+    const { count } = await prisma.foodOrder.updateMany({
+        where: { id: existingOrder.id, dispatchStatus: 'assigned', dispatchDeliveryPartnerId: partnerId, dispatchAcceptedAt: null },
+        data: { dispatchStatus: 'unassigned', dispatchDeliveryPartnerId: null, dispatchAssignedAt: null },
+    });
+    if (!count) throw new ValidationError('The rider has just accepted or the order changed. Refresh and try again.');
+    // 'deassigned' keeps this rider out of the re-offers, as for an accepted order.
+    await prisma.orderDispatchOffer.updateMany({
+        where: { orderId: existingOrder.id, partnerId, action: 'offered' },
+        data: { action: 'deassigned' },
+    });
+    await prisma.orderStatusHistory.create({
+        data: {
+            orderId: existingOrder.id,
+            byRole: 'ADMIN',
+            byId: adminId ? String(adminId) : null,
+            from: 'assigned',
+            to: 'unassigned',
+            note: 'Rider offer taken back and dispatch restarted by admin',
+        },
+    });
+    try {
+        // Closes the accept popup on the rider's phone.
+        getIO()?.to(rooms.delivery(partnerId)).emit('order_deassigned', {
+            orderId: existingOrder.id,
+            orderMongoId: existingOrder.id,
+            reason: 'Order reassigned by admin',
+            message: `Order #${existingOrder.order_id || existingOrder.id} is no longer assigned to you.`,
+        });
+    } catch {
+        /* best effort */
+    }
+    return { order: existingOrder, deliveryPartnerId: partnerId };
+}
+
+/**
+ * De-assign & Resend on an order handed to an outside rider (Rapido...): there
+ * is no rider account, so the old path refused it. The outside rider's details
+ * are cleared and the order goes back out.
+ */
+async function clearOutsideRiderForRedispatch(existingOrder, adminId) {
+    const { count } = await prisma.foodOrder.updateMany({
+        where: {
+            id: existingOrder.id,
+            dispatchStatus: 'accepted',
+            dispatchDeliveryPartnerId: null,
+            externalRiderName: existingOrder.externalRiderName,
+            pickedUpAt: null,
+        },
+        data: {
+            dispatchStatus: 'unassigned',
+            dispatchAssignedAt: null,
+            dispatchAcceptedAt: null,
+            externalRiderProvider: null,
+            externalRiderName: null,
+            externalRiderPhone: null,
+        },
+    });
+    if (!count) throw new ValidationError('Order assignment changed or pickup was completed before reassignment');
+    await prisma.orderStatusHistory.create({
+        data: {
+            orderId: existingOrder.id,
+            byRole: 'ADMIN',
+            byId: adminId ? String(adminId) : null,
+            from: 'accepted',
+            to: 'unassigned',
+            note: `Outside rider ${existingOrder.externalRiderName} removed and dispatch restarted by admin`,
+        },
+    });
+    return { order: existingOrder, deliveryPartnerId: null };
+}
+
 export async function deassignAndResendOrderAdmin(orderId, adminId) {
-    const result = await deassignOrderForRedispatch({
-        orderIdentity: orderId,
+    const identity = buildOrderIdentityFilter(orderId);
+    if (!identity) throw new ValidationError('Order id required');
+    const current = await prisma.foodOrder.findFirst({ where: identity });
+    if (!current) throw new NotFoundError('Order not found');
+
+    let result;
+    if (current.dispatchStatus === 'assigned' && current.dispatchDeliveryPartnerId && !current.dispatchAcceptedAt) {
+        if (!isBeforePickup(current)) throw new ValidationError('Order can no longer be reassigned after pickup');
+        result = await withdrawPendingOfferForRedispatch(current, adminId);
+    } else if (current.dispatchStatus === 'accepted' && !current.dispatchDeliveryPartnerId && current.externalRiderName) {
+        if (!isBeforePickup(current)) throw new ValidationError('Order can no longer be reassigned after pickup');
+        result = await clearOutsideRiderForRedispatch(current, adminId);
+    }
+    if (result) {
+        const dispatchResult = await dispatchService.tryAutoAssign(result.order.id);
+        return {
+            orderId: result.order.id,
+            deliveryPartnerId: result.deliveryPartnerId ? String(result.deliveryPartnerId) : null,
+            dispatchStarted: Boolean(dispatchResult),
+        };
+    }
+
+    result = await deassignOrderForRedispatch({
+        orderIdentity: current.id,
         adminId,
         reason: 'Order reassigned by admin',
         historyNote: 'Delivery partner deassigned and dispatch restarted by admin',
