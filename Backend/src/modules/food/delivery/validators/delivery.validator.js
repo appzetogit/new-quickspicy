@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { normalizePlatform } from '../../../../utils/platform.js';
 
@@ -17,7 +17,7 @@ export const normalizeRiderPhone = (raw) => {
 };
 
 const phoneSchema = z
-    .string({ required_error: 'Phone is required' })
+    .string({ error: (iss) => (iss.input === undefined ? 'Phone is required' : undefined) })
     .transform((v, ctx) => {
         const phone = normalizeRiderPhone(v);
         if (!phone) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter a valid 10-digit mobile number' });
@@ -46,7 +46,7 @@ export const normalizeVehicleNumber = (v) => String(v ?? '').replace(/[\s-]/g, '
 export const vehicleNumberRegex = /^(?:[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}|\d{2}BH\d{4}[A-Z]{1,2})$/;
 
 const deliveryRegisterSchema = z.object({
-    name: z.string({ required_error: 'Name is required' }).trim().min(1, 'Name is required').max(100),
+    name: z.string({ error: (iss) => (iss.input === undefined ? 'Name is required' : undefined) }).trim().min(1, 'Name is required').max(100),
     phone: phoneSchema,
     // Proof the phone was verified (see assertRegistrationPhoneVerified):
     // the token verify-otp hands an unregistered number, or a fresh OTP.
@@ -92,7 +92,7 @@ const deliveryRegisterSchema = z.object({
 export const validateDeliveryRegisterDto = (body) => {
     const result = deliveryRegisterSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };
@@ -134,7 +134,7 @@ const deliveryProfileUpdateSchema = z.object({
 export const validateDeliveryProfileUpdateDto = (body) => {
     const result = deliveryProfileUpdateSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };
@@ -174,7 +174,7 @@ export const validateDeliveryBankDetailsDto = (body) => {
 
     const result = bankDetailsUpdateSchema.safeParse(processed);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };

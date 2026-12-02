@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../utils/zod.js';
 import { ValidationError } from '../../core/auth/errors.js';
 
 const schema = z.object({
@@ -9,7 +9,7 @@ const schema = z.object({
 export const validateAdminChangePasswordDto = (body) => {
     const result = schema.safeParse(body);
     if (!result.success) {
-        const msg = result.error.errors[0]?.message || 'Invalid password data';
+        const msg = result.error.issues[0]?.message || 'Invalid password data';
         throw new ValidationError(msg);
     }
     return result.data;

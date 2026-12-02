@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import {
@@ -24,11 +24,11 @@ export const normalizeOfferCategory = (value) => {
 const createOfferSchema = z.object({
     couponCode: z.string().min(1, 'Coupon code is required'),
     discountType: z.enum(['percentage', 'flat_price'], {
-        errorMap: () => ({ message: 'Discount type must be percentage or flat' }),
+        error: 'Discount type must be percentage or flat',
     }).default('percentage'),
-    discountValue: z.number({ invalid_type_error: 'Enter a discount value' }).positive('Discount value must be greater than 0'),
+    discountValue: z.number({ error: (iss) => (iss.code === 'invalid_type' && iss.input !== undefined ? 'Enter a discount value' : undefined) }).positive('Discount value must be greater than 0'),
     customerScope: z.enum(['all', 'first_time', 'specific'], {
-        errorMap: () => ({ message: 'Invalid customer scope' }),
+        error: 'Invalid customer scope',
     }).default('all'),
     customerIds: z.array(z.string()).optional(),
     restaurantScope: z.enum(['all', 'selected']).default('all'),
@@ -114,7 +114,7 @@ export const validateCreateOfferDto = (body) => {
 
     const result = createOfferSchema.safeParse(normalized);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     const data = result.data;
 
@@ -247,7 +247,7 @@ const cartVisibilitySchema = z.object({
 export const validateUpdateOfferCartVisibilityDto = (body) => {
     const result = cartVisibilitySchema.safeParse(body || {});
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };

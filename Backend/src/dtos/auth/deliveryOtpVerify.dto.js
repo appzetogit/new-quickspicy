@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../utils/zod.js';
 import { ValidationError } from '../../core/auth/errors.js';
 import { normalizeRiderPhone, isValidOtp } from '../../modules/food/delivery/validators/delivery.validator.js';
 import { normalizePlatform } from '../../utils/platform.js';
@@ -21,7 +21,7 @@ const schema = z.object({
 export const validateDeliveryOtpVerifyDto = (body) => {
     const result = schema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };

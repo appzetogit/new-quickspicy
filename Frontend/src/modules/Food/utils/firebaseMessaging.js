@@ -55,7 +55,7 @@ function normalizeModuleFromPath(pathname = window.location.pathname) {
 
 function hasModuleSession(moduleName = normalizeModuleFromPath()) {
   if (typeof window === "undefined") return false;
-  if (!moduleName || moduleName === "admin") return false;
+  if (!moduleName) return false;
   return Boolean(localStorage.getItem(`${moduleName}_accessToken`));
 }
 
@@ -640,7 +640,33 @@ async function saveTokenByModule(moduleName, token, platform = "web") {
   }
   if (moduleName === "user") {
     await userAPI.saveFcmToken(token, { platform });
+    return;
   }
+  if (moduleName === "admin") {
+    await adminAPI.saveFcmToken(token);
+  }
+}
+
+/**
+ * An admin alert (approval / withdrawal request) while the panel is open: a
+ * toast with an Open button, and the bell refreshed. Called for both the
+ * `admin_notification` socket event and a foreground push; the toast id is the
+ * same for both, so the one alert never shows twice.
+ */
+export function showAdminAlert(alert = {}) {
+  const title = String(alert.title || "").trim() || "New admin alert";
+  const body = String(alert.body || alert.message || "").trim();
+  const link = String(alert.link || "");
+  const key = alert.id || alert.withdrawalId || alert.partnerId || alert.conversationId || title;
+  toast.info(title, {
+    id: `admin-alert:${alert.type || ""}:${alert.subType || ""}:${key}`,
+    description: body || undefined,
+    duration: 10000,
+    action: link.startsWith("/admin")
+      ? { label: "Open", onClick: () => window.location.assign(link) }
+      : undefined,
+  });
+  window.dispatchEvent(new Event("adminNotificationsUpdated"));
 }
 
 async function registerNativeWebViewFcmToken(moduleName) {
@@ -839,6 +865,16 @@ function showForegroundNotification(payload = {}) {
   const title = titleCandidate || bodyCandidate || "New update";
   const body = titleCandidate ? (bodyCandidate || inferredBody) : "";
 
+  if (moduleName === "admin") {
+    // Raw text, as the socket copy has it: the sanitiser above drops the rupee sign.
+    showAdminAlert({
+      ...(isRecord(payload.data) ? payload.data : {}),
+      title: payload?.notification?.title || title,
+      body: payload?.notification?.body || body,
+    });
+    return;
+  }
+
   // Play sound only when app is in foreground
   playPushSound(payload);
 
@@ -968,7 +1004,6 @@ async function attachForegroundListener(firebaseAppInstance) {
 
 export async function registerWebPushForCurrentModule(pathname = window.location.pathname, options = {}) {
   const moduleName = normalizeModuleFromPath(pathname);
-  if (moduleName === "admin") return;
 
   const accessToken = localStorage.getItem(`${moduleName}_accessToken`);
   if (!accessToken) {

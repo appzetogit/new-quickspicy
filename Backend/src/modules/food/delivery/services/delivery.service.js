@@ -18,7 +18,6 @@ import jwt from 'jsonwebtoken';
 import { config } from '../../../../config/env.js';
 import { verifyOtp } from '../../../../core/otp/otp.service.js';
 import { findDeliveryPartnerByPhone } from '../../../../core/auth/onboardingGate.js';
-import { getIO, rooms } from '../../../../config/socket.js';
 import { normalizeRiderPhone, vehicleNumberRegex } from '../validators/delivery.validator.js';
 
 const num = (v) => Number(v) || 0;
@@ -75,20 +74,14 @@ export const assertRegistrationPhoneVerified = async ({ phone, registrationToken
 };
 
 /**
- * Tells the admins a rider is waiting for approval: the FCM push every admin
- * gets, plus `admin_notification` on the admin socket room so an open panel
- * can refresh its bell straight away. Never throws.
+ * Tells the admins a rider is waiting for approval (push + `admin_notification`
+ * socket event, both sent by notifyAdminsSafely). Never throws.
  */
 export const notifyAdminsOfRiderKyc = (partner, { title, body, subType }) => {
     const data = { type: 'new_registration', subType, id: String(partner.id), partnerId: String(partner.id), link: '/admin/food/delivery-partners/join-request' };
     void import('../../../../core/notifications/firebase.service.js')
         .then(({ notifyAdminsSafely }) => notifyAdminsSafely({ title, body, data }))
         .catch((e) => logger.warn(`Rider KYC admin push failed: ${e?.message || e}`));
-    try {
-        getIO()?.to(rooms.admin()).emit('admin_notification', { title, body, message: body, ...data, createdAt: new Date().toISOString() });
-    } catch (e) {
-        logger.warn(`Rider KYC admin socket emit failed: ${e?.message || e}`);
-    }
 };
 
 const requirePartner = async (userId) => {

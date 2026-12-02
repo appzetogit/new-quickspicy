@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
 const booleanQuerySchema = z.preprocess((value) => {
@@ -39,7 +39,7 @@ const rejectSchema = z.object({
 export const validateCategoryListQuery = (query) => {
     const result = listSchema.safeParse(query);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid query');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid query');
     }
     return result.data;
 };
@@ -47,7 +47,7 @@ export const validateCategoryListQuery = (query) => {
 export const validateCategoryUpsertDto = (body) => {
     const result = upsertSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid category data');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid category data');
     }
     const d = result.data;
     // Normalize active flag: frontend uses `status`
@@ -58,7 +58,7 @@ export const validateCategoryUpsertDto = (body) => {
 export const validateCategoryRejectDto = (body) => {
     const result = rejectSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid category rejection data');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid category rejection data');
     }
     return result.data;
 };

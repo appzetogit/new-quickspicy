@@ -36,7 +36,9 @@ export const CUSTOMER_EVENTS = {
   },
   rider_at_restaurant: {
     title: 'Rider at the restaurant',
-    body: () => 'Rider has reached the restaurant, waiting for your order to be ready',
+    body: (o) => o.orderStatus === 'ready_for_pickup'
+      ? 'Rider has reached the restaurant and is picking up your order'
+      : 'Rider has reached the restaurant, waiting for your order to be ready',
   },
   ready: {
     title: 'Order ready',
@@ -138,7 +140,7 @@ export async function notifyCustomer(orderId, event, { riderId = null, key: cust
       throw err;
     }
 
-    const ctx = { ...(extraCtx || {}), restaurantName: row.restaurant?.restaurantName || '', riderName };
+    const ctx = { ...(extraCtx || {}), restaurantName: row.restaurant?.restaurantName || '', riderName, orderStatus: status };
     const { notifyOwnersSafely } = await import('../../../../core/notifications/firebase.service.js');
     const { BRAND_IMAGE_URL } = await import('../../../../config/brand.js');
     await notifyOwnersSafely([{ ownerType: 'USER', ownerId: row.userId }], {

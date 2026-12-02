@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
 const orderItemSchema = z.object({
@@ -107,12 +107,12 @@ export function validateCalculateOrderDto(body) {
 export const RECIPIENT_PHONE_RE = /^[6-9]\d{9}$/;
 const recipientSchema = z.object({
     name: z
-        .string({ required_error: 'Receiver name required' })
+        .string({ error: (iss) => (iss.input === undefined ? 'Receiver name required' : undefined) })
         .trim()
         .min(1, "Enter the receiver's name")
         .max(60, "Receiver's name can be at most 60 characters"),
     phone: z
-        .string({ required_error: 'Receiver phone required' })
+        .string({ error: (iss) => (iss.input === undefined ? 'Receiver phone required' : undefined) })
         .trim()
         .regex(RECIPIENT_PHONE_RE, "Enter the receiver's 10-digit mobile number"),
 });
@@ -143,7 +143,7 @@ export function validateCreateOrderDto(body) {
         // "not available" message when COD_ENABLED is off, rather than a generic
         // enum error that names every method.
         paymentMethod: z.enum(['razorpay', 'razorpay_qr', 'card', 'wallet', 'cash'], {
-            errorMap: () => ({ message: 'Unsupported payment method' }),
+            error: 'Unsupported payment method',
         }),
         // Pay what the wallet can now and the rest online ('razorpay') or in
         // cash to the rider ('cash').
@@ -153,7 +153,7 @@ export function validateCreateOrderDto(body) {
     });
     const result = schema.safeParse(body);
     if (!result.success) {
-        const msg = result.error.errors?.[0]?.message || 'Validation failed';
+        const msg = result.error.issues?.[0]?.message || 'Validation failed';
         throw new ValidationError(msg);
     }
     return normalizeRecipientFields(result.data);
@@ -172,7 +172,7 @@ export function normalizeRecipientFields(dto) {
         }
         const r = recipientSchema.safeParse(data.recipient);
         if (!r.success) {
-            throw new ValidationError(r.error.errors?.[0]?.message || 'Invalid receiver details');
+            throw new ValidationError(r.error.issues?.[0]?.message || 'Invalid receiver details');
         }
         data.recipient = r.data;
         // The receiver must be priced and routed from their own pin, never a
@@ -198,7 +198,7 @@ export function validateVerifyPaymentDto(body) {
     });
     const result = schema.safeParse(body);
     if (!result.success) {
-        const msg = result.error.errors?.[0]?.message || 'Validation failed';
+        const msg = result.error.issues?.[0]?.message || 'Validation failed';
         throw new ValidationError(msg);
     }
     return result.data;
@@ -210,7 +210,7 @@ export function validateCancelOrderDto(body) {
     });
     const result = schema.safeParse(body || {});
     if (!result.success) {
-        throw new ValidationError(result.error.errors?.[0]?.message || 'Validation failed');
+        throw new ValidationError(result.error.issues?.[0]?.message || 'Validation failed');
     }
     return result.data;
 }
@@ -229,7 +229,7 @@ export function validateOrderStatusDto(body) {
     });
     const result = schema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors?.[0]?.message || 'Validation failed');
+        throw new ValidationError(result.error.issues?.[0]?.message || 'Validation failed');
     }
     return result.data;
 }
@@ -240,7 +240,7 @@ export function validateAssignDeliveryDto(body) {
     });
     const result = schema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors?.[0]?.message || 'Validation failed');
+        throw new ValidationError(result.error.issues?.[0]?.message || 'Validation failed');
     }
     return result.data;
 }
@@ -255,7 +255,7 @@ export function validateDispatchSettingsDto(body) {
     });
     const result = schema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors?.[0]?.message || 'Validation failed');
+        throw new ValidationError(result.error.issues?.[0]?.message || 'Validation failed');
     }
     return result.data;
 }
@@ -285,7 +285,7 @@ export function validateOrderRatingsDto(body) {
     });
     const result = schema.safeParse(body || {});
     if (!result.success) {
-        throw new ValidationError(result.error.errors?.[0]?.message || 'Validation failed');
+        throw new ValidationError(result.error.issues?.[0]?.message || 'Validation failed');
     }
     return result.data;
 }
@@ -298,7 +298,7 @@ export function validateCustomerRatingDto(body) {
     });
     const result = schema.safeParse(body || {});
     if (!result.success) {
-        throw new ValidationError(result.error.errors?.[0]?.message || 'Validation failed');
+        throw new ValidationError(result.error.issues?.[0]?.message || 'Validation failed');
     }
     return result.data;
 }

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../utils/zod.js';
 import { ValidationError } from '../../core/auth/errors.js';
 
 const schema = z.object({
@@ -8,7 +8,7 @@ const schema = z.object({
 export const validateSafetyEmergencyCreateDto = (body) => {
     const result = schema.safeParse({ message: String(body?.message || '').trim() });
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };

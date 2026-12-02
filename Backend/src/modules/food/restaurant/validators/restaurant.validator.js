@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { toDeliveryRadiusKm } from '../../admin/services/adminRestaurantWrite.helpers.js';
 import { parseDayBound, istDateKey } from '../../../../utils/timezone.js';
@@ -16,7 +16,7 @@ const requiredBooleanSchema = z.preprocess((value) => {
         if (normalized === 'false' || normalized === '0' || normalized === 'no') return false;
     }
     return value;
-}, z.boolean({ required_error: 'Please select whether the restaurant is pure veg' }));
+}, z.boolean({ error: (iss) => (iss.input === undefined ? 'Please select whether the restaurant is pure veg' : undefined) }));
 
 const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
 export const PAN_REGEX = panRegex;
@@ -225,7 +225,7 @@ const restaurantRegisterSchema = z.object({
 export const validateRestaurantRegisterDto = (body) => {
     const result = restaurantRegisterSchema.safeParse(body);
     if (!result.success) {
-        const issue = result.error.errors[0];
+        const issue = result.error.issues[0];
         // Zod's default for a missing field is the bare word "Required", which
         // reached the restaurant as an error naming nothing at all. Say which
         // field when the message does not already.

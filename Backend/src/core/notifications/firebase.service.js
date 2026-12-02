@@ -751,7 +751,47 @@ export const sendNotificationToOwners = async (targets = [], payload = {}) => {
     return results;
 };
 
+/**
+ * The admin page an alert opens, by data.type / data.subType, for callers that
+ * did not set data.link themselves. The tray tap and the panel toast use it.
+ */
+const ADMIN_LINKS = {
+    'new_registration:restaurant': '/admin/food/restaurants/joining-request',
+    'approval_request:addon': '/admin/food/addons',
+    'approval_request:food': '/admin/food/food-approval',
+    'approval_request:bank_change': '/admin/food/bank-change-requests',
+    'withdrawal_request:restaurant': '/admin/food/restaurant-withdraws',
+    'withdrawal_request:delivery': '/admin/food/delivery-withdrawal',
+    chat: '/admin/food/chattings',
+};
+export const adminLinkFor = (data = {}) => {
+    if (data.link) return String(data.link);
+    const type = String(data.type || '');
+    const subType = String(data.subType || '');
+    if (type === 'new_registration' && subType && subType !== 'restaurant') {
+        return '/admin/food/delivery-partners/join-request';
+    }
+    return ADMIN_LINKS[`${type}:${subType}`] || ADMIN_LINKS[type]
+        || (type.startsWith('restaurant_') ? '/admin/food/restaurants' : '/admin/food');
+};
+
+/**
+ * Tells every admin: the FCM push to each admin's devices, plus
+ * `admin_notification` on the admin socket room so an open panel refreshes its
+ * bell and shows a toast straight away. Never throws.
+ */
 export const notifyAdminsSafely = async (payload = {}) => {
+    const data = { ...(payload.data || {}) };
+    data.link = adminLinkFor(data);
+    payload = { ...payload, data };
+    try {
+        const { getIO, rooms } = await import('../../config/socket.js');
+        getIO()?.to(rooms.admin()).emit('admin_notification', {
+            title: payload.title, body: payload.body, message: payload.body, ...data, createdAt: new Date().toISOString(),
+        });
+    } catch (e) {
+        logger.warn(`Admin socket emit failed: ${e?.message || e}`);
+    }
     try {
         const admins = await prisma.foodAdmin.findMany({
             where: { isActive: true, isDeleted: false },

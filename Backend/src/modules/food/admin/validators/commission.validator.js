@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
@@ -23,7 +23,7 @@ export const validateRestaurantCommissionUpsertDto = (body) => {
 
     const result = restaurantCommissionUpsertSchema.safeParse(normalized);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     if (!isId(result.data.restaurantId)) {
         throw new ValidationError('Invalid restaurantId');
@@ -45,7 +45,7 @@ const toggleBoolSchema = z.object({
 export const validateOptionalStatusDto = (body) => {
     const result = toggleBoolSchema.safeParse(body || {});
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };
@@ -70,7 +70,7 @@ export const validateDeliveryCommissionRuleDto = (body) => {
     };
     const result = deliveryRuleSchema.safeParse(normalized);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     const min = result.data.minDistance;
     const base = result.data.basePayout;

@@ -305,8 +305,25 @@ self.addEventListener("push", (event) => {
       return;
     }
 
-    // No client relay here. onBackgroundMessage handles delivery, and relaying in both
-    // places can produce duplicate notifications in web clients.
+    // Firebase is set up from the page's INIT_FIREBASE_CONFIG message, so a worker the
+    // browser started cold for this push (every tab closed) has no SDK to show it.
+    // Show it here then; otherwise onBackgroundMessage handles delivery.
+    if (!firebaseSwInitialized && (title || body)) {
+      event.waitUntil(
+        hasFocusedClientForTarget(payload).then((focused) =>
+          focused
+            ? notifyFocusedClients(payload)
+            : self.registration.showNotification(title || "New update", {
+                body: body || "",
+                icon: "/brand/icon-192.png",
+                tag: getNotificationKey(payload),
+                renotify: true,
+                data: payload?.data || {},
+              }),
+        ),
+      );
+      return;
+    }
     event.waitUntil(Promise.resolve());
   } catch {
     // Ignore malformed payloads.
@@ -318,18 +335,25 @@ self.addEventListener("notificationclick", (event) => {
     data: event?.notification?.data || {},
   });
   event.notification.close();
-  const rawLink =
-    event?.notification?.data?.link ||
-    event?.notification?.data?.click_action ||
-    event?.notification?.data?.targetUrl ||
-    "/";
+  // A notification the Firebase SDK displayed keeps the message under FCM_MSG.
+  const notificationData = event?.notification?.data || {};
+  const data = notificationData.FCM_MSG?.data || notificationData;
+  const rawLink = data.link || data.click_action || data.targetUrl || "/";
   const targetUrl = String(rawLink || "/").startsWith("/") ? String(rawLink || "/") : "/";
+  const targetRoot = `/${targetUrl.split("/").filter(Boolean)[0] || ""}`;
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
-      const client = windowClients.find((c) => c.url.includes(self.location.origin));
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windowClients) => {
+      const sameOrigin = windowClients.filter((c) => c.url.startsWith(self.location.origin));
+      // The admin link goes to an admin tab, not whichever tab of the site is first.
+      const client =
+        sameOrigin.find((c) => new URL(c.url).pathname.startsWith(targetRoot)) || sameOrigin[0];
       if (client) {
-        client.focus();
-        return client.navigate(targetUrl);
+        try {
+          await client.focus();
+          return await client.navigate(targetUrl);
+        } catch {
+          // navigate() refuses a tab this worker does not control yet.
+        }
       }
       return clients.openWindow(targetUrl);
     }),

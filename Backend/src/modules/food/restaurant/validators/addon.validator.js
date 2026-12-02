@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { toMenuPrice } from './restaurant.validator.js';
 
@@ -79,8 +79,14 @@ const listSchema = z.object({
     search: z.string().max(80).optional()
 });
 
+// Only the fields sent. zod 4's .partial() would still fill the defaults in
+// (description '', foodType 'veg', ...) and the draft would overwrite them.
+const addonDraftSchema = z.object(Object.fromEntries(
+    Object.entries(addonContentSchema.shape).map(([k, s]) => [k, (s instanceof z.ZodDefault ? s.unwrap() : s).optional()]),
+));
+
 const updateSchema = z.object({
-    draft: addonContentSchema.partial().optional(),
+    draft: addonDraftSchema.optional(),
     isAvailable: z.boolean().optional(),
     // Top-level: re-linking an add-on to menu items does not need re-approval.
     foodIds: foodIdsSchema,
@@ -91,7 +97,7 @@ const updateSchema = z.object({
 export const validateAddonListQuery = (query) => {
     const result = listSchema.safeParse(query);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid query');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid query');
     }
     return result.data;
 };
@@ -99,7 +105,7 @@ export const validateAddonListQuery = (query) => {
 export const validateAddonCreateDto = (body) => {
     const result = addonPayloadSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid add-on data');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid add-on data');
     }
     const d = result.data;
     const images = Array.isArray(d.images) ? d.images.filter(Boolean) : [];
@@ -110,7 +116,7 @@ export const validateAddonCreateDto = (body) => {
 export const validateAddonUpdateDto = (body) => {
     const result = updateSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid add-on data');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid add-on data');
     }
     const d = result.data;
     let draft = d.draft;

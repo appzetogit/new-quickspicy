@@ -1,5 +1,5 @@
 import { parseDayBound } from '../../../../utils/timezone.js';
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
@@ -38,7 +38,7 @@ export const validateEarningAddonUpsertDto = (body) => {
 
     const result = addonUpsertSchema.safeParse(normalized);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
 
     // Whole days in India time, not midnight UTC (5:30 AM IST), which cut the

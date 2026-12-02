@@ -1,14 +1,14 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
 /**
  * A number the admin typed, bounded on both ends.
  *
- * `.finite()` is the load-bearing part. Every value here arrives as a string
- * and is put through Number(), and a number input accepts exponent notation --
- * so "102020202020e233" reaches this as Infinity. Zod rejects NaN but not
- * Infinity, and Infinity passes `.min(0)` happily, so on the fields that had no
- * ceiling it was being stored.
+ * Refusing Infinity is the load-bearing part. Every value here arrives as a
+ * string and is put through Number(), and a number input accepts exponent
+ * notation -- so "102020202020e233" reaches this as Infinity. Zod 3 let it
+ * through (and it passes `.min(0)`), so on the fields that had no ceiling it was
+ * being stored; zod 4's number() refuses it.
  *
  * Messages name their own field because the admin panel shows the first error
  * verbatim, and "Number must be less than or equal to 100" does not say which
@@ -16,8 +16,16 @@ import { ValidationError } from '../../../../core/auth/errors.js';
  */
 const bounded = (label, max, unit = '') =>
     z
-        .number({ invalid_type_error: `${label} must be a number` })
-        .finite(`${label} must be a real number`)
+        .number({
+            // zod 4's number() refuses Infinity itself (`.finite()` is a no-op),
+            // so tell it apart from text here.
+            error: (iss) => {
+                if (iss.code !== 'invalid_type' || iss.input === undefined) return undefined;
+                return typeof iss.input === 'number' && !Number.isNaN(iss.input)
+                    ? `${label} must be a real number`
+                    : `${label} must be a number`;
+            },
+        })
         .min(0, `${label} cannot be negative`)
         .max(max, `${label} cannot be more than ${max}${unit}`);
 
@@ -57,9 +65,9 @@ const feeSettingsUpsertSchema = z.object({
     riderMinPayPerTrip: bounded('Minimum rider pay', MAX_AMOUNT).nullable().optional(),
     // Which distance the fee is charged on; null inherits (global: road_capped).
     deliveryDistanceMode: z.enum(['road_capped', 'road', 'straight'], {
-        errorMap: () => ({ message: 'Distance used for the fee must be road_capped, road or straight' }),
+        error: 'Distance used for the fee must be road_capped, road or straight',
     }).nullable().optional(),
-    roadDistanceCapFactor: z.number({ invalid_type_error: 'Road distance cap must be a number' })
+    roadDistanceCapFactor: z.number({ error: (iss) => (iss.code === 'invalid_type' && iss.input !== undefined ? 'Road distance cap must be a number' : undefined) })
         .min(1, 'Road distance cap must be at least 1')
         .max(5, 'Road distance cap must be at most 5')
         .nullable()
@@ -67,7 +75,7 @@ const feeSettingsUpsertSchema = z.object({
     // Order limits for every zone (saved on the default row only): COD below
     // this total (null = ₹2000, 0 = no limit), and the most of one dish.
     codMaxOrderValue: bounded('Cash on Delivery limit', MAX_AMOUNT).nullable().optional(),
-    maxItemQuantity: z.number({ invalid_type_error: 'Max quantity per item must be a number' })
+    maxItemQuantity: z.number({ error: (iss) => (iss.code === 'invalid_type' && iss.input !== undefined ? 'Max quantity per item must be a number' : undefined) })
         .int('Max quantity per item must be a whole number')
         .min(1, 'Max quantity per item must be at least 1')
         .max(999, 'Max quantity per item cannot be more than 999')
@@ -148,7 +156,7 @@ export const validateFeeSettingsUpsertDto = (body) => {
 
     const result = feeSettingsUpsertSchema.safeParse(normalized);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
 
     // Validate ranges: min < max, non-overlapping after sorting

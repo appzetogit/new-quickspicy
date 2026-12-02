@@ -1,6 +1,5 @@
 import { prisma } from '../../../../config/prisma.js';
 import { logger } from '../../../../utils/logger.js';
-import { getIO, rooms } from '../../../../config/socket.js';
 
 /**
  * Tells a restaurant or rider the admin's decision on their application:
@@ -34,19 +33,13 @@ export async function notifyApplicationDecision(target, payload, link = '', cate
 }
 
 /**
- * Tells every admin something is waiting for them: the FCM push plus
- * `admin_notification` on the admin socket room, so an open panel can refresh
- * its bell straight away. Never throws, never delays the caller.
+ * Tells every admin something is waiting for them (push + `admin_notification`
+ * socket event, both sent by notifyAdminsSafely). Never throws, never delays the caller.
  */
 export function alertAdmins({ title, body, data = {} }) {
     void import('../../../../core/notifications/firebase.service.js')
         .then(({ notifyAdminsSafely }) => notifyAdminsSafely({ title, body, data }))
         .catch((e) => logger.warn(`Admin push failed: ${e?.message || e}`));
-    try {
-        getIO()?.to(rooms.admin()).emit('admin_notification', { title, body, message: body, ...data, createdAt: new Date().toISOString() });
-    } catch (e) {
-        logger.warn(`Admin socket emit failed: ${e?.message || e}`);
-    }
 }
 
 const rupees = (value) => `\u20b9${Number(value || 0).toLocaleString('en-IN')}`;

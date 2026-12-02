@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
 const listSchema = z.object({
@@ -16,7 +16,7 @@ const rejectSchema = z.object({
 export const validateAddonAdminListQuery = (query) => {
     const result = listSchema.safeParse(query);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid query');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid query');
     }
     return result.data;
 };
@@ -24,7 +24,7 @@ export const validateAddonAdminListQuery = (query) => {
 export const validateAddonRejectDto = (body) => {
     const result = rejectSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0]?.message || 'Invalid rejection data');
+        throw new ValidationError(result.error.issues[0]?.message || 'Invalid rejection data');
     }
     return result.data;
 };

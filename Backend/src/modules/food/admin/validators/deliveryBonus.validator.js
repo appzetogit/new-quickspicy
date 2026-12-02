@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
@@ -17,7 +17,7 @@ export const validateAddDeliveryBonusDto = (body) => {
 
     const result = addBonusSchema.safeParse(normalized);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     if (!isId(result.data.deliveryPartnerId)) {
         throw new ValidationError('Invalid deliveryPartnerId');

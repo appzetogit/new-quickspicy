@@ -16,6 +16,7 @@ import {
     removeFirebaseDeviceToken,
     replaceFirebaseDeviceToken,
     detachFirebaseDeviceTokenEverywhere,
+    adminLinkFor,
 } from './firebase.service.js';
 import { uniquePhone } from '../../utils/testIds.js';
 
@@ -173,6 +174,20 @@ test('dismissAll empties the inbox and reports how many moved', async () => {
 // ── FCM device tokens ──
 
 const owner = () => ({ ownerType: 'USER', ownerId: userId, platform: 'mobile' });
+
+test('an admin web token is stored where admin pushes read it', async () => {
+    // notifyAdminsSafely sends to ownerType ADMIN; /fcm-tokens/save stores under req.user.role.
+    await upsertFirebaseDeviceToken({ ownerType: 'ADMIN', ownerId: adminId, token: 'admin-web-tok', platform: 'web' });
+    assert.deepEqual(await listOwnerTokens({ ownerType: 'ADMIN', ownerId: adminId }), ['admin-web-tok']);
+});
+
+test('admin alerts carry the page to open', () => {
+    assert.equal(adminLinkFor({ type: 'new_registration', subType: 'restaurant' }), '/admin/food/restaurants/joining-request');
+    assert.equal(adminLinkFor({ type: 'new_registration', subType: 'delivery_partner' }), '/admin/food/delivery-partners/join-request');
+    assert.equal(adminLinkFor({ type: 'approval_request', subType: 'addon' }), '/admin/food/addons');
+    assert.equal(adminLinkFor({ type: 'withdrawal_request', subType: 'delivery', link: '/x' }), '/x');
+    assert.equal(adminLinkFor({ type: 'unknown' }), '/admin/food');
+});
 
 test('registering a token twice does not duplicate it', async () => {
     await upsertFirebaseDeviceToken({ ...owner(), token: 'tok-A' });

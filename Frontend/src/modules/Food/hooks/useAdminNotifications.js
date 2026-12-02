@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import io from "socket.io-client";
 import { adminAPI } from "@food/api";
+import { API_BASE_URL } from "@food/api/config";
+import { keepSocketAuthorised, socketAuthFor, socketOrigin } from "@/services/api/axios";
+import { registerWebPushForCurrentModule, showAdminAlert } from "@food/utils/firebaseMessaging";
 
 const STORAGE_KEY = "admin_notifications_dismissed_v1";
 const UPDATE_EVENT = "adminNotificationsUpdated";
@@ -267,6 +271,39 @@ const mapEndingSoon = (response) => {
   }));
 };
 
+/**
+ * One socket for the whole panel, however many components use this hook (the
+ * navbar bell and the notifications page are often mounted together). The
+ * server puts admin sockets in the `admin:all` room on connect, where every
+ * notifyAdminsSafely call emits `admin_notification`.
+ */
+let liveSocket = null;
+let liveUsers = 0;
+
+const connectLive = () => {
+  liveUsers += 1;
+  if (liveSocket) return;
+  // Browser push for when the panel is closed or in another tab. Throttled inside.
+  registerWebPushForCurrentModule("/admin").catch(() => {});
+  const origin = socketOrigin();
+  if (!API_BASE_URL || !origin.startsWith("http")) return;
+  liveSocket = io(origin, {
+    transports: ["websocket", "polling"],
+    auth: socketAuthFor("admin"),
+    reconnection: true,
+    reconnectionDelayMax: 10000,
+  });
+  keepSocketAuthorised(liveSocket, "admin");
+  liveSocket.on("admin_notification", (payload) => showAdminAlert(payload || {}));
+};
+
+const disconnectLive = () => {
+  liveUsers = Math.max(0, liveUsers - 1);
+  if (liveUsers || !liveSocket) return;
+  liveSocket.disconnect();
+  liveSocket = null;
+};
+
 export default function useAdminNotifications(options = {}) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(Boolean(options?.autoload !== false));
@@ -344,6 +381,11 @@ export default function useAdminNotifications(options = {}) {
     window.addEventListener(UPDATE_EVENT, handler);
     return () => window.removeEventListener(UPDATE_EVENT, handler);
   }, [loadNotifications]);
+
+  useEffect(() => {
+    connectLive();
+    return disconnectLive;
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {

@@ -1,11 +1,13 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 
 // Any label is accepted here; the service's normalizeLabel folds it onto the
 // three the schema stores. Rejecting outright meant the apps had to know the
 // exact wording — the user app's "House" chip 400'd, so those customers could
 // not save an address at all.
-const labelSchema = z.string().trim().max(50).default('Home');
+// No default: it only ever sat under .optional(), where zod 3 never applied
+// it, and an update must not reset the label to Home.
+const labelSchema = z.string().trim().max(50);
 
 const coordSchema = z
     .number()
@@ -34,7 +36,7 @@ const updateAddressSchema = createAddressSchema.partial();
 export const validateCreateAddressDto = (body) => {
     const result = createAddressSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     return result.data;
 };
@@ -42,7 +44,7 @@ export const validateCreateAddressDto = (body) => {
 export const validateUpdateAddressDto = (body) => {
     const result = updateAddressSchema.safeParse(body);
     if (!result.success) {
-        throw new ValidationError(result.error.errors[0].message);
+        throw new ValidationError(result.error.issues[0].message);
     }
     if (!Object.keys(result.data || {}).length) {
         throw new ValidationError('No fields to update');

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../../../utils/zod.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { validateDeliveryRegisterDto } from '../../delivery/validators/delivery.validator.js';
 import { registerDeliveryPartner } from '../../delivery/services/delivery.service.js';
@@ -20,10 +20,10 @@ const wantsApproved = (value) => !['false', '0', 'no', 'off'].includes(String(va
  */
 const adminExtras = z.object({
     phone: z
-        .string({ required_error: 'Phone is required' })
+        .string({ error: (iss) => (iss.input === undefined ? 'Phone is required' : undefined) })
         .transform((v) => String(v).replace(/\D/g, '').slice(-10))
         .refine((v) => /^[6-9]\d{9}$/.test(v), 'Enter a valid 10-digit mobile number'),
-    city: z.string({ required_error: 'City is required' }).trim().min(1, 'City is required'),
+    city: z.string({ error: (iss) => (iss.input === undefined ? 'City is required' : undefined) }).trim().min(1, 'City is required'),
     bankAccountHolderName: z.string().trim().max(100).optional().or(z.literal('')),
     bankAccountNumber: z
         .string()
@@ -50,7 +50,7 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
     try {
         const body = req.body || {};
         const extras = adminExtras.safeParse(body);
-        if (!extras.success) throw new ValidationError(extras.error.errors[0].message);
+        if (!extras.success) throw new ValidationError(extras.error.issues[0].message);
 
         // Upper-cased before the app's own format checks (PAN, DL).
         const normalized = {

@@ -291,6 +291,13 @@ const buildOfferBannerFormData = ({ file, title, ctaLink, startDate, endDate, zo
 
 /** Admin API - new backend only (GET /auth/me, PATCH /auth/admin/profile, POST /auth/admin/change-password) */
 export const adminAPI = {
+  /** Web push for this admin's browser: approval / withdrawal alerts. */
+  saveFcmToken: (token) =>
+    apiClient.post(
+      "/fcm-tokens/save",
+      { token: String(token), platform: "web" },
+      { contextModule: "admin" },
+    ),
   getSidebarBadges: () =>
     apiClient.get("/food/admin/sidebar-badges", { contextModule: "admin" }),
   login: (email, password) => authService.adminLogin(email, password),
