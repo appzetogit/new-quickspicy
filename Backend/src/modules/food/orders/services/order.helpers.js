@@ -879,7 +879,7 @@ export async function notifyRestaurantNewOrder(orderDoc) {
     if (itemsList) bodyText += `\nItems: ${itemsList}`;
     const kitchenNote = str(orderDoc.note).trim().slice(0, 300);
     if (kitchenNote) bodyText += `\nNote: ${kitchenNote}`;
-    if (total > 0) bodyText += `\nTotal: ₹${total}`;
+    if (total > 0) bodyText += `\nTotal: ₹${Number.isInteger(total) ? total : Number(total).toFixed(2)}`;
     if (customerLabel) bodyText += `\nCustomer: ${customerLabel}`;
     if (addressStr) bodyText += `\nAddress: ${addressStr}`;
 

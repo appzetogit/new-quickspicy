@@ -119,7 +119,11 @@ function emitOrderUpdate(order, deliveryPartnerId, customerEvent = null) {
 
     // Push only for the key delivery milestones.
     const status = order.orderStatus;
-    if (!['picked_up', 'reached_drop', 'delivered'].includes(status)) return;
+    // Only the step that moved the order into this status pushes: reaching the
+    // drop or verifying the OTP leaves the status at picked_up and must not
+    // repeat "Order picked up!".
+    const MILESTONE_EVENT = { picked_up: 'picked_up', reached_drop: 'rider_at_location', delivered: 'delivered' };
+    if (!MILESTONE_EVENT[status] || MILESTONE_EVENT[status] !== customerEvent) return;
 
     const orderId = order.id;
     // The rider reads the order number (QS...), not the database id the app
