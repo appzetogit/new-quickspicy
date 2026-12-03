@@ -1,18 +1,152 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { ArrowLeft } from "lucide-react"
 import { toast } from "sonner"
 import { deliveryAPI } from "@food/api"
 import useDeliveryBackNavigation from "../../hooks/useDeliveryBackNavigation"
-const debugLog = (...args) => {}
-const debugWarn = (...args) => {}
+import {
+  SIGNUP_DETAILS_PATH,
+  SIGNUP_DOCUMENTS_PATH,
+  clearSignupProgress,
+  persistSignupProgress,
+  restoreSignupSession,
+} from "../../utils/signupPersistence"
 const debugError = (...args) => {}
 
+const VEHICLE_TYPES = ["bike", "scooter", "bicycle", "car"]
+
+// Same rules as the server (delivery.validator.js): MH12AB1234 or BH series 22BH1234AB.
+const VEHICLE_NUMBER_REGEX = /^(?:[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}|\d{2}BH\d{4}[A-Z]{1,2})$/
+// State code + RTO code + year + number, e.g. MH1220110012345 (no spaces/hyphens).
+const DRIVING_LICENSE_REGEX = /^[A-Z]{2}[0-9]{2}[0-9A-Z]{6,12}$/
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/
+// UIDAI never issues an Aadhaar starting with 0 or 1.
+const AADHAAR_REGEX = /^[2-9][0-9]{11}$/
+const PHONE_REGEX = /^[6-9][0-9]{9}$/
+const NAME_REGEX = /^[A-Za-z][A-Za-z\s.]*[A-Za-z]$/
+const LOCATION_REGEX = /^[A-Za-z][A-Za-z\s.-]*[A-Za-z.]$/
+const VEHICLE_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s.\-]*$/
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9\-]+(?:\.[a-zA-Z0-9\-]+)*\.[a-zA-Z]{2,10}$/
+
+// QA #210: every field says its own text and background colour, so what is
+// typed stays readable in the Android WebView (dark system theme / force-dark
+// left typed text the same colour as the field).
+const FIELD_BASE =
+  "w-full px-4 py-3 border rounded-lg bg-white text-gray-900 placeholder:text-gray-400 caret-gray-900 focus:outline-none focus:ring-2 focus:ring-green-500"
+const fieldClass = (hasError, extra = "") =>
+  `${FIELD_BASE} ${hasError ? "border-red-500" : "border-gray-300"} ${extra}`.trim()
+// Inline style beats any inherited colour, including WebView autofill styling.
+const FIELD_STYLE = { color: "#111827", WebkitTextFillColor: "#111827", backgroundColor: "#ffffff", colorScheme: "light" }
+
+const FIELD_ORDER = [
+  "phone",
+  "name",
+  "email",
+  "address",
+  "city",
+  "state",
+  "vehicleType",
+  "vehicleName",
+  "vehicleNumber",
+  "drivingLicenseNumber",
+  "panNumber",
+  "aadharNumber",
+]
+
+const isValidEmailValue = (value) => {
+  const normalizedValue = value.trim()
+  if (normalizedValue.length > 100) return false
+  if (!EMAIL_REGEX.test(normalizedValue) || normalizedValue.includes("..")) return false
+
+  const [, domain = ""] = normalizedValue.split("@")
+  const normalizedDomain = domain.toLowerCase()
+  if (normalizedDomain.startsWith("gmail.") && normalizedDomain !== "gmail.com") return false
+
+  // Repeated domain parts (e.g. .com.com)
+  const segments = normalizedDomain.split(".")
+  if (segments.length >= 2 && segments[segments.length - 1] === segments[segments.length - 2]) {
+    return false
+  }
+  return true
+}
+
+/** One field's error message, or "" when it is valid. */
+export const validateSignupField = (name, rawValue, all = {}) => {
+  const value = String(rawValue ?? "")
+  const trimmed = value.trim()
+
+  switch (name) {
+    case "phone": {
+      const digits = value.replace(/\D/g, "").slice(-10)
+      if (!digits) return "Mobile number is missing. Please log in again with OTP."
+      if (!PHONE_REGEX.test(digits)) return "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9"
+      return ""
+    }
+    case "name":
+      if (!trimmed) return "Full name is required"
+      if (trimmed.length < 3) return "Name must be at least 3 characters"
+      if (trimmed.length > 50) return "Name must be at most 50 characters"
+      if (!NAME_REGEX.test(trimmed)) return "Name can contain letters and spaces only"
+      return ""
+    case "email":
+      if (!trimmed) return ""
+      if (!isValidEmailValue(trimmed)) return "Enter a valid email address, e.g. name@gmail.com"
+      return ""
+    case "address":
+      if (!trimmed) return "Address is required"
+      if (trimmed.length < 10) return "Enter your full address (at least 10 characters)"
+      if (trimmed.length > 200) return "Address must be at most 200 characters"
+      if (!/[A-Za-z]/.test(trimmed)) return "Address must contain letters"
+      return ""
+    case "city":
+    case "state": {
+      const label = name === "city" ? "City" : "State"
+      if (!trimmed) return `${label} is required`
+      if (trimmed.length < 2) return `${label} must be at least 2 characters`
+      if (trimmed.length > 50) return `${label} must be at most 50 characters`
+      if (!LOCATION_REGEX.test(trimmed)) return `${label} can contain letters only`
+      return ""
+    }
+    case "vehicleType":
+      if (!VEHICLE_TYPES.includes(value)) return "Select your vehicle type"
+      return ""
+    case "vehicleName":
+      if (!trimmed) return ""
+      if (trimmed.length > 40) return "Vehicle name must be at most 40 characters"
+      if (!VEHICLE_NAME_REGEX.test(trimmed)) return "Vehicle name can contain letters, numbers and spaces only"
+      return ""
+    case "vehicleNumber":
+      if (!trimmed) return "Vehicle number is required"
+      if (!VEHICLE_NUMBER_REGEX.test(trimmed)) return "Enter a valid vehicle number, e.g. MH12AB1234 or 22BH1234AB"
+      return ""
+    case "drivingLicenseNumber":
+      if (!trimmed) return "Driving license number is required"
+      if (!DRIVING_LICENSE_REGEX.test(trimmed)) return "Enter a valid driving license number, e.g. MH1220110012345"
+      return ""
+    case "panNumber":
+      if (!trimmed) return "PAN number is required"
+      if (trimmed.length !== 10) return "PAN must be exactly 10 characters"
+      if (!PAN_REGEX.test(trimmed)) return "Enter a valid PAN, e.g. ABCDE1234F (5 letters, 4 digits, 1 letter)"
+      return ""
+    case "aadharNumber": {
+      const digits = value.replace(/\s/g, "")
+      if (!digits) return "Aadhaar number is required"
+      if (!/^\d{12}$/.test(digits)) return "Aadhaar number must be exactly 12 digits"
+      if (!AADHAAR_REGEX.test(digits)) return "Aadhaar number cannot start with 0 or 1"
+      return ""
+    }
+    default:
+      return ""
+  }
+}
 
 export default function SignupStep1() {
   const navigate = useNavigate()
   const goBack = useDeliveryBackNavigation()
+  const fieldRefs = useRef({})
   const [formData, setFormData] = useState(() => {
+    // After a WebView restart sessionStorage is empty; take the saved copy.
+    restoreSignupSession()
     const saved = sessionStorage.getItem("deliverySignupDetails")
     const base = {
       name: "",
@@ -28,7 +162,8 @@ export default function SignupStep1() {
       vehicleNumber: "",
       drivingLicenseNumber: "",
       panNumber: "",
-      aadharNumber: ""
+      aadharNumber: "",
+      registrationToken: "",
     }
     if (saved) {
       try {
@@ -40,162 +175,81 @@ export default function SignupStep1() {
     return base
   })
   const [errors, setErrors] = useState({})
+  const [touched, setTouched] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const sanitizeLocationValue = (value) =>
     value.replace(/[^A-Za-z\s.-]/g, "").replace(/\s{2,}/g, " ")
 
   const sanitizeNameValue = (value) =>
-    value.replace(/[^A-Za-z\s]/g, "").replace(/\s{2,}/g, " ")
-
-  const isValidLocationValue = (value) =>
-    /^[A-Za-z][A-Za-z\s.-]*[A-Za-z.]$/.test(value.trim())
-
-  const isValidNameValue = (value) =>
-    /^[A-Za-z][A-Za-z\s]*[A-Za-z]$/.test(value.trim())
-
-  const drivingLicenseRegex = /^[A-Z]{2}[0-9A-Z]{8,16}$/
-
-  const isValidEmailValue = (value) => {
-    const normalizedValue = value.trim()
-    const emailRegex = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9\-]+(?:\.[a-zA-Z0-9\-]+)*\.[a-zA-Z]{2,10}$/;
-    if (!emailRegex.test(normalizedValue) || normalizedValue.includes('..')) {
-      return false
-    }
-
-    const [, domain = ""] = normalizedValue.split("@")
-    const normalizedDomain = domain.toLowerCase()
-
-    if (normalizedDomain.startsWith("gmail.") && normalizedDomain !== "gmail.com") {
-      return false
-    }
-
-    // Check for repeated domain parts (e.g., .com.com)
-    const segments = normalizedDomain.split('.')
-    if (segments.length >= 2 && segments[segments.length - 1] === segments[segments.length - 2]) {
-      return false
-    }
-
-    return true
-  }
+    value.replace(/[^A-Za-z\s.]/g, "").replace(/\s{2,}/g, " ")
 
   const sanitizeEmailValue = (value) =>
     value.replace(/\s/g, "").toLowerCase()
 
-  // Save data to session storage whenever formData changes
+  // Save on every change: sessionStorage for this visit, localStorage so a
+  // WebView restart (QA #211) can resume here.
   useEffect(() => {
     sessionStorage.setItem("deliverySignupDetails", JSON.stringify(formData))
+    persistSignupProgress({ path: SIGNUP_DETAILS_PATH, details: formData })
   }, [formData])
 
   const handleChange = (e) => {
     const { name, value } = e.target
     let updatedValue = value
 
-    // Auto-uppercase for Vehicle, DL and PAN numbers
-    if (name === "vehicleNumber" || name === "panNumber" || name === "drivingLicenseNumber") {
-      updatedValue = value.toUpperCase()
-    }
+    if (name === "name") updatedValue = sanitizeNameValue(value).slice(0, 50)
+    if (name === "vehicleNumber") updatedValue = value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11)
+    if (name === "drivingLicenseNumber") updatedValue = value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16)
+    if (name === "panNumber") updatedValue = value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10)
+    if (name === "aadharNumber") updatedValue = value.replace(/\D/g, "").slice(0, 12)
+    if (name === "city" || name === "state") updatedValue = sanitizeLocationValue(value).slice(0, 50)
+    if (name === "email") updatedValue = sanitizeEmailValue(value).slice(0, 100)
+    if (name === "address") updatedValue = value.slice(0, 200)
+    if (name === "vehicleName") updatedValue = value.slice(0, 40)
 
-    if (name === "name") {
-      updatedValue = sanitizeNameValue(value)
+    setFormData((prev) => ({ ...prev, [name]: updatedValue }))
+    // Once a field has been left, keep its message in step with what is typed.
+    if (touched[name] || errors[name]) {
+      setErrors((prev) => ({ ...prev, [name]: validateSignupField(name, updatedValue) }))
     }
+  }
 
-    if (name === "vehicleNumber") {
-      updatedValue = updatedValue.slice(0, 10)
-    }
-
-    if (name === "drivingLicenseNumber") {
-      updatedValue = updatedValue.replace(/[^A-Z0-9]/g, "").slice(0, 16)
-    }
-
-    // Restrict Aadhaar to numeric only
-    if (name === "aadharNumber") {
-      updatedValue = value.replace(/\D/g, "").slice(0, 12)
-    }
-
-    if (name === "city" || name === "state") {
-      updatedValue = sanitizeLocationValue(value)
-    }
-
-    if (name === "email") {
-      updatedValue = sanitizeEmailValue(value)
-    }
-
-    setFormData(prev => ({
-      ...prev,
-      [name]: updatedValue
-    }))
-    // Clear error for this field
-    if (errors[name]) {
-      setErrors(prev => ({
-        ...prev,
-        [name]: ""
-      }))
-    }
+  const handleBlur = (e) => {
+    const { name, value } = e.target
+    setTouched((prev) => ({ ...prev, [name]: true }))
+    setErrors((prev) => ({ ...prev, [name]: validateSignupField(name, value) }))
   }
 
   const validate = () => {
     const newErrors = {}
-
-    if (!formData.name.trim()) {
-      newErrors.name = "Name is required"
-    } else if (!isValidNameValue(formData.name)) {
-      newErrors.name = "Name can contain letters only"
+    for (const field of FIELD_ORDER) {
+      const message = validateSignupField(field, formData[field], formData)
+      if (message) newErrors[field] = message
     }
-
-    if (formData.email && !isValidEmailValue(formData.email)) {
-      newErrors.email = "Enter a valid email address. Gmail must be gmail.com"
-    }
-
-    if (!formData.address.trim()) {
-      newErrors.address = "Address is required"
-    }
-
-    if (!formData.city.trim()) {
-      newErrors.city = "City is required"
-    } else if (!isValidLocationValue(formData.city)) {
-      newErrors.city = "City can contain letters only"
-    }
-
-    if (!formData.state.trim()) {
-      newErrors.state = "State is required"
-    } else if (!isValidLocationValue(formData.state)) {
-      newErrors.state = "State can contain letters only"
-    }
-
-    if (!formData.vehicleNumber.trim()) {
-      newErrors.vehicleNumber = "Vehicle number is required"
-    } else if (!/^[A-Z]{2}[0-9]{1,2}[A-Z]{1,2}[0-9]{4}$/.test(formData.vehicleNumber)) {
-      newErrors.vehicleNumber = "Invalid Indian vehicle number format (e.g., MH12AB1234)"
-    }
-
-    if (!formData.drivingLicenseNumber.trim()) {
-      newErrors.drivingLicenseNumber = "Driving license number is required"
-    } else if (!drivingLicenseRegex.test(formData.drivingLicenseNumber)) {
-      newErrors.drivingLicenseNumber = "Invalid DL format (e.g., DL0120110012345)"
-    }
-
-    if (!formData.panNumber.trim()) {
-      newErrors.panNumber = "PAN number is required"
-    } else if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(formData.panNumber)) {
-      newErrors.panNumber = "Invalid PAN format (e.g., ABCDE1234F)"
-    }
-
-    if (!formData.aadharNumber.trim()) {
-      newErrors.aadharNumber = "Aadhar number is required"
-    } else if (!/^\d{12}$/.test(formData.aadharNumber.replace(/\s/g, ""))) {
-      newErrors.aadharNumber = "Aadhar number must be 12 digits"
-    }
-
     setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
+    setTouched(Object.fromEntries(FIELD_ORDER.map((f) => [f, true])))
+    return newErrors
+  }
+
+  const focusFirstError = (newErrors) => {
+    const first = FIELD_ORDER.find((field) => newErrors[field])
+    const node = first ? fieldRefs.current[first] : null
+    if (node) {
+      node.scrollIntoView({ behavior: "smooth", block: "center" })
+      if (typeof node.focus === "function") node.focus({ preventScroll: true })
+    }
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    if (!validate()) {
-      toast.error("Please fill all required fields correctly")
+    const newErrors = validate()
+    const errorCount = Object.keys(newErrors).length
+    if (errorCount) {
+      const firstField = FIELD_ORDER.find((field) => newErrors[field])
+      toast.error(errorCount === 1 ? newErrors[firstField] : `Please fix ${errorCount} fields marked in red`)
+      focusFirstError(newErrors)
       return
     }
 
@@ -205,15 +259,17 @@ export default function SignupStep1() {
       // Check vehicle availability before proceeding
       const vCheck = await deliveryAPI.checkVehicleAvailability(formData.vehicleNumber.trim())
       if (vCheck?.data?.success && !vCheck.data.isAvailable) {
-        setErrors(prev => ({ ...prev, vehicleNumber: "This vehicle is already registered with another partner" }))
+        const message = "This vehicle is already registered with another partner"
+        setErrors((prev) => ({ ...prev, vehicleNumber: message }))
         toast.error("Vehicle already registered")
+        focusFirstError({ vehicleNumber: message })
         setIsSubmitting(false)
         return
       }
 
       const details = {
-        name: formData.name.trim(),
-        phone: String(formData.phone || "").replace(/\D/g, "").slice(0, 15),
+        name: formData.name.trim().replace(/\s{2,}/g, " "),
+        phone: String(formData.phone || "").replace(/\D/g, "").slice(-10),
         countryCode: formData.countryCode || "+91",
         ref: String(formData.ref || "").trim() || "",
         email: formData.email?.trim() || "",
@@ -225,11 +281,13 @@ export default function SignupStep1() {
         vehicleNumber: formData.vehicleNumber.trim(),
         drivingLicenseNumber: formData.drivingLicenseNumber.trim().toUpperCase(),
         panNumber: formData.panNumber.trim().toUpperCase(),
-        aadharNumber: formData.aadharNumber.replace(/\s/g, "")
+        aadharNumber: formData.aadharNumber.replace(/\s/g, ""),
+        registrationToken: formData.registrationToken || "",
       }
       sessionStorage.setItem("deliverySignupDetails", JSON.stringify(details))
+      persistSignupProgress({ path: SIGNUP_DOCUMENTS_PATH, details })
       toast.success("Details saved")
-      navigate("/food/delivery/signup/documents")
+      navigate(SIGNUP_DOCUMENTS_PATH)
     } catch (error) {
       debugError("Error saving details:", error)
       toast.error("Failed to save. Please try again.")
@@ -238,13 +296,34 @@ export default function SignupStep1() {
     }
   }
 
+  const handleBack = () => {
+    // Leaving the first step abandons the registration: stop resuming it.
+    clearSignupProgress()
+    goBack()
+  }
+
+  const bindRef = (name) => (node) => {
+    fieldRefs.current[name] = node
+  }
+
+  const ErrorText = ({ name }) =>
+    errors[name] ? (
+      <p id={`${name}-error`} className="text-red-500 text-sm mt-1" role="alert">
+        {errors[name]}
+      </p>
+    ) : null
+
+  const phoneDigits = String(formData.phone || "").replace(/\D/g, "").slice(-10)
+
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className="min-h-screen bg-gray-100 text-gray-900" style={{ colorScheme: "light" }}>
       {/* Header */}
       <div className="bg-white px-4 py-3 flex items-center gap-4 border-b border-gray-200">
         <button
-          onClick={goBack}
+          type="button"
+          onClick={handleBack}
           className="p-2 hover:bg-gray-100 rounded-full transition-colors"
+          aria-label="Go back"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
@@ -255,26 +334,49 @@ export default function SignupStep1() {
       <div className="px-4 py-6">
         <div className="mb-6">
           <h2 className="text-xl font-bold text-gray-900 mb-2">Basic Details</h2>
-          <p className="text-sm text-gray-600">Please provide your information to continue</p>
+          <p className="text-sm text-gray-600">Please provide your information to continue. Fields marked * are required.</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          {/* Mobile number (verified by OTP; not editable here) */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Mobile Number <span className="text-red-500">*</span>
+            </label>
+            <input
+              ref={bindRef("phone")}
+              type="tel"
+              name="phone"
+              value={phoneDigits ? `+91 ${phoneDigits}` : ""}
+              readOnly
+              className={fieldClass(Boolean(errors.phone), "bg-gray-50")}
+              style={{ ...FIELD_STYLE, backgroundColor: "#f9fafb" }}
+              placeholder="Verified mobile number"
+            />
+            <ErrorText name="phone" />
+          </div>
+
           {/* Name */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Full Name <span className="text-red-500">*</span>
             </label>
             <input
+              ref={bindRef("name")}
               type="text"
               name="name"
               value={formData.name}
               onChange={handleChange}
+              onBlur={handleBlur}
               inputMode="text"
-              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ${errors.name ? "border-red-500" : "border-gray-300"
-                }`}
+              autoComplete="name"
+              maxLength={50}
+              aria-invalid={Boolean(errors.name)}
+              className={fieldClass(Boolean(errors.name))}
+              style={FIELD_STYLE}
               placeholder="Enter your full name"
             />
-            {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
+            <ErrorText name="name" />
           </div>
 
           {/* Email */}
@@ -283,19 +385,23 @@ export default function SignupStep1() {
               Email (Optional)
             </label>
             <input
+              ref={bindRef("email")}
               type="email"
               name="email"
               value={formData.email}
               onChange={handleChange}
+              onBlur={handleBlur}
               autoCapitalize="none"
               autoCorrect="off"
               autoComplete="email"
               inputMode="email"
-              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ${errors.email ? "border-red-500" : "border-gray-300"
-                }`}
+              maxLength={100}
+              aria-invalid={Boolean(errors.email)}
+              className={fieldClass(Boolean(errors.email))}
+              style={FIELD_STYLE}
               placeholder="Enter your email"
             />
-            {errors.email && <p className="text-red-500 text-sm mt-1">{errors.email}</p>}
+            <ErrorText name="email" />
           </div>
 
           {/* Address */}
@@ -304,15 +410,19 @@ export default function SignupStep1() {
               Address <span className="text-red-500">*</span>
             </label>
             <textarea
+              ref={bindRef("address")}
               name="address"
               value={formData.address}
               onChange={handleChange}
+              onBlur={handleBlur}
               rows={3}
-              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ${errors.address ? "border-red-500" : "border-gray-300"
-                }`}
-              placeholder="Enter your address"
+              maxLength={200}
+              aria-invalid={Boolean(errors.address)}
+              className={fieldClass(Boolean(errors.address))}
+              style={FIELD_STYLE}
+              placeholder="House no., street, area"
             />
-            {errors.address && <p className="text-red-500 text-sm mt-1">{errors.address}</p>}
+            <ErrorText name="address" />
           </div>
 
           {/* City and State */}
@@ -322,30 +432,38 @@ export default function SignupStep1() {
                 City <span className="text-red-500">*</span>
               </label>
               <input
+                ref={bindRef("city")}
                 type="text"
                 name="city"
                 value={formData.city}
                 onChange={handleChange}
-                className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ${errors.city ? "border-red-500" : "border-gray-300"
-                  }`}
+                onBlur={handleBlur}
+                maxLength={50}
+                aria-invalid={Boolean(errors.city)}
+                className={fieldClass(Boolean(errors.city))}
+                style={FIELD_STYLE}
                 placeholder="City"
               />
-              {errors.city && <p className="text-red-500 text-sm mt-1">{errors.city}</p>}
+              <ErrorText name="city" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 State <span className="text-red-500">*</span>
               </label>
               <input
+                ref={bindRef("state")}
                 type="text"
                 name="state"
                 value={formData.state}
                 onChange={handleChange}
-                className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ${errors.state ? "border-red-500" : "border-gray-300"
-                  }`}
+                onBlur={handleBlur}
+                maxLength={50}
+                aria-invalid={Boolean(errors.state)}
+                className={fieldClass(Boolean(errors.state))}
+                style={FIELD_STYLE}
                 placeholder="State"
               />
-              {errors.state && <p className="text-red-500 text-sm mt-1">{errors.state}</p>}
+              <ErrorText name="state" />
             </div>
           </div>
 
@@ -355,16 +473,21 @@ export default function SignupStep1() {
               Vehicle Type <span className="text-red-500">*</span>
             </label>
             <select
+              ref={bindRef("vehicleType")}
               name="vehicleType"
               value={formData.vehicleType}
               onChange={handleChange}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              onBlur={handleBlur}
+              aria-invalid={Boolean(errors.vehicleType)}
+              className={fieldClass(Boolean(errors.vehicleType))}
+              style={FIELD_STYLE}
             >
               <option value="bike">Bike</option>
               <option value="scooter">Scooter</option>
               <option value="bicycle">Bicycle</option>
               <option value="car">Car</option>
             </select>
+            <ErrorText name="vehicleType" />
           </div>
 
           {/* Vehicle Name */}
@@ -373,13 +496,19 @@ export default function SignupStep1() {
               Vehicle Name/Model (Optional)
             </label>
             <input
+              ref={bindRef("vehicleName")}
               type="text"
               name="vehicleName"
               value={formData.vehicleName}
               onChange={handleChange}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+              onBlur={handleBlur}
+              maxLength={40}
+              aria-invalid={Boolean(errors.vehicleName)}
+              className={fieldClass(Boolean(errors.vehicleName))}
+              style={FIELD_STYLE}
               placeholder="e.g., Honda Activa"
             />
+            <ErrorText name="vehicleName" />
           </div>
 
           {/* Vehicle Number */}
@@ -388,71 +517,93 @@ export default function SignupStep1() {
               Vehicle Number <span className="text-red-500">*</span>
             </label>
             <input
+              ref={bindRef("vehicleNumber")}
               type="text"
               name="vehicleNumber"
               value={formData.vehicleNumber}
               onChange={handleChange}
-              maxLength={10}
-              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ${errors.vehicleNumber ? "border-red-500" : "border-gray-300"
-                }`}
+              onBlur={handleBlur}
+              maxLength={11}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={Boolean(errors.vehicleNumber)}
+              className={fieldClass(Boolean(errors.vehicleNumber), "uppercase")}
+              style={FIELD_STYLE}
               placeholder="e.g., MH12AB1234"
             />
-            {errors.vehicleNumber && <p className="text-red-500 text-sm mt-1">{errors.vehicleNumber}</p>}
+            <ErrorText name="vehicleNumber" />
           </div>
 
-          {/* Driving License Number */}
+          {/* KYC: Driving License Number */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Driving License Number <span className="text-red-500">*</span>
             </label>
             <input
+              ref={bindRef("drivingLicenseNumber")}
               type="text"
               name="drivingLicenseNumber"
               value={formData.drivingLicenseNumber}
               onChange={handleChange}
+              onBlur={handleBlur}
               maxLength={16}
-              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 uppercase ${errors.drivingLicenseNumber ? "border-red-500" : "border-gray-300"
-                }`}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={Boolean(errors.drivingLicenseNumber)}
+              className={fieldClass(Boolean(errors.drivingLicenseNumber), "uppercase")}
+              style={FIELD_STYLE}
               placeholder="e.g., MH1220110012345"
             />
-            {errors.drivingLicenseNumber && <p className="text-red-500 text-sm mt-1">{errors.drivingLicenseNumber}</p>}
+            <ErrorText name="drivingLicenseNumber" />
           </div>
 
-          {/* PAN Number */}
+          {/* KYC: PAN Number */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               PAN Number <span className="text-red-500">*</span>
             </label>
             <input
+              ref={bindRef("panNumber")}
               type="text"
               name="panNumber"
               value={formData.panNumber}
               onChange={handleChange}
+              onBlur={handleBlur}
               maxLength={10}
-              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 uppercase ${errors.panNumber ? "border-red-500" : "border-gray-300"
-                }`}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={Boolean(errors.panNumber)}
+              className={fieldClass(Boolean(errors.panNumber), "uppercase")}
+              style={FIELD_STYLE}
               placeholder="ABCDE1234F"
             />
-            {errors.panNumber && <p className="text-red-500 text-sm mt-1">{errors.panNumber}</p>}
+            <ErrorText name="panNumber" />
           </div>
 
-          {/* Aadhar Number */}
+          {/* KYC: Aadhaar Number */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Aadhar Number <span className="text-red-500">*</span>
+              Aadhaar Number <span className="text-red-500">*</span>
             </label>
             <input
+              ref={bindRef("aadharNumber")}
               type="text"
               name="aadharNumber"
               value={formData.aadharNumber}
               onChange={handleChange}
+              onBlur={handleBlur}
               maxLength={12}
               inputMode="numeric"
-              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ${errors.aadharNumber ? "border-red-500" : "border-gray-300"
-                }`}
-              placeholder="123456789012"
+              autoComplete="off"
+              aria-invalid={Boolean(errors.aadharNumber)}
+              className={fieldClass(Boolean(errors.aadharNumber))}
+              style={FIELD_STYLE}
+              placeholder="12-digit Aadhaar number"
             />
-            {errors.aadharNumber && <p className="text-red-500 text-sm mt-1">{errors.aadharNumber}</p>}
+            <ErrorText name="aadharNumber" />
           </div>
 
           {/* Submit Button */}
@@ -471,5 +622,3 @@ export default function SignupStep1() {
     </div>
   )
 }
-
-

@@ -68,7 +68,8 @@ export const searchUnified = async (query = {}, options = {}) => {
     const dishTypeWhere = foodTypeWhereFromQuery(query);
 
     // 1. Base filter
-    const where = { status: 'approved', id: { in: reachIds } };
+    // QA #212: restaurants with no dish on the menu yet are not shown.
+    const where = { status: 'approved', id: { in: reachIds }, foodItems: { some: { approvalStatus: 'approved' } } };
     if (isVeg === 'true') where.pureVegRestaurant = true;
     // Filters from the URL are only applied when they are real numbers. A value
     // like `minRating=abc` used to reach the query as NaN, which the database

@@ -2013,6 +2013,10 @@ export const listApprovedRestaurants = async (query = {}) => {
     const fssaiFilter = await fssaiListingFilter();
     if (fssaiFilter) AND.push(fssaiFilter);
 
+    // QA #212: a restaurant with nothing on its menu yet is not listed: the
+    // customer could only open it to an empty page.
+    AND.push({ foodItems: { some: { approvalStatus: 'approved' } } });
+
     const where = { status: 'approved', ...(AND.length ? { AND } : {}) };
 
     const lat = toFiniteNumber(query.lat);

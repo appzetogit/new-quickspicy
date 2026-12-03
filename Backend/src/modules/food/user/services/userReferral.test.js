@@ -55,3 +55,22 @@ test('own, unknown and malformed codes are refused', async () => {
     await assert.rejects(applyReferralCode(u.id, 'abc'), /not valid/);
     await assert.rejects(applyReferralCode(u.id, 'f'.repeat(24)), /not valid/);
 });
+
+test('the friend who uses a code gets their own reward too, when one is set (122)', async () => {
+    await prisma.foodReferralSettings.update({ where: { id: settingsId }, data: { referralRewardReferee: 30 } });
+    try {
+        const referrer = await newUser();
+        const friend = await newUser();
+        const res = await applyReferralCode(friend.id, referrer.id);
+        assert.equal(res.reward, 50);
+        assert.equal(res.yourReward, 30);
+        const wallets = await prisma.wallet.findMany({
+            where: { entityType: 'user', entityId: { in: [referrer.id, friend.id] } },
+        });
+        const bal = (id) => Number(wallets.find((w) => w.entityId === id)?.balance ?? NaN);
+        assert.equal(bal(referrer.id), 50);
+        assert.equal(bal(friend.id), 30);
+    } finally {
+        await prisma.foodReferralSettings.update({ where: { id: settingsId }, data: { referralRewardReferee: 0 } });
+    }
+});

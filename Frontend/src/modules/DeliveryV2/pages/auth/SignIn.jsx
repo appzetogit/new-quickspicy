@@ -4,8 +4,12 @@ import { deliveryAPI } from "@food/api"
 import { clearModuleAuth } from "@food/utils/auth"
 import { useCompanyName } from "@food/hooks/useCompanyName"
 import { motion, AnimatePresence } from "framer-motion"
-import { Bike, Loader2, AlertCircle } from "lucide-react"
+import { Loader2, AlertCircle } from "lucide-react"
 import { Button } from "@food/components/ui/button"
+import { clearSignupProgress, getSignupResumePath } from "../../utils/signupPersistence"
+
+// QA #15: show the Quick Spicy app logo on the rider login screen.
+const BRAND_LOGO = "/brand/logo-mark.svg"
 
 export default function DeliverySignIn() {
   const companyName = useCompanyName()
@@ -18,6 +22,13 @@ export default function DeliverySignIn() {
   const [error, setError] = useState("")
   const [isSending, setIsSending] = useState(false)
   const [keyboardInset, setKeyboardInset] = useState(0)
+
+  // QA #211: the app was restarted mid-registration (Android can kill it while
+  // the camera is open) -- carry on from the registration step instead.
+  useEffect(() => {
+    const resumePath = getSignupResumePath()
+    if (resumePath) navigate(resumePath, { replace: true })
+  }, [navigate])
 
   useEffect(() => {
     const stored = sessionStorage.getItem("deliveryAuthData")
@@ -69,6 +80,8 @@ export default function DeliverySignIn() {
     try {
       setIsSending(true)
       clearModuleAuth("delivery")
+      // A new sign-in starts over; OTP marks registration again if it is needed.
+      clearSignupProgress()
       await deliveryAPI.sendOTP(fullPhone, "login")
       sessionStorage.setItem("deliveryAuthData", JSON.stringify({
         method: "phone",
@@ -107,8 +120,13 @@ export default function DeliverySignIn() {
           transition={{ duration: 0.6, ease: "easeOut" }}
           className="relative z-10 flex flex-col items-center gap-4"
         >
-          <div className="w-20 h-20 bg-white rounded-3xl flex items-center justify-center shadow-xl transform -rotate-12 border-4 border-white/30">
-            <Bike className="w-10 h-10 text-[#00B761] rotate-12" />
+          <div className="w-24 h-24 bg-white rounded-3xl flex items-center justify-center shadow-xl border-4 border-white/30 p-3">
+            <img
+              src={BRAND_LOGO}
+              alt={`${companyName || "Quick Spicy"} logo`}
+              className="w-full h-full object-contain"
+              draggable={false}
+            />
           </div>
           <div className="text-center text-white">
             <h1 className="font-black text-3xl tracking-tighter leading-none mb-1 italic">

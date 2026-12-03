@@ -12,6 +12,7 @@ export default function ReferralSettings() {
   const [saving, setSaving] = useState(false)
   const [settings, setSettings] = useState({
     referralRewardUser: "",
+    referralRewardReferee: "",
     referralRewardDelivery: "",
     referralLimitUser: "",
     referralLimitDelivery: "",
@@ -27,6 +28,7 @@ export default function ReferralSettings() {
       if (res?.data?.success && s) {
         setSettings({
           referralRewardUser: s.referralRewardUser ?? "",
+          referralRewardReferee: s.referralRewardReferee ?? "",
           referralRewardDelivery: s.referralRewardDelivery ?? "",
           referralLimitUser: s.referralLimitUser ?? "",
           referralLimitDelivery: s.referralLimitDelivery ?? "",
@@ -36,6 +38,7 @@ export default function ReferralSettings() {
       } else {
         setSettings({
           referralRewardUser: "",
+          referralRewardReferee: "",
           referralRewardDelivery: "",
           referralLimitUser: "",
           referralLimitDelivery: "",
@@ -60,6 +63,7 @@ export default function ReferralSettings() {
       setSaving(true)
       const body = {
         referralRewardUser: settings.referralRewardUser === "" ? 0 : Number(settings.referralRewardUser),
+        referralRewardReferee: settings.referralRewardReferee === "" ? 0 : Number(settings.referralRewardReferee),
         referralRewardDelivery: settings.referralRewardDelivery === "" ? 0 : Number(settings.referralRewardDelivery),
         referralLimitUser: settings.referralLimitUser === "" ? 0 : Number(settings.referralLimitUser),
         referralLimitDelivery: settings.referralLimitDelivery === "" ? 0 : Number(settings.referralLimitDelivery),
@@ -74,6 +78,7 @@ export default function ReferralSettings() {
         if (saved) {
           setSettings({
             referralRewardUser: saved.referralRewardUser ?? "",
+            referralRewardReferee: saved.referralRewardReferee ?? "",
             referralRewardDelivery: saved.referralRewardDelivery ?? "",
             referralLimitUser: saved.referralLimitUser ?? "",
             referralLimitDelivery: saved.referralLimitDelivery ?? "",
@@ -163,6 +168,18 @@ export default function ReferralSettings() {
                   className="w-full border border-slate-200 rounded-lg px-3 py-2"
                   placeholder="e.g. 50"
                 />
+                <p className="text-xs text-slate-500 mt-1">Paid to the customer who shared the code.</p>
+                <label className="block text-sm text-slate-600 mb-1 mt-3">New customer reward (₹)</label>
+                <input
+                  value={settings.referralRewardReferee}
+                  onChange={onChange("referralRewardReferee")}
+                  inputMode="numeric"
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2"
+                  placeholder="e.g. 25"
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  Paid to the new customer's wallet when they use a friend's code. 0 gives them nothing.
+                </p>
                 <label className="block text-sm text-slate-600 mb-1 mt-3">Max credits per referrer</label>
                 <input
                   value={settings.referralLimitUser}

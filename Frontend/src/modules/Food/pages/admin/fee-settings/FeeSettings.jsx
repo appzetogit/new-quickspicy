@@ -342,6 +342,11 @@ export default function FeeSettings() {
 
   // Save fee settings (main button)
   const handleSaveFeeSettings = async () => {
+    // QA #36/#39: a range typed into the form (or an open edit) was dropped by
+    // this button, which saved only the ranges already in the table, so the
+    // range "would not add / edit". Apply it as part of the save instead.
+    if (editingRangeIndex !== null) return handleSaveEditRange()
+    if (String(newRange.max ?? '').trim() !== '') return handleAddRange()
     await saveSettings(feeSettings)
   }
 
@@ -837,7 +842,7 @@ export default function FeeSettings() {
                         min="0"
                         step="0.1"
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all"
-                        placeholder="5"
+                        placeholder="e.g. 5"
                       />
                     </div>
                     <div>
@@ -929,7 +934,7 @@ export default function FeeSettings() {
                     min="0"
                     step="1"
                     className={feeInputClass("platformFee")}
-                    placeholder="5"
+                    placeholder="e.g. 5"
                   />
                   <p className="text-xs text-slate-500">
                     Platform service fee per order
@@ -952,7 +957,7 @@ export default function FeeSettings() {
                     min="0"
                     step="1"
                     className={feeInputClass("quickDeliveryFee")}
-                    placeholder="15"
+                    placeholder="e.g. 15"
                   />
                   <p className="text-xs text-slate-500">
                     Extra amount charged when the customer picks Quick delivery at checkout. It is added to the order total and shown in the bill as "Quick Mode"; the rider pay does not change.
@@ -1001,7 +1006,7 @@ export default function FeeSettings() {
                         min="0"
                         step="1"
                         className={feeInputClass("codMaxOrderValue")}
-                        placeholder="2000"
+                        placeholder="Blank = 2000"
                       />
                       <p className="text-xs text-slate-500">
                         Cash on Delivery is hidden for orders at or above this amount, in every zone.
@@ -1021,7 +1026,7 @@ export default function FeeSettings() {
                         max="999"
                         step="1"
                         className={feeInputClass("maxItemQuantity")}
-                        placeholder="50"
+                        placeholder="e.g. 50"
                       />
                       <p className="text-xs text-slate-500">
                         Customers can't add more of one dish than this (1–999), in every zone.
@@ -1044,7 +1049,7 @@ export default function FeeSettings() {
                     max="100"
                     step="0.1"
                     className={feeInputClass("gstRate")}
-                    placeholder="5"
+                    placeholder="e.g. 5"
                   />
                   <p className="text-xs text-slate-500">
                     GST on the food only (after discount). Not charged on the delivery fee or platform fee.

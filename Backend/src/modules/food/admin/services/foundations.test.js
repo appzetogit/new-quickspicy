@@ -143,6 +143,11 @@ test('the search endpoint filters by vertical end to end', async () => {
         deliveryRadiusKm: 10,
         isAcceptingOrders: true,
     });
+    // A restaurant with an empty menu is not listed (QA #212).
+    const dish = await prisma.foodItem.create({
+        data: { restaurantId: restaurant.id, name: `Zzq Dish ${stamp}`, price: 100, approvalStatus: 'approved' },
+    });
+    created.foods.push(dish.id);
     const { vertical } = await verticals.createVertical({ name: `Search Vertical ${stamp}` });
     created.verticals.push(vertical.id);
 

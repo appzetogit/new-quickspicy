@@ -257,6 +257,8 @@ test('outlets: linking, the other outlets list, and unlinking dissolves a pair',
     const one = await makeRestaurant('Outlet One');
     const two = await makeRestaurant('Outlet Two');
     const three = await makeRestaurant('Outlet Three');
+    // A restaurant with an empty menu is not listed (QA #212).
+    await makeFood(one, 'Qzoutlet Dish', 100);
 
     assert.deepEqual((await getOtherOutlets(one.id, at)).outlets, [], 'standalone: none');
     const linked = await linkOutlets(one.id, { outletIds: [two.id, three.id] });

@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
+import { isModuleAuthenticated } from "@food/utils/auth"
 import { useState, useEffect } from "react"
 import { ArrowLeft, Lock, Loader2, Mail, Phone, MessageSquare, Clock, ShieldCheck } from "lucide-react"
 import { motion } from "framer-motion"
@@ -7,6 +8,23 @@ import api from "@food/api"
 
 export default function RestaurantCMSPage({ endpoint, title: defaultTitle, module = "RESTAURANT" }) {
   const navigate = useNavigate()
+  const location = useLocation()
+
+  // navigate(-1) on a page opened first (deep link, new tab, app relaunch)
+  // left the app and showed a blank page. Go to the page that linked here,
+  // or a sensible home, instead.
+  const handleBack = () => {
+    if ((window.history.state?.idx ?? 0) > 0) {
+      navigate(-1)
+      return
+    }
+    const backTo = location.state?.backTo
+    if (typeof backTo === "string" && backTo.startsWith("/food/restaurant")) {
+      navigate(backTo, { replace: true })
+      return
+    }
+    navigate(isModuleAuthenticated("restaurant") ? "/food/restaurant/explore" : "/food/restaurant/login", { replace: true })
+  }
   const [loading, setLoading] = useState(true)
   const [pageData, setPageData] = useState({
     title: defaultTitle,
@@ -78,7 +96,8 @@ export default function RestaurantCMSPage({ endpoint, title: defaultTitle, modul
           <Button 
             variant="ghost" 
             size="icon" 
-            onClick={() => navigate(-1)}
+            onClick={handleBack}
+            aria-label="Go back"
             className="h-10 w-10 rounded-full hover:bg-gray-100 transition-all active:scale-95"
           >
             <ArrowLeft className="h-6 w-6 text-gray-900" />

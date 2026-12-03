@@ -817,6 +817,10 @@ export default function Inventory() {
   const [showTimePicker, setShowTimePicker] = useState(false)
   const [restaurantProfile, setRestaurantProfile] = useState(null)
   const isPureVegRestaurant = restaurantProfile?.pureVegRestaurant === true
+  // A pure veg restaurant may only add veg add-ons (QA #27).
+  const addonTypeOptions = isPureVegRestaurant
+    ? ADDON_TYPE_OPTIONS.filter((option) => option.value === "veg")
+    : ADDON_TYPE_OPTIONS
   const [stockRules, setStockRules] = useState(() => {
     try {
       if (typeof window === "undefined") return {}
@@ -1423,8 +1427,14 @@ export default function Inventory() {
   )
 
   const activeFilterOptions = useMemo(
-    () => (activeTab === "add-ons" ? ADDON_FILTER_OPTIONS : MENU_FILTER_OPTIONS),
-    [activeTab]
+    () => {
+      if (activeTab === "add-ons") return ADDON_FILTER_OPTIONS
+      // A pure veg restaurant has no non-veg dishes, so that filter is always empty (QA #14).
+      return isPureVegRestaurant
+        ? MENU_FILTER_OPTIONS.filter((option) => option.value !== "non-veg")
+        : MENU_FILTER_OPTIONS
+    },
+    [activeTab, isPureVegRestaurant]
   )
 
   useEffect(() => {
@@ -2228,6 +2238,26 @@ export default function Inventory() {
                               placeholder="0.00"
                             />
                           </div>
+                          {/* The desktop form had no type picker, so every add-on saved as veg. */}
+                          <div className="md:col-span-2">
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Type *</label>
+                            <div className="flex gap-2">
+                              {addonTypeOptions.map((option) => (
+                                <button
+                                  key={option.value}
+                                  type="button"
+                                  onClick={() => setAddonFoodType(option.value)}
+                                  className={`rounded-md border px-4 py-2 text-sm font-medium transition-colors ${
+                                    addonFoodType === option.value
+                                      ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                                      : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                                  }`}
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                           <div className="md:col-span-2">
                             <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
                             <textarea
@@ -2475,11 +2505,8 @@ export default function Inventory() {
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Type *</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(isPureVegRestaurant
-                          ? ADDON_TYPE_OPTIONS.filter((option) => option.value === "veg")
-                          : ADDON_TYPE_OPTIONS
-                        ).map((option) => {
+                      <div className={`grid gap-2 ${addonTypeOptions.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
+                        {addonTypeOptions.map((option) => {
                           const active = addonFoodType === option.value
                           return (
                             <button

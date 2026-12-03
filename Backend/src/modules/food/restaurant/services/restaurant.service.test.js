@@ -34,7 +34,8 @@ const FAR = { lat: HERE.lat - 20, lng: HERE.lng - 20 };
 const created = { restaurants: [], offers: [], zones: [], invoices: [] };
 const stamp = () => `${Date.now()}${Math.floor(performance.now() * 1000) % 1000}`;
 
-const makeRestaurant = async (overrides = {}) => {
+// One approved dish by default: a restaurant with an empty menu is not listed (QA #212).
+const makeRestaurant = async ({ noItems = false, ...overrides } = {}) => {
     const restaurant = await prisma.foodRestaurant.create({
         data: {
             restaurantName: `Feed Test ${stamp()}`,
@@ -45,6 +46,11 @@ const makeRestaurant = async (overrides = {}) => {
         },
     });
     created.restaurants.push(restaurant.id);
+    if (!noItems) {
+        await prisma.foodItem.create({
+            data: { restaurantId: restaurant.id, name: 'Test Dish', price: 100, approvalStatus: 'approved' },
+        });
+    }
     return restaurant;
 };
 
@@ -62,6 +68,7 @@ test.after(async () => {
     await prisma.foodRestaurantOutletTimings.deleteMany({
         where: { restaurantId: { in: created.restaurants } },
     });
+    await prisma.foodItem.deleteMany({ where: { restaurantId: { in: created.restaurants } } });
     await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
     await prisma.foodZone.deleteMany({ where: { id: { in: created.zones } } });
     await prisma.$disconnect();
@@ -76,6 +83,21 @@ test('the feed lists approved restaurants and hides the rest', async () => {
 
     assert.ok(ids.has(open.id));
     assert.ok(!ids.has(pending.id), 'an unapproved restaurant is not public');
+});
+
+test('a restaurant with no approved dish is not listed (212)', async () => {
+    const empty = await makeRestaurant({ noItems: true, latitude: HERE.lat, longitude: HERE.lng });
+    const pendingOnly = await makeRestaurant({ noItems: true, latitude: HERE.lat, longitude: HERE.lng });
+    await prisma.foodItem.create({
+        data: { restaurantId: pendingOnly.id, name: 'Waiting Dish', price: 100, approvalStatus: 'pending' },
+    });
+    const withMenu = await makeRestaurant({ latitude: HERE.lat, longitude: HERE.lng });
+
+    const { restaurants } = await listApprovedRestaurants({ lat: HERE.lat, lng: HERE.lng, limit: 1000 });
+    const ids = new Set(restaurants.map((r) => r.id));
+    assert.ok(ids.has(withMenu.id));
+    assert.ok(!ids.has(empty.id), 'no dishes: not listed');
+    assert.ok(!ids.has(pendingOnly.id), 'only a dish still in review: not listed');
 });
 
 test('a radius search returns only what is inside it, with a distance', async () => {

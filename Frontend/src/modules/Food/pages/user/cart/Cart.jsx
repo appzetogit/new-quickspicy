@@ -478,6 +478,19 @@ export default function Cart() {
     })
   }, [addons, vegMode])
 
+  // Add-ons were listed in among the dishes with nothing to tell them apart
+  // (QA #114): show them as their own group, each with its name, qty and price.
+  const addonIdSet = useMemo(
+    () => new Set((Array.isArray(addons) ? addons : []).map((addon) => String(addon?.id || addon?._id || ""))),
+    [addons],
+  )
+  const isAddonLine = useCallback(
+    (item) => item?.isAddon === true || addonIdSet.has(String(item?.itemId || item?.id || "")),
+    [addonIdSet],
+  )
+  const cartDishLines = useMemo(() => cart.filter((item) => !isAddonLine(item)), [cart, isAddonLine])
+  const cartAddonLines = useMemo(() => cart.filter((item) => isAddonLine(item)), [cart, isAddonLine])
+
   // Fee settings from database (used for platform fee and GST fallback only)
   const [feeSettings, setFeeSettings] = useState({
     deliveryFee: 0,
@@ -1251,12 +1264,17 @@ export default function Cart() {
             ? response.data.data.items
             : []
           if (resolvedItems.length > 0) {
+            // Keyed by dish + portion: two variants of one dish are two lines
+            // with one itemId, and keying by itemId alone gave both the same price.
+            const priceKey = (itemId, variantId) => `${String(itemId || "")}::${String(variantId || "")}`
             const priceById = new Map(
-              resolvedItems.map((item) => [String(item.itemId), item]),
+              resolvedItems.map((item) => [priceKey(item.itemId, item.variantId), item]),
             )
             const nextCart = cart.map((cartItem) => {
               const itemId = String(cartItem.itemId || cartItem.id || "")
-              const resolved = priceById.get(itemId)
+              const resolved =
+                priceById.get(priceKey(itemId, cartItem.variantId)) ||
+                (!cartItem.variantId ? priceById.get(priceKey(itemId, "")) : null)
               if (!resolved) return cartItem
 
               const nextPrice = Number(resolved.price)
@@ -2697,8 +2715,14 @@ export default function Cart() {
               {/* Cart Items */}
               <div className="bg-white dark:bg-[#1a1a1a] px-4 md:px-6 py-4 md:py-5 rounded-2xl md:rounded-3xl shadow-sm border border-slate-100 dark:border-gray-800">
                 <div className="space-y-3 md:space-y-4">
-                  {cart.map((item) => (
-                    <div key={item.id} className="flex items-start gap-3 md:gap-4">
+                  {[...cartDishLines, ...cartAddonLines].map((item, lineIndex) => (
+                    <Fragment key={item.id}>
+                    {lineIndex === cartDishLines.length && cartAddonLines.length > 0 && (
+                      <p className={`text-[11px] font-bold uppercase tracking-[0.14em] text-gray-400 ${cartDishLines.length > 0 ? "pt-3 border-t border-dashed border-gray-200 dark:border-gray-800" : ""}`}>
+                        Add-ons
+                      </p>
+                    )}
+                    <div className="flex items-start gap-3 md:gap-4">
                       {/* Veg / Egg / Non-veg indicator */}
                       <div
                         className="w-4 h-4 md:w-5 md:h-5 border-2 flex items-center justify-center mt-1 flex-shrink-0"
@@ -2714,6 +2738,32 @@ export default function Cart() {
                         <p className="text-sm md:text-base font-medium text-gray-800 dark:text-gray-200 leading-tight">{item.name}</p>
                         {item.variantName ? (
                           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{item.variantName}</p>
+                        ) : null}
+                        {isAddonLine(item) ? (
+                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
+                            Add-on · {RUPEE_SYMBOL}{Number(item.price || 0).toFixed(0)} × {item.quantity || 1}
+                          </p>
+                        ) : null}
+                        {/* Add-ons attached to this dish, one per line, not one joined string. */}
+                        {Array.isArray(item.addons) && item.addons.length > 0 ? (
+                          <ul className="mt-1 space-y-0.5">
+                            {item.addons.map((addon, addonIndex) => {
+                              const addonName = typeof addon === "string" ? addon : addon?.name
+                              const addonQty = Number(addon?.quantity) > 0 ? Number(addon.quantity) : 1
+                              const addonPrice = Number(addon?.price)
+                              return (
+                                <li
+                                  key={`${item.id}-addon-${addon?.addonId || addon?.id || addonName || addonIndex}`}
+                                  className="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400 tabular-nums"
+                                >
+                                  <span className="min-w-0 truncate">+ {addonName || "Add-on"} × {addonQty * (item.quantity || 1)}</span>
+                                  {Number.isFinite(addonPrice) && addonPrice > 0 ? (
+                                    <span className="shrink-0">{RUPEE_SYMBOL}{(addonPrice * addonQty * (item.quantity || 1)).toFixed(0)}</span>
+                                  ) : null}
+                                </li>
+                              )
+                            })}
+                          </ul>
                         ) : null}
                       </div>
 
@@ -2765,6 +2815,7 @@ export default function Cart() {
                         </div>
                       </div>
                     </div>
+                    </Fragment>
                   ))}
                 </div>
 
@@ -2870,6 +2921,7 @@ export default function Cart() {
 
                                 addToCart({
                                   id: addon.id,
+                                  isAddon: true,
                                   name: addon.name,
                                   price: addon.price,
                                   image: addon.image || (addon.images && addon.images[0]) || "",
@@ -3755,7 +3807,7 @@ export default function Cart() {
                           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-gray-900 dark:text-white">'{appliedCoupon.code}' applied</p>
+                          <p className="text-sm font-bold text-gray-900 dark:text-white break-all">'{appliedCoupon.code}' applied</p>
                           <p className="text-xs text-emerald-600 mt-0.5">
                             You saved {RUPEE_SYMBOL}{discount.toFixed(0)} on this order
                           </p>
@@ -3779,7 +3831,9 @@ export default function Cart() {
                         value={manualCouponCode}
                         onChange={(e) => setManualCouponCode(e.target.value.toUpperCase())}
                         placeholder="Enter coupon code"
-                        className="flex-1 h-11 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#111111] px-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:border-[#E64100]"
+                        // min-w-0: a flex input keeps its ~20ch intrinsic width, which pushed
+                        // Apply off a 375px screen (QA #35).
+                        className="flex-1 min-w-0 w-full h-11 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#111111] px-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:border-[#E64100]"
                       />
                       <button
                         type="button"
@@ -3823,7 +3877,7 @@ export default function Cart() {
                                   <p className="text-sm font-bold text-gray-900 dark:text-white">
                                     {coupon.discountDisplay || `Save ${RUPEE_SYMBOL}${coupon.discount}`}
                                   </p>
-                                  <p className="text-xs text-gray-500 mt-0.5">Use code '{coupon.code}'</p>
+                                  <p className="text-xs text-gray-500 mt-0.5 break-all">Use code '{coupon.code}'</p>
                                   {coupon.customerGroup === "new" ? (
                                     <p className="text-[11px] text-[#E64100] mt-1">First-time users only</p>
                                   ) : isLocked ? (

@@ -81,6 +81,11 @@ test.before(async () => {
     });
     created.foods.push(food.id);
     foodId = food.id;
+    // A restaurant with an empty menu is not listed (QA #212).
+    const offDish = await prisma.foodItem.create({
+        data: { restaurantId: offKitchen.id, name: `${tag} Off Dish`, price: 100, approvalStatus: 'approved' },
+    });
+    created.foods.push(offDish.id);
     user = await prisma.foodUser.create({ data: { name: `${tag} Arman`, phone: uniquePhone('7') } });
     created.users.push(user.id);
     rider = await prisma.foodDeliveryPartner.create({ data: { name: `${tag} Rider`, phone: uniquePhone('6'), status: 'approved' } });

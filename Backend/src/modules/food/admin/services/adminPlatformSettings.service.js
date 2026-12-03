@@ -194,6 +194,7 @@ const serializeReferralSettings = (doc) =>
             ...doc,
             referralRewardUser: Number(doc.referralRewardUser),
             referralRewardDelivery: Number(doc.referralRewardDelivery),
+            referralRewardReferee: Number(doc.referralRewardReferee ?? 0),
         }
         : null;
 
@@ -215,6 +216,7 @@ export async function upsertReferralSettings(body = {}) {
     if (body.referralRewardDelivery !== undefined) {
         data.referralRewardDelivery = nonNegative(body.referralRewardDelivery);
     }
+    if (body.referralRewardReferee !== undefined) data.referralRewardReferee = nonNegative(body.referralRewardReferee);
     if (body.referralLimitUser !== undefined) data.referralLimitUser = nonNegative(body.referralLimitUser);
     if (body.referralLimitDelivery !== undefined) {
         data.referralLimitDelivery = nonNegative(body.referralLimitDelivery);

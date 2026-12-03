@@ -43,6 +43,8 @@ const buildStats = ({ user, wallet, settingsDoc }) => ({
     referralCount: Number(user?.referralCount) || 0,
     totalReferralEarnings: Number(wallet?.referralEarnings) || 0,
     rewardAmount: Math.max(0, Number(settingsDoc?.referralRewardUser) || 0),
+    // What a friend who uses this customer's code gets.
+    friendRewardAmount: Math.max(0, Number(settingsDoc?.referralRewardReferee) || 0),
     referralLimit: Math.max(0, Number(settingsDoc?.referralLimitUser) || 0),
 });
 
@@ -143,5 +145,5 @@ export const applyReferralCode = async (userId, code) => {
         }
     }
     if (!result.applied) throw new ValidationError(APPLY_MESSAGES[result.reason] || 'Referral code could not be applied');
-    return { applied: true, reward: result.reward };
+    return { applied: true, reward: result.reward, yourReward: result.refereeReward || 0 };
 };

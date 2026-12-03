@@ -423,7 +423,14 @@ export default function OTP() {
                           if (nameError) setNameError("")
                         }}
                         disabled={isLoading}
-                        placeholder="e.g. Aman Kuril"
+                        // A sample person's name read as a prefilled value, and the
+                        // WebView autofilled a previous tester's saved name (QA #4):
+                        // neutral hint, autofill off.
+                        name="qs-signup-display-name"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="Enter your full name"
                         className="h-16 bg-transparent border-0 ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-xl font-black placeholder:text-zinc-300 dark:placeholder:text-zinc-700 px-6"
                       />
                     </div>

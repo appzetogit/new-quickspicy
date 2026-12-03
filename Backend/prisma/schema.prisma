@@ -2602,6 +2602,9 @@ model FoodReferralSettings {
   referralRewardDelivery Decimal @default(0) @db.Decimal(14, 2)
   referralLimitUser      Int     @default(0)
   referralLimitDelivery  Int     @default(0)
+  /// What the new customer who uses a friend's code gets in their wallet
+  /// (referralRewardUser is what the friend who shared it gets). 0 = nothing.
+  referralRewardReferee  Decimal @default(0) @db.Decimal(14, 2)
 
   /// Invite link templates. Put {code} where the referral code belongs; if omitted,
   /// ?ref=<code> is appended. Blank shares the bare code instead.

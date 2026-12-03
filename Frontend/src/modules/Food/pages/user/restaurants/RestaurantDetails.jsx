@@ -165,6 +165,24 @@ function RestaurantDetailsContent() {
     return quantities[lineItemId] || 0
   }
 
+  // A dish with portions is one cart line per variant. The card showed and
+  // stepped only the first variant, so a second portion could never be added
+  // (QA #34): the card counts every portion, and its + opens the portion
+  // picker instead of repeating the same one.
+  const getDishTotalQuantity = (item) => {
+    const variants = getFoodVariants(item)
+    if (variants.length === 0) return getDishQuantity(item)
+    return variants.reduce(
+      (sum, variant) => sum + (quantities[getLineItemIdForDish(item, variant)] || 0),
+      0,
+    )
+  }
+
+  const getVariantsInCart = (item) =>
+    getFoodVariants(item).filter(
+      (variant) => (quantities[getLineItemIdForDish(item, variant)] || 0) > 0,
+    )
+
   const isVegDish = (item) => {
     if (!item || typeof item !== "object") return false
     if (item.isVeg === true) return true
@@ -575,6 +593,7 @@ function RestaurantDetailsContent() {
             // FSSAI number and the end-of-menu notes (taxes, packing, nutrition) from the API.
             fssaiNumber: actualRestaurant?.fssaiNumber || apiRestaurant?.fssaiNumber || actualRestaurant?.onboarding?.step3?.fssai?.registrationNumber || null,
             menuFooter: actualRestaurant?.menuFooter || apiRestaurant?.menuFooter || null,
+            pureVegRestaurant: (actualRestaurant?.pureVegRestaurant ?? apiRestaurant?.pureVegRestaurant) === true,
             // Card tags (Bestseller, Popular, ...): every one, and the old single tag.
             highlightBadgesInfo: actualRestaurant?.highlightBadgesInfo || apiRestaurant?.highlightBadgesInfo || [],
             highlightBadgeInfo: actualRestaurant?.highlightBadgeInfo || apiRestaurant?.highlightBadgeInfo || null,
@@ -1396,15 +1415,30 @@ function RestaurantDetailsContent() {
 
   const activeFilterCount = getActiveFilterCount()
 
+  // A pure-veg restaurant has nothing to show under Egg / Non-veg (QA #32):
+  // the restaurant's own flag, or a loaded menu with only Veg items.
+  const isPureVegRestaurant = useMemo(() => {
+    if (restaurant?.pureVegRestaurant === true) return true
+    const sections = Array.isArray(restaurant?.menuSections) ? restaurant.menuSections : []
+    const items = sections.flatMap((section) => [
+      ...(Array.isArray(section?.items) ? section.items : []),
+      ...(Array.isArray(section?.subsections)
+        ? section.subsections.flatMap((sub) => (Array.isArray(sub?.items) ? sub.items : []))
+        : []),
+    ])
+    return items.length > 0 && items.every((item) => item?.foodType === "Veg")
+  }, [restaurant?.pureVegRestaurant, restaurant?.menuSections])
+  const hideNonVegFilters = vegMode || isPureVegRestaurant
+
   useEffect(() => {
-    if (!vegMode) return
+    if (!hideNonVegFilters) return
     setFilters((prev) => (
-      // Veg mode is Veg only: Egg and Non-veg filters make no sense under it.
+      // Veg mode / a pure-veg menu is Veg only: Egg and Non-veg filters make no sense under it.
       prev.vegNonVeg === "non-veg" || prev.vegNonVeg === "egg"
         ? { ...prev, vegNonVeg: null }
         : prev
     ))
-  }, [vegMode])
+  }, [hideNonVegFilters])
 
   useEffect(() => {
     if (typeof window === "undefined" || !slug) return
@@ -1663,11 +1697,35 @@ function RestaurantDetailsContent() {
   }
 
   const handleAddButtonClick = (item, event) => {
-    if (hasFoodVariants(item) && getDishQuantity(item) === 0) {
+    if (hasFoodVariants(item) && getDishTotalQuantity(item) === 0) {
       handleItemClick(item)
       return
     }
     updateItemQuantity(item, 1, event)
+  }
+
+  const handleCardIncrement = (item, event) => {
+    if (getFoodVariants(item).length > 1) {
+      handleItemClick(item)
+      return
+    }
+    const variant = getFoodVariants(item)[0] || null
+    updateItemQuantity(item, getDishQuantity(item) + 1, event, variant)
+  }
+
+  const handleCardDecrement = (item, event) => {
+    if (!hasFoodVariants(item)) {
+      updateItemQuantity(item, Math.max(0, getDishQuantity(item) - 1), event)
+      return
+    }
+    const inCart = getVariantsInCart(item)
+    if (inCart.length === 1) {
+      const variant = inCart[0]
+      updateItemQuantity(item, Math.max(0, getDishQuantity(item, variant.id) - 1), event, variant)
+      return
+    }
+    // Several portions in the cart: let the user pick which one to remove.
+    handleItemClick(item)
   }
 
   // Helper function to calculate final price after discount
@@ -2336,7 +2394,7 @@ function RestaurantDetailsContent() {
               <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: "#16a34a" }} />
               Veg
             </button>
-            {!vegMode && (
+            {!hideNonVegFilters && (
               <button
                 type="button"
                 onClick={() =>
@@ -2355,7 +2413,7 @@ function RestaurantDetailsContent() {
                 Egg
               </button>
             )}
-            {!vegMode && (
+            {!hideNonVegFilters && (
               <button
                 type="button"
                 onClick={() =>
@@ -2562,7 +2620,7 @@ function RestaurantDetailsContent() {
                   {isExpanded && sectionItems.length > 0 && (
                     <div className="space-y-3">
                       {sectionItems.map((item) => {
-                        const quantity = getDishQuantity(item)
+                        const quantity = getDishTotalQuantity(item)
                         // Determine veg/non-veg based on foodType
                         const isVeg = item.foodType === "Veg"
 
@@ -2691,7 +2749,7 @@ function RestaurantDetailsContent() {
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       if (!shouldShowGrayscale) {
-                                        updateItemQuantity(item, Math.max(0, quantity - 1), e)
+                                        handleCardDecrement(item, e)
                                       }
                                     }}
                                     disabled={shouldShowGrayscale}
@@ -2704,7 +2762,7 @@ function RestaurantDetailsContent() {
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       if (!shouldShowGrayscale) {
-                                        updateItemQuantity(item, quantity + 1, e)
+                                        handleCardIncrement(item, e)
                                       }
                                     }}
                                     disabled={shouldShowGrayscale}
@@ -2782,7 +2840,7 @@ function RestaurantDetailsContent() {
                             {isSubsectionExpanded && subsectionItems.length > 0 && (
                               <div className="space-y-3">
                                 {subsectionItems.map((item) => {
-                                  const quantity = getDishQuantity(item)
+                                  const quantity = getDishTotalQuantity(item)
                                   // Determine veg/non-veg based on foodType
                                   const isVeg = item.foodType === "Veg"
 
@@ -2911,7 +2969,7 @@ function RestaurantDetailsContent() {
                                               onClick={(e) => {
                                                 e.stopPropagation()
                                                 if (!shouldShowGrayscale) {
-                                                  updateItemQuantity(item, Math.max(0, quantity - 1), e)
+                                                  handleCardDecrement(item, e)
                                                 }
                                               }}
                                               disabled={shouldShowGrayscale}
@@ -2924,7 +2982,7 @@ function RestaurantDetailsContent() {
                                               onClick={(e) => {
                                                 e.stopPropagation()
                                                 if (!shouldShowGrayscale) {
-                                                  updateItemQuantity(item, quantity + 1, e)
+                                                  handleCardIncrement(item, e)
                                                 }
                                               }}
                                               disabled={shouldShowGrayscale}
@@ -3239,7 +3297,7 @@ function RestaurantDetailsContent() {
                           <div className="h-4 w-4 rounded-full" style={{ backgroundColor: "#16a34a" }} />
                           <span className="font-medium">Veg</span>
                         </button>
-                        {!vegMode && (
+                        {!hideNonVegFilters && (
                           <button
                             onClick={() =>
                               setFilters((prev) => ({
@@ -3261,7 +3319,7 @@ function RestaurantDetailsContent() {
                             <span className="font-medium">Egg</span>
                           </button>
                         )}
-                        {!vegMode && (
+                        {!hideNonVegFilters && (
                           <button
                             onClick={() =>
                               setFilters((prev) => ({

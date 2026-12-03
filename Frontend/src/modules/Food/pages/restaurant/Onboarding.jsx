@@ -69,6 +69,7 @@ const OWNER_NAME_REGEX = /^[A-Za-z ]+$/
 const ACCOUNT_HOLDER_NAME_REGEX = /^[A-Za-z ]+$/
 const GST_LEGAL_NAME_REGEX = /^[A-Za-z ]+$/
 const INDIAN_PHONE_REGEX = /^[6-9]\d{9}$/
+const PINCODE_REGEX = /^[1-9]\d{5}$/
 const EMAIL_REGEX = /^(?!.*\.\.)([A-Za-z0-9]+[._%+-]?)*[A-Za-z0-9]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}$/
 const LOCAL_IMAGE_FILE_ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif"
 const GALLERY_IMAGE_ACCEPT =
@@ -531,7 +532,14 @@ export default function RestaurantOnboarding() {
     }
   }, [])
 
-  if (signupOpen === null) return null
+  // A spinner, not null: an empty first frame read as a white page (QA #9).
+  if (signupOpen === null) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F0F2F5]">
+        <div className="h-10 w-10 animate-spin rounded-full border-[3px] border-gray-200 border-t-[#E64100]" />
+      </div>
+    )
+  }
   if (!signupOpen) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -602,10 +610,10 @@ function RestaurantOnboardingForm() {
   const [registrationProcessing, setRegistrationProcessing] = useState(false)
   const [uploadingAttachments, setUploadingAttachments] = useState({})
 
-  const goToStep = (targetStep) => {
+  const goToStep = (targetStep, { replace = false } = {}) => {
     const n = Math.min(4, Math.max(1, targetStep))
     setStep(n)
-    navigate(`?step=${n}`, { replace: false })
+    navigate(`?step=${n}`, { replace })
     window.scrollTo({ top: 0, behavior: "instant" })
   }
 
@@ -784,6 +792,27 @@ function RestaurantOnboardingForm() {
   const [locationSuggestions, setLocationSuggestions] = useState([])
   const [isSearchingLocation, setIsSearchingLocation] = useState(false)
   const [isAutoFilledLocationLocked, setIsAutoFilledLocationLocked] = useState(false)
+  // Which address fields the map/search filled. Only those are locked: a
+  // field the lookup left empty (often the pincode) stayed read-only and
+  // empty, and with every field mandatory (QA #209) that blocked signup.
+  const [autoFilledLocationFields, setAutoFilledLocationFields] = useState({})
+  // Every autofill writes a new formattedAddress; typing in a field does not.
+  useEffect(() => {
+    if (!isAutoFilledLocationLocked) {
+      setAutoFilledLocationFields({})
+      return
+    }
+    const loc = step1.location || {}
+    const filled = (v) => String(v ?? "").trim() !== ""
+    setAutoFilledLocationFields({
+      addressLine1: filled(loc.addressLine1),
+      area: filled(loc.area),
+      city: filled(loc.city),
+      state: filled(loc.state),
+      pincode: filled(loc.pincode),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAutoFilledLocationLocked, step1.location?.formattedAddress])
   const [zoneDetectionState, setZoneDetectionState] = useState({
     status: "idle", // idle | detecting | matched | out_of_zone | failed
     message: "",
@@ -1543,14 +1572,34 @@ function RestaurantOnboardingForm() {
     if (zoneDetectionState.status === "out_of_zone") {
       errors.push("No active zone found at this location")
     }
+    // QA #209: every address field is mandatory, checked in the order they
+    // appear on screen (only the first error is shown).
+    if (!hasPinnedLocation(step1.location)) {
+      errors.push("Please drop a pin on the map at your restaurant's exact location")
+    }
+    if (!String(step1.location?.addressLine1 || "").trim()) {
+      errors.push("Shop no. / building no. is required")
+    }
+    if (!String(step1.location?.addressLine2 || "").trim()) {
+      errors.push("Floor / tower is required")
+    }
+    if (!String(step1.location?.landmark || "").trim()) {
+      errors.push("Nearby landmark is required")
+    }
     if (!step1.location?.area?.trim()) {
       errors.push("Area/Sector/Locality is required")
     }
     if (!step1.location?.city?.trim()) {
       errors.push("City is required")
     }
-    if (!hasPinnedLocation(step1.location)) {
-      errors.push("Please drop a pin on the map at your restaurant's exact location")
+    if (!String(step1.location?.state || "").trim()) {
+      errors.push("State is required")
+    }
+    const pincode = String(step1.location?.pincode || "").trim()
+    if (!pincode) {
+      errors.push("Pincode is required")
+    } else if (!PINCODE_REGEX.test(pincode)) {
+      errors.push("Pincode must be a valid 6-digit number")
     }
 
     return errors
@@ -1610,9 +1659,11 @@ function RestaurantOnboardingForm() {
       errors.push("Estimated delivery time is required")
     }
     const radius = String(step2.deliveryRadiusKm ?? "").trim()
-    if (radius !== "" && !(Number(radius) > 0)) {
-      errors.push("Delivery radius must be more than 0 km, or leave it blank")
-    } else if (radius !== "" && Number(radius) > 50) {
+    if (radius === "") {
+      errors.push("Delivery radius is required")
+    } else if (!(Number(radius) > 0)) {
+      errors.push("Delivery radius must be more than 0 km")
+    } else if (Number(radius) > 50) {
       errors.push("Delivery radius cannot be more than 50 km")
     }
 
@@ -2281,9 +2332,9 @@ function RestaurantOnboardingForm() {
                 location: { ...step1.location, addressLine1: e.target.value },
               })
             }
-            readOnly={isAutoFilledLocationLocked}
+            readOnly={isAutoFilledLocationLocked && Boolean(autoFilledLocationFields.addressLine1)}
             className="bg-white text-sm"
-            placeholder="Shop no. / building no. (optional)"
+            placeholder="Shop no. / building no.*"
           />
           <Input
             value={step1.location?.addressLine2 || ""}
@@ -2294,7 +2345,7 @@ function RestaurantOnboardingForm() {
               })
             }
             className="bg-white text-sm"
-            placeholder="Floor / tower (optional)"
+            placeholder="Floor / tower*"
           />
           <Input
             value={step1.location?.landmark || ""}
@@ -2305,7 +2356,7 @@ function RestaurantOnboardingForm() {
               })
             }
             className="bg-white text-sm"
-            placeholder="Nearby landmark (optional)"
+            placeholder="Nearby landmark*"
           />
           <Input
             value={step1.location?.area || ""}
@@ -2315,7 +2366,7 @@ function RestaurantOnboardingForm() {
                 location: { ...step1.location, area: e.target.value },
               })
             }
-            readOnly={isAutoFilledLocationLocked}
+            readOnly={isAutoFilledLocationLocked && Boolean(autoFilledLocationFields.area)}
             className="bg-white text-sm"
             placeholder="Area / Sector / Locality*"
           />
@@ -2327,9 +2378,9 @@ function RestaurantOnboardingForm() {
                 location: { ...step1.location, city: e.target.value },
               })
             }
-            readOnly={isAutoFilledLocationLocked}
+            readOnly={isAutoFilledLocationLocked && Boolean(autoFilledLocationFields.city)}
             className="bg-white text-sm"
-            placeholder="City"
+            placeholder="City*"
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
@@ -2340,21 +2391,23 @@ function RestaurantOnboardingForm() {
                   location: { ...step1.location, state: e.target.value },
                 })
               }
-              readOnly={isAutoFilledLocationLocked}
+              readOnly={isAutoFilledLocationLocked && Boolean(autoFilledLocationFields.state)}
               className={ONBOARDING_INPUT}
-              placeholder="State"
+              placeholder="State*"
             />
             <Input
               value={step1.location?.pincode || ""}
               onChange={(e) =>
                 setStep1({
                   ...step1,
-                  location: { ...step1.location, pincode: e.target.value },
+                  location: { ...step1.location, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) },
                 })
               }
-              readOnly={isAutoFilledLocationLocked}
+              readOnly={isAutoFilledLocationLocked && Boolean(autoFilledLocationFields.pincode)}
               className={ONBOARDING_INPUT}
-              placeholder="Pincode"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="Pincode*"
             />
           </div>
           <p className={ONBOARDING_HINT}>
@@ -2920,7 +2973,7 @@ function RestaurantOnboardingForm() {
             />
           </div>
           <div>
-            <Label className={ONBOARDING_LABEL}>Delivery radius (km)</Label>
+            <Label className={ONBOARDING_LABEL}>Delivery radius (km)*</Label>
             <Input
               type="number"
               min="0"
@@ -2932,10 +2985,10 @@ function RestaurantOnboardingForm() {
                 setStep2((prev) => ({ ...prev, deliveryRadiusKm: e.target.value }))
               }
               className="mt-1 bg-white text-sm"
-              placeholder="Optional, e.g. 5"
+              placeholder="e.g. 5"
             />
             <p className="mt-1 text-[11px] text-gray-500">
-              How far you deliver. Leave blank to use the platform default. Up to 50 km.
+              How far you deliver, up to 50 km.
             </p>
           </div>
         </div>
@@ -3216,7 +3269,13 @@ function RestaurantOnboardingForm() {
                   <Calendar
                     mode="single"
                     selected={parseLocalYMDDate(step3.fssaiExpiry)}
+                    // QA #10: today and later only. Past days were merely faded and
+                    // past months still browsable, which read as selectable; now the
+                    // calendar cannot go before this month and past days are struck out.
                     disabled={(date) => formatDateToLocalYMD(date) < getTodayLocalYMD()}
+                    startMonth={parseLocalYMDDate(getTodayLocalYMD())}
+                    defaultMonth={parseLocalYMDDate(step3.fssaiExpiry) || parseLocalYMDDate(getTodayLocalYMD())}
+                    modifiersClassNames={{ disabled: "line-through opacity-30 pointer-events-none" }}
                     onSelect={(date) => {
                       if (date && formatDateToLocalYMD(date) >= getTodayLocalYMD()) {
                         const formattedDate = formatDateToLocalYMD(date)
@@ -3530,9 +3589,14 @@ function RestaurantOnboardingForm() {
           ? "Saving..."
           : "Continue"
 
+  // QA #9: step 1 used to "go back" to /explore, a page only an approved,
+  // signed-in restaurant can open; a partner still registering got a blank
+  // screen there. Registration starts from login, so that is where back goes.
+  // Going back a step replaces the history entry, so the phone's back button
+  // does not bounce forward to the step just left.
   const handleOnboardingBack = () => {
-    if (step > 1) goToStep(step - 1)
-    else navigate("/food/restaurant/explore")
+    if (step > 1) goToStep(step - 1, { replace: true })
+    else navigate("/food/restaurant/login", { replace: true })
   }
 
   return (

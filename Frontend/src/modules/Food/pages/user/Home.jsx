@@ -1569,6 +1569,23 @@ export default function Home() {
     () => homeRestoreBootRef.current?.pending?.filters?.selectedCuisine ?? null,
   );
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  // Home had no veg / non-veg choice outside the global Veg Mode switch (QA #31).
+  // "all" | "veg" | "nonveg"; kept for the session so it survives a back nav.
+  const [dietFilter, setDietFilter] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem("home_diet_filter");
+      return saved === "veg" || saved === "nonveg" ? saved : "all";
+    } catch {
+      return "all";
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("home_diet_filter", dietFilter);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [dietFilter]);
   const [appliedFilters, setAppliedFilters] = useState(() => {
     const f = homeRestoreBootRef.current?.pending?.filters;
     return {
@@ -2561,14 +2578,20 @@ export default function Home() {
     // Filter restaurants and foods based on active filters
   const filteredRestaurants = useMemo(() => {
     // Rely on API data which is already filtered and sorted by the backend.
-    // We only apply client-side Veg Mode filtering here.
-    return (restaurantsData || []).filter(matchesVegMode);
-  }, [restaurantsData, matchesVegMode]);
+    // We only apply client-side Veg Mode and the Veg / Non-Veg chips here.
+    // Non-Veg means the restaurant serves non-veg, i.e. it is not pure veg.
+    return (restaurantsData || []).filter((restaurant) => {
+      if (!matchesVegMode(restaurant)) return false;
+      if (dietFilter === "veg") return restaurant?.pureVegRestaurant === true;
+      if (dietFilter === "nonveg") return restaurant?.pureVegRestaurant !== true;
+      return true;
+    });
+  }, [restaurantsData, matchesVegMode, dietFilter]);
 
   const restaurantLazyLoadResetKey = useMemo(() => {
     const activeFilterKey = Array.from(activeFilters).sort().join("|");
-    return `${restaurantsData.length}:${activeFilterKey}:${selectedCuisine || ""}:${sortBy || ""}:${vegMode ? "1" : "0"}:${vegModeOption}`;
-  }, [activeFilters, restaurantsData.length, selectedCuisine, sortBy, vegMode, vegModeOption]);
+    return `${restaurantsData.length}:${activeFilterKey}:${selectedCuisine || ""}:${sortBy || ""}:${vegMode ? "1" : "0"}:${vegModeOption}:${dietFilter}`;
+  }, [activeFilters, restaurantsData.length, selectedCuisine, sortBy, vegMode, vegModeOption, dietFilter]);
 
   const visibleRestaurants = useMemo(
     () => filteredRestaurants.slice(0, visibleRestaurantCount),
@@ -3325,6 +3348,35 @@ export default function Home() {
                   Featured
                 </span>
               </div>
+              <div className="flex items-center gap-2 mt-3" role="group" aria-label="Veg or non-veg filter">
+                {[
+                  { id: "veg", label: "Veg", color: "#16a34a" },
+                  { id: "nonveg", label: "Non-Veg", color: "#dc2626" },
+                ].map((option) => {
+                  const active = dietFilter === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setDietFilter(active ? "all" : option.id)}
+                      className={`flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-current bg-gray-50 dark:bg-gray-900"
+                          : "border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300"
+                      }`}
+                      style={active ? { color: option.color } : undefined}>
+                      <span
+                        className="flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border"
+                        style={{ borderColor: option.color }}>
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: option.color }} />
+                      </span>
+                      {option.label}
+                      {active && <X className="h-3 w-3" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <div
               className={`relative ${showRestaurantSkeleton ? "min-h-[360px] sm:min-h-[420px]" : ""}`}>
@@ -3414,6 +3466,14 @@ export default function Home() {
               </div>
             </div>
             <div className="flex flex-col items-center pt-2 sm:pt-3 gap-2 px-4">
+              {dietFilter !== "all" &&
+                !showRestaurantSkeleton &&
+                filteredRestaurants.length === 0 &&
+                restaurantsData.length > 0 && (
+                  <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-6">
+                    No {dietFilter === "veg" ? "pure veg" : "non-veg"} restaurants delivering to you right now.
+                  </p>
+                )}
               {hasMoreRestaurants && (
                 <Button
                   variant="outline"

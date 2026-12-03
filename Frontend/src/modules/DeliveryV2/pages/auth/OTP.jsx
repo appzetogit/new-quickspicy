@@ -8,6 +8,7 @@ import { setAuthData as storeAuthData } from "@food/utils/auth"
 import { resolveDeviceFcmToken, registerWebPushForCurrentModule } from "@food/utils/firebaseMessaging"
 import { useCompanyName } from "@food/hooks/useCompanyName"
 import { motion, AnimatePresence } from "framer-motion"
+import { SIGNUP_DETAILS_PATH, clearSignupProgress, persistSignupProgress } from "../../utils/signupPersistence"
 
 export default function DeliveryOTP() {
   const companyName = useCompanyName()
@@ -151,13 +152,23 @@ export default function DeliveryOTP() {
       if (data.needsRegistration === true) {
         sessionStorage.removeItem("deliveryAuthData")
         sessionStorage.setItem("deliveryNeedsRegistration", "true")
-        sessionStorage.setItem("deliverySignupDetails", JSON.stringify({ name: "", phone: phone.replace(/\D/g, "").slice(-10), countryCode: "+91" }))
+        const signupSeed = {
+          name: "",
+          phone: phone.replace(/\D/g, "").slice(-10),
+          countryCode: "+91",
+          // Proof for POST /register that this phone passed OTP (30 min).
+          registrationToken: data.registrationToken || "",
+        }
+        sessionStorage.setItem("deliverySignupDetails", JSON.stringify(signupSeed))
+        // QA #211: keep the registration alive across a WebView restart.
+        persistSignupProgress({ path: SIGNUP_DETAILS_PATH, details: signupSeed })
         setIsLoading(false); navigate("/food/delivery/signup/details", { replace: true });
         return
       }
       const { accessToken, refreshToken, user } = data
       if (accessToken && user) {
         storeAuthData("delivery", accessToken, user, refreshToken)
+        clearSignupProgress()
         window.dispatchEvent(new Event("deliveryAuthChanged"))
         registerWebPushForCurrentModule("/food/delivery", { force: true }).catch(() => {})
         setTimeout(() => navigate("/food/delivery", { replace: true }), 500)
@@ -172,6 +183,7 @@ export default function DeliveryOTP() {
       const { accessToken, refreshToken, user } = response?.data?.data || response?.data || {}
       if (accessToken && user) {
         storeAuthData("delivery", accessToken, user, refreshToken)
+        clearSignupProgress()
         window.dispatchEvent(new Event("deliveryAuthChanged"))
         registerWebPushForCurrentModule("/food/delivery", { force: true }).catch(() => {})
         navigate("/food/delivery", { replace: true })

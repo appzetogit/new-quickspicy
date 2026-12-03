@@ -4,6 +4,7 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 const schema = z.object({
     referralRewardUser: z.number().min(0).optional(),
     referralRewardDelivery: z.number().min(0).optional(),
+    referralRewardReferee: z.number().min(0).optional(),
     referralLimitUser: z.number().min(0).optional(),
     referralLimitDelivery: z.number().min(0).optional(),
     // Blank clears the link. Must be http(s) so we never hand the app a junk scheme.
@@ -24,6 +25,7 @@ export const validateReferralSettingsUpsertDto = (body) => {
     const normalized = {
         referralRewardUser: body?.referralRewardUser !== undefined ? Number(body.referralRewardUser) : undefined,
         referralRewardDelivery: body?.referralRewardDelivery !== undefined ? Number(body.referralRewardDelivery) : undefined,
+        referralRewardReferee: body?.referralRewardReferee !== undefined ? Number(body.referralRewardReferee) : undefined,
         referralLimitUser: body?.referralLimitUser !== undefined ? Number(body.referralLimitUser) : undefined,
         referralLimitDelivery: body?.referralLimitDelivery !== undefined ? Number(body.referralLimitDelivery) : undefined,
         referralLinkUser: body?.referralLinkUser !== undefined ? String(body.referralLinkUser).trim() : undefined,

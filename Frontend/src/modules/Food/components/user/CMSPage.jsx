@@ -15,20 +15,29 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
     title: defaultTitle,
     content: '',
     email: '',
-    mobile: ''
+    mobile: '',
+    updatedAt: null
   })
 
   useEffect(() => {
     fetchPageData()
+    // The WebView keeps this page alive in the background; read the policy
+    // again when the app comes back so an admin edit shows without a restart.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchPageData({ silent: true })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [endpoint, module])
 
-  const fetchPageData = async () => {
+  const fetchPageData = async ({ silent = false } = {}) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       console.log(`[CMS] Fetching: ${endpoint}?module=${module}`)
       
+      // _ts defeats any HTTP/WebView cache so the latest admin save is shown (QA #3).
       const response = await api.get(endpoint, {
-        params: { module }
+        params: { module, _ts: Date.now() }
       })
       
       console.log(`[CMS] Response for ${endpoint}:`, response.data)
@@ -42,7 +51,8 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
             title: data.title || defaultTitle,
             content: data.content || '',
             email: data.email || '',
-            mobile: data.mobile || ''
+            mobile: data.mobile || '',
+            updatedAt: data.updatedAt || null
           })
         } 
         // If data is the result object from service { key, module, data: { ... } }
@@ -51,7 +61,8 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
             title: data.data.title || defaultTitle,
             content: data.data.content || '',
             email: data.data.email || '',
-            mobile: data.data.mobile || ''
+            mobile: data.data.mobile || '',
+            updatedAt: data.data.updatedAt || null
           })
         }
       }
@@ -69,6 +80,15 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
       navigate('/food/user')
     }
   }
+
+  // An emptied admin editor saves "<p><br></p>", which rendered as a blank card.
+  const hasReadableContent =
+    String(pageData.content || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0
+  const lastUpdatedDate = pageData.updatedAt ? new Date(pageData.updatedAt) : null
+  const lastUpdatedText =
+    lastUpdatedDate && !Number.isNaN(lastUpdatedDate.getTime())
+      ? lastUpdatedDate.toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })
+      : ''
 
   if (loading) {
     return (
@@ -131,7 +151,7 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
             </div>
           )}
 
-          {pageData.content ? (
+          {hasReadableContent ? (
             <div
               className="prose prose-slate dark:prose-invert max-w-none
                 prose-headings:font-black prose-headings:text-gray-900 dark:prose-headings:text-white
@@ -188,7 +208,8 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
         </motion.div>
 
         <p className="text-center mt-10 text-[10px] text-gray-400 font-black uppercase tracking-[0.2em] leading-relaxed">
-          Last updated: {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} <br />
+          {/* Was always today's date, so a stale page still looked freshly updated. */}
+          {lastUpdatedText && (<>Last updated: {lastUpdatedText} <br /></>)}
           © {new Date().getFullYear()} Quick Spicy. All Rights Reserved.
         </p>
       </div>

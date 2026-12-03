@@ -145,11 +145,13 @@ export const applyUserReferral = async (userDoc, rawCode) => {
 
   const referrerId = referrer.id;
   const reward = Math.max(0, Number(settingsDoc.referralRewardUser) || 0);
+  // QA #122: the new customer used to get nothing. Their own reward, if set.
+  const refereeReward = Math.max(0, Number(settingsDoc.referralRewardReferee) || 0);
   const limit = Math.max(0, Number(settingsDoc.referralLimitUser) || 0);
 
-  if (reward <= 0 || limit <= 0 || Number(referrer.referralCount || 0) >= limit) {
+  if ((reward <= 0 && refereeReward <= 0) || limit <= 0 || Number(referrer.referralCount || 0) >= limit) {
     const reason =
-      reward <= 0 ? "reward_disabled" : limit <= 0 ? "limit_disabled" : "limit_reached";
+      reward <= 0 && refereeReward <= 0 ? "reward_disabled" : limit <= 0 ? "limit_disabled" : "limit_reached";
     await prisma.foodReferralLog.create({
       data: {
         referrerId,
@@ -186,8 +188,14 @@ export const applyUserReferral = async (userDoc, rawCode) => {
       refereeId: userDoc.id,
       referralLogId: log.id,
     }),
+    creditReferralReward(userDoc.id, refereeReward, {
+      role: "USER",
+      as: "referee",
+      referrerId,
+      referralLogId: log.id,
+    }),
   ]);
-  return { applied: true, reward, userDoc: updated };
+  return { applied: true, reward, refereeReward, userDoc: updated };
 };
 
 export const verifyUserOtpAndLogin = async (

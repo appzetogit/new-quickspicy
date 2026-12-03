@@ -1242,42 +1242,30 @@ export default function ExploreMore() {
 
               {/* Footer Links */}
               <div className="px-6 py-4 border-t border-gray-200">
+                {/* QA #6: these were href="#" with empty handlers. There is no Code of
+                    Conduct page, so that link is gone. */}
                 <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
-                  <a
-                    href="#"
+                  <button
+                    type="button"
                     className="hover:text-gray-700 transition-colors border-b border-dotted border-gray-400"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      // Navigate to terms of service
-                      debugLog("Terms of Service clicked")
+                    onClick={() => {
+                      setProfileOpen(false)
+                      navigate("/food/restaurant/terms")
                     }}
                   >
-                    Terms of Service
-                  </a>
+                    Terms of Use
+                  </button>
                   <span className="text-gray-400">|</span>
-                  <a
-                    href="#"
+                  <button
+                    type="button"
                     className="hover:text-gray-700 transition-colors border-b border-dotted border-gray-400"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      // Navigate to privacy policy
-                      debugLog("Privacy Policy clicked")
+                    onClick={() => {
+                      setProfileOpen(false)
+                      navigate("/food/restaurant/privacy")
                     }}
                   >
                     Privacy Policy
-                  </a>
-                  <span className="text-gray-400">|</span>
-                  <a
-                    href="#"
-                    className="hover:text-gray-700 transition-colors border-b border-dotted border-gray-400"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      // Navigate to code of conduct
-                      debugLog("Code of Conduct clicked")
-                    }}
-                  >
-                    Code of Conduct
-                  </a>
+                  </button>
                 </div>
               </div>
             </motion.div>

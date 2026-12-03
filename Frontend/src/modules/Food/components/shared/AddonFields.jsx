@@ -85,15 +85,16 @@ export default function AddonFields({ foods = [], value, onChange, basePrice = "
       </div>
 
       <div>
-        <p className="text-sm font-semibold text-slate-700">Choice group (optional)</p>
+        {/* QA #28: partners know this as a "Combo"; the API field is still `group`. */}
+        <p className="text-sm font-semibold text-slate-700">Combo</p>
         <p className="mt-0.5 text-xs text-slate-500">
-          Add-ons sharing a group name are shown together, e.g. &ldquo;Choose 1 size&rdquo;.
+          Optional. Add-ons sharing a combo name are shown together, e.g. &ldquo;Choose 1 size&rdquo;.
         </p>
         <div className="mt-2 grid grid-cols-3 gap-2">
           <input
             value={group.name || ""}
             onChange={(e) => set({ group: { ...group, name: e.target.value } })}
-            placeholder="Group name"
+            placeholder="Combo name"
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
           <input
@@ -114,7 +115,7 @@ export default function AddonFields({ foods = [], value, onChange, basePrice = "
           />
         </div>
         <p className="mt-1 text-xs text-slate-500">
-          Min above 0 makes the group compulsory. Max 1 shows single-choice options.
+          Min above 0 makes the combo compulsory. Max 1 shows single-choice options.
         </p>
       </div>
 

@@ -67,7 +67,12 @@ const normalizeAboutForResponse = (about) => {
     };
 };
 
-export const getPublicPageByKey = async (key, module = 'ALL') => {
+// True when a legal page has readable text, not just the "<p><br></p>" an
+// emptied editor saves.
+const hasLegalText = (doc) =>
+    String(doc?.legal?.content ?? '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0;
+
+export const getPublicPageByKey = async (key, module = 'ALL', { skipBlankModulePage = true } = {}) => {
     const k = normalizeKey(key);
     const m = String(module || 'ALL').toUpperCase();
     
@@ -77,14 +82,24 @@ export const getPublicPageByKey = async (key, module = 'ALL') => {
     const docs = await prisma.foodPageContent.findMany({
         where: { key: k, module: m === 'ALL' ? 'ALL' : { in: [m, 'ALL'] } },
     });
-    const doc = docs.find((d) => d.module === m) || docs.find((d) => d.module === 'ALL') || null;
+    // A blank app-specific page no longer hides the shared 'ALL' one: the user
+    // app showed an empty policy although admin had saved text (QA #3).
+    const own = docs.find((d) => d.module === m) || null;
+    const shared = docs.find((d) => d.module === 'ALL') || null;
+    const doc = skipBlankModulePage && k !== 'about' && own && !hasLegalText(own) && shared
+        ? shared
+        : own || shared;
     
     if (!doc) return { key: k, module: m, data: null };
     if (k === 'about') return { key: k, module: m, data: normalizeAboutForResponse(doc.about || null) };
-    return { key: k, module: m, data: normalizeLegalForResponse(doc.legal || null) };
+    const legal = normalizeLegalForResponse(doc.legal || null);
+    // updatedAt lets the app show when the policy really changed.
+    return { key: k, module: m, data: legal ? { ...legal, updatedAt: doc.updatedAt } : legal };
 };
 
-export const getAdminPageByKey = async (key, module = 'ALL') => getPublicPageByKey(key, module);
+// Admin edits exactly the page it asked for, even when that one is blank.
+export const getAdminPageByKey = async (key, module = 'ALL') =>
+    getPublicPageByKey(key, module, { skipBlankModulePage: false });
 
 export const upsertLegalPage = async (key, payload, updatedBy, module = 'ALL') => {
     const k = normalizeKey(key);
