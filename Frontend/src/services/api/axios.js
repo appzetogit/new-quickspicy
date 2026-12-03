@@ -349,14 +349,15 @@ apiClient.interceptors.response.use(
     const refreshToken = getRefreshToken(module);
     if (!refreshToken) {
       clearModuleAuth(module);
-      // An admin request sent with no token at all is one still in flight (or
-      // a poll) as the admin logs out; the login screen already says so, and
-      // "Authentication token missing" on it read as an error (QA #208).
-      // Sign-in calls (/auth/...) send no token either and keep their message.
+      // A request sent with no token at all comes from someone signed out: an
+      // admin mid-logout (QA #208) or a guest browsing the user app, whose
+      // orders/inbox/session probes are expected to 401. "Authentication token
+      // missing" on those read as an error. Sign-in calls (/auth/...) send no
+      // token either and keep their message; /auth/me is only a session probe.
+      const url = String(original.url || "");
       const signedOut =
-        module === "admin" &&
         !original.headers?.Authorization &&
-        !String(original.url || "").includes("/auth/");
+        (!url.includes("/auth/") || /\/auth\/me(\?|$)/.test(url));
       if (!signedOut) notifyApiError(err);
       return Promise.reject(err);
     }
