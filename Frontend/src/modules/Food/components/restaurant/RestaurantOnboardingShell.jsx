@@ -1,4 +1,3 @@
-import { Link, useLocation } from "react-router-dom"
 import { ChevronLeft, LogOut, Sparkles, X } from "lucide-react"
 import { Button } from "@food/components/ui/button"
 import RestaurantPartnerHero from "@food/components/restaurant/auth/RestaurantPartnerHero"
@@ -27,9 +26,6 @@ export default function RestaurantOnboardingShell({
   children,
 }) {
   const activeStep = ONBOARDING_STEPS.find((s) => s.id === step)
-  const location = useLocation()
-  // The policy pages come back to this exact step (QA #6).
-  const policyLinkState = { backTo: `${location.pathname}${location.search}` }
 
   const defaultContinueLabel = step === 4
     ? saving
@@ -182,26 +178,7 @@ export default function RestaurantOnboardingShell({
             keyboardInset ? "hidden" : ""
           }`}
         >
-          {/* QA #6: the policy names were plain text; they are real links now. */}
-          <p className="mx-auto w-full max-w-3xl px-4 pt-3 text-center text-xs text-gray-500 sm:px-6 lg:px-8 xl:px-10">
-            By continuing you agree to our{" "}
-            <Link
-              to="/food/restaurant/terms"
-              state={policyLinkState}
-              className="font-semibold text-[#E64100] underline underline-offset-2"
-            >
-              Terms of Use
-            </Link>{" "}
-            &amp;{" "}
-            <Link
-              to="/food/restaurant/privacy"
-              state={policyLinkState}
-              className="font-semibold text-[#E64100] underline underline-offset-2"
-            >
-              Privacy Policy
-            </Link>
-          </p>
-          <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 pb-4 pt-3 sm:px-6 lg:px-8 xl:px-10">
+          <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8 xl:px-10">
             <Button
               type="button"
               variant="ghost"

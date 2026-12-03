@@ -65,10 +65,6 @@ export default function LocationSelectorOverlay({ isOpen, onClose }) {
     phone: "",
   })
   const [loadingAddress, setLoadingAddress] = useState(false)
-  // Why the last "Use current location" failed, kept on screen (a toast alone
-  // vanished and left the row looking stuck) so the user can retry or add the
-  // address by hand (QA #5).
-  const [locateError, setLocateError] = useState("")
   const [mapLoading, setMapLoading] = useState(false)
   const mapContainerRef = useRef(null)
   const googleMapRef = useRef(null) // Google Maps instance
@@ -314,7 +310,7 @@ export default function LocationSelectorOverlay({ isOpen, onClose }) {
     }
 
     // Final fallback
-    return location?.city || location?.area || "Tap to detect your location"
+    return location?.city || location?.area || "Detecting location..."
   })()
 
   // No global console overrides; Ola Maps SDK errors will appear in dev tools if they occur.
@@ -751,7 +747,6 @@ export default function LocationSelectorOverlay({ isOpen, onClose }) {
         return
       }
 
-      setLocateError("")
       // Show loading toast
       toast.loading("Fetching your current location...", {
         id: "location-request",
@@ -787,7 +782,6 @@ export default function LocationSelectorOverlay({ isOpen, onClose }) {
           errorMessage = "Location information is unavailable. Please check your device settings."
         }
 
-        setLocateError(errorMessage)
         toast.error(errorMessage, {
           id: "location-request",
           duration: 5000,
@@ -929,7 +923,6 @@ export default function LocationSelectorOverlay({ isOpen, onClose }) {
         duration: 2400,
       })
     } catch (error) {
-      setLocateError("Could not get your location.")
       // Handle permission denied or other errors
       if (error.code === 1 || error.message?.includes("denied") || error.message?.includes("permission")) {
         toast.error("Location permission denied. Please enable location access in your browser settings.", {
@@ -2433,11 +2426,6 @@ export default function LocationSelectorOverlay({ isOpen, onClose }) {
                   <p className="text-sm text-gray-500 dark:text-gray-400">
                     {loading ? "Getting location..." : currentLocationText}
                   </p>
-                  {!loading && locateError && (
-                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">
-                      {locateError} Tap here to retry, or use Add Address / search below.
-                    </p>
-                  )}
                 </div>
               </div>
               <ChevronRight className="h-5 w-5 text-gray-400 dark:text-gray-500" />

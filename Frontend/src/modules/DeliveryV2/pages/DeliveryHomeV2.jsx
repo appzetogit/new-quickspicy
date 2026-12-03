@@ -17,8 +17,6 @@ import { DeliveryVerificationModal } from '@/modules/DeliveryV2/components/modal
 import RunningLateButton from '@/modules/DeliveryV2/components/RunningLateButton';
 import { OrderSummaryModal } from '@/modules/DeliveryV2/components/modals/OrderSummaryModal';
 import ActionSlider from '@/modules/DeliveryV2/components/ui/ActionSlider';
-import OrderChatSheet, { resolveChatOrderId } from '@/modules/DeliveryV2/components/OrderChatSheet';
-import useRiderOrderChat from '@/modules/DeliveryV2/hooks/useRiderOrderChat';
 import { openGoogleMapsForAddress, resolveCustomerAddress } from '@/modules/DeliveryV2/utils/orderAddress';
 
 // Sub Pages
@@ -107,9 +105,6 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
   const { newOrder, clearNewOrder, clearAllOffers, orderStatusUpdate, clearOrderStatusUpdate, isConnected: isSocketConnected, emitLocation } = useDeliveryNotifications();
   const companyName = useCompanyName();
   const { unreadCount: notificationUnreadCount } = useNotificationInbox("delivery", { limit: 20 });
-  // QA #49: restaurant/customer order chat messages reach the rider here.
-  const activeChatOrderId = resolveChatOrderId(activeOrder);
-  const riderChat = useRiderOrderChat({ activeOrderId: activeChatOrderId });
 
   const [incomingOrder, setIncomingOrder] = useState(null);
   // Briefly locks the accept slider when the offer modal swaps to a DIFFERENT
@@ -977,8 +972,6 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
                     onReachedPickup={reachPickup}
                     onPickedUp={(billImageUrl) => pickUpOrder(billImageUrl)}
                     onMinimize={() => setIsModalMinimized(true)}
-                    onChatRestaurant={activeChatOrderId ? () => riderChat.openChat(activeChatOrderId, 'RESTAURANT') : undefined}
-                    restaurantChatUnread={riderChat.unreadFor(activeChatOrderId, 'RESTAURANT')}
                   />
                 )}
                 {(tripStatus === 'PICKED_UP' || tripStatus === 'REACHED_DROP') && (
@@ -1211,25 +1204,6 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
           })}
         </div>
       </div>
-
-      {riderChat.chat && (
-        <OrderChatSheet
-          key={`${riderChat.chat.orderId}:${riderChat.chat.peerRole}`}
-          orderId={riderChat.chat.orderId}
-          peerRole={riderChat.chat.peerRole}
-          title={
-            riderChat.chat.peerRole === 'RESTAURANT' && activeOrder && riderChat.chat.orderId === activeChatOrderId
-              ? (activeOrder.restaurantName || activeOrder.restaurant?.restaurantName || activeOrder.restaurant?.name || 'Restaurant')
-              : undefined
-          }
-          subtitle={
-            riderChat.chat.orderId === activeChatOrderId && activeOrder
-              ? `Order #${activeOrder.shortId || activeOrder.orderId || String(riderChat.chat.orderId).slice(-6)}`
-              : undefined
-          }
-          onClose={riderChat.closeChat}
-        />
-      )}
     </div>
   );
 }

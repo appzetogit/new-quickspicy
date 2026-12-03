@@ -43,16 +43,6 @@ export default function CategoryPage() {
   const navigate = useNavigate()
   const { vegMode } = useProfile()
   const { effectiveLocation: location, zoneId, isOutOfService } = useDeliveryLocation()
-  // The public restaurant and dish lists are by distance now and answer
-  // { requiresLocation: true } with nothing when lat/lng are missing, so every
-  // category (e.g. "fresh category") showed no restaurants or dishes (QA #113).
-  const userLat = Number(location?.latitude)
-  const userLng = Number(location?.longitude)
-  const hasUserCoords = Number.isFinite(userLat) && Number.isFinite(userLng)
-  const locationParams = useMemo(
-    () => (hasUserCoords ? { lat: userLat, lng: userLng } : {}),
-    [hasUserCoords, userLat, userLng],
-  )
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedCategory, setSelectedCategory] = useState(category?.toLowerCase() || 'all')
   const [activeFilters, setActiveFilters] = useState(new Set())
@@ -150,7 +140,6 @@ export default function CategoryPage() {
       try {
         const response = await restaurantAPI.getPublicFoods({
           zoneId,
-          ...locationParams,
           categorySlug,
           limit: 1000,
         })
@@ -168,7 +157,7 @@ export default function CategoryPage() {
     return () => {
       cancelled = true
     }
-  }, [zoneId, selectedCategory, category, locationParams])
+  }, [zoneId, selectedCategory, category])
 
   const getCategoryFallbackDishesFromApprovedFoods = (categoryId, restaurants, foods = categoryFoodsData) => {
     const keywords = getCategoryKeywords(categoryId)
@@ -583,7 +572,7 @@ export default function CategoryPage() {
           return
         }
         
-        const params = { zoneId, ...locationParams }
+        const params = { zoneId }
         const response = await restaurantAPI.getRestaurants(params)
 
         if (response.data && response.data.success && response.data.data && response.data.data.restaurants) {
@@ -688,7 +677,7 @@ export default function CategoryPage() {
     }
 
     fetchRestaurants()
-  }, [zoneId, isOutOfService, locationParams])
+  }, [zoneId, isOutOfService])
 
   // Update selected category when URL changes
   useEffect(() => {

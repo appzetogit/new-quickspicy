@@ -1,27 +1,24 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, Link } from "react-router-dom"
 import { motion, useReducedMotion } from "framer-motion"
-import { Loader2 } from "lucide-react"
+import { Shield, Loader2 } from "lucide-react"
 import { Button } from "@food/components/ui/button"
 import { Label } from "@food/components/ui/label"
 import { restaurantAPI } from "@food/api"
 import { useCompanyName } from "@food/hooks/useCompanyName"
+import { loadBusinessSettings, getModuleLogoUrl } from "@food/utils/businessSettings"
 import RestaurantPartnerHero from "@food/components/restaurant/auth/RestaurantPartnerHero"
-import brandLogoPng from "@food/assets/quickspicy-logo.png"
+import brandLogo from "@food/assets/quickspicy-logo.png"
 
 const DEFAULT_COUNTRY_CODE = "+91"
 const THEME = "#E64100"
-// QA #8: the Quick Spicy logo itself, from public/brand. The admin "module logo"
-// it used before was squeezed into a 56px tile (scale 1.65) and the mobile header
-// only had a shield icon, so the app logo was effectively missing.
-const BRAND_LOGO = "/brand/logo-full.svg"
-const BRAND_MARK_WHITE = "/brand/logo-mark-white.svg"
 
 export default function RestaurantLogin() {
   const companyName = useCompanyName()
   const navigate = useNavigate()
   const prefersReducedMotion = useReducedMotion()
   const phoneInputRef = useRef(null)
+  const [logoUrl, setLogoUrl] = useState(() => getModuleLogoUrl("restaurant") || brandLogo)
   const [formData, setFormData] = useState(() => {
     const saved = sessionStorage.getItem("restaurantLoginPhone")
     return {
@@ -32,6 +29,27 @@ export default function RestaurantLogin() {
   const [error, setError] = useState("")
   const [isSending, setIsSending] = useState(false)
   const [keyboardInset, setKeyboardInset] = useState(0)
+
+  useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        await loadBusinessSettings()
+        const logo = getModuleLogoUrl("restaurant")
+        if (logo) setLogoUrl(logo)
+      } catch {
+        // keep fallback
+      }
+    }
+    fetchSettings()
+
+    const handleSettingsUpdate = async () => {
+      await loadBusinessSettings()
+      const logo = getModuleLogoUrl("restaurant")
+      if (logo) setLogoUrl(logo)
+    }
+    window.addEventListener("businessSettingsUpdated", handleSettingsUpdate)
+    return () => window.removeEventListener("businessSettingsUpdated", handleSettingsUpdate)
+  }, [])
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.visualViewport) return undefined
@@ -119,7 +137,12 @@ export default function RestaurantLogin() {
             style={{ backgroundColor: `${THEME}35` }}
           />
           <div className="relative flex items-center gap-2.5">
-            <img src={BRAND_MARK_WHITE} alt="" aria-hidden="true" className="h-8 w-auto" />
+            <div
+              className="flex h-8 w-8 items-center justify-center rounded-lg"
+              style={{ backgroundColor: `${THEME}20` }}
+            >
+              <Shield className="h-3.5 w-3.5" style={{ color: THEME }} aria-hidden="true" />
+            </div>
             <div>
               <p className="text-[10px] font-medium text-white/50">Partner Portal</p>
               <p className="text-sm font-semibold text-white">{companyName}</p>
@@ -134,15 +157,17 @@ export default function RestaurantLogin() {
           <motion.div {...formMotion} className="my-auto w-full max-w-[380px]">
             <div className="mb-7 text-center lg:text-left">
               <div className="mb-5 flex justify-center lg:justify-start">
-                <img
-                  src={BRAND_LOGO}
-                  alt={`${companyName} logo`}
-                  className="h-20 w-auto object-contain sm:h-24"
-                  onError={(e) => {
-                    // Bundled PNG if /brand is not reachable (e.g. a file:// shell).
-                    if (!e.currentTarget.src.endsWith(brandLogoPng)) e.currentTarget.src = brandLogoPng
-                  }}
-                />
+                <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200">
+                  <img
+                    src={logoUrl}
+                    alt={`${companyName} logo`}
+                    className="h-full w-full scale-[1.65] object-contain"
+                    loading="lazy"
+                    onError={(e) => {
+                      if (e.target.src !== brandLogo) e.target.src = brandLogo
+                    }}
+                  />
+                </div>
               </div>
               <h2 className="text-2xl font-bold tracking-tight text-gray-900">Partner sign in</h2>
               <p className="mt-1 text-sm text-gray-500">

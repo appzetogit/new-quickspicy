@@ -3,8 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ChefHat, MapPin, Phone, 
   ChevronDown, ChevronUp, Package, 
-  Navigation, CheckCircle2, Camera, Loader2, Image as ImageIcon,
-  MessageCircle
+  Navigation, CheckCircle2, Camera, Loader2, Image as ImageIcon
 } from 'lucide-react';
 import { ActionSlider } from '@/modules/DeliveryV2/components/ui/ActionSlider';
 import { uploadAPI } from '@food/api';
@@ -25,10 +24,7 @@ export const PickupActionModal = ({
   eta,
   onReachedPickup, 
   onPickedUp,
-  onMinimize,
-  // QA #49: opens the order chat with the restaurant; its unread count.
-  onChatRestaurant,
-  restaurantChatUnread = 0
+  onMinimize
 }) => {
   const [showItems, setShowItems] = useState(false);
   const [isUploadingBill, setIsUploadingBill] = useState(false);
@@ -155,21 +151,6 @@ export const PickupActionModal = ({
               </div>
 
               <div className="flex gap-2.5">
-                {onChatRestaurant && (
-                  <button
-                    type="button"
-                    onClick={onChatRestaurant}
-                    aria-label="Chat with restaurant"
-                    className="relative w-11 h-11 rounded-2xl bg-orange-50 flex items-center justify-center text-orange-600 border border-orange-100 hover:bg-orange-100 transition-colors active:scale-90"
-                  >
-                    <MessageCircle className="w-5 h-5" />
-                    {restaurantChatUnread > 0 && (
-                      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-black flex items-center justify-center">
-                        {restaurantChatUnread > 9 ? '9+' : restaurantChatUnread}
-                      </span>
-                    )}
-                  </button>
-                )}
                 {restaurantPhone && (
                   <button
                     onClick={() => window.location.href = `tel:${restaurantPhone}`}

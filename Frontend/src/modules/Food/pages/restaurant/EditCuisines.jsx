@@ -274,7 +274,7 @@ export default function EditCuisines() {
 
       {/* Error bubble */}
       {error && (
-        <div className="fixed left-1/2 top-[calc(1rem+env(safe-area-inset-top))] z-[60] -translate-x-1/2 bg-white rounded-full shadow-lg px-4 py-2 text-xs text-gray-900 border border-gray-200">
+        <div className="fixed left-1/2 bottom-24 -translate-x-1/2 bg-white rounded-full shadow-lg px-4 py-2 text-xs text-gray-900 border border-gray-200">
           {error}
         </div>
       )}

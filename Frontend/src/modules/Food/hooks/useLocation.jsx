@@ -48,23 +48,6 @@ let globalReverseGeocodeLastSuccess = null
 // keep a live geolocation watch so zone/location updates react without page refresh.
 const AUTO_START_LIVE_WATCH = true
 
-// Some Android WebViews never call back getCurrentPosition (no permission
-// prompt is shown, so the timeout option never starts), and reverse geocoding
-// can stall on a weak network. Without a hard cap `loading` stayed true and the
-// location step spun forever (QA #5).
-const LOCATION_REQUEST_TIMEOUT_MS = 18000
-const withLocationTimeout = (promise) => {
-  let timer
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      const err = new Error("Location request timeout")
-      err.code = 3
-      reject(err)
-    }, LOCATION_REQUEST_TIMEOUT_MS)
-  })
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
-}
-
 const reverseGeocodeDirect = async (latitude, longitude) => {
   const now = Date.now()
   const movedMeters = geoDistanceMeters(
@@ -1419,7 +1402,7 @@ export function useLocation() {
           // - Guest/open app: auto-fetch current location
           // - Logged-in user with existing saved location: keep existing location
           if (!shouldPreserveSavedForLoggedIn) {
-            const freshLoc = await withLocationTimeout(getLocation(true, shouldForceRefresh)).catch(() => null)
+            const freshLoc = await getLocation(true, shouldForceRefresh)
             if (freshLoc) {
               setLocation(freshLoc)
               if (AUTO_START_LIVE_WATCH) startWatchingLocation()
@@ -1505,7 +1488,7 @@ export function useLocation() {
         lastResolvedAddressRef.current = null
         lastGeocodedCoordsRef.current = { latitude: null, longitude: null }
       }
-      const loc = await withLocationTimeout(getLocation(true, live, true))
+      const loc = await getLocation(true, live, true)
       setPermissionGranted(true)
       if (loc) {
         persistUserLocation(loc)

@@ -814,7 +814,7 @@ export default function ItemDetailsPage() {
           : `Item updated and sent for approval again with ${imageCount} image(s)`
       )
       await new Promise((resolve) => setTimeout(resolve, 200))
-      leaveItemForm("/food/restaurant/inventory")
+      navigate("/food/restaurant/inventory", { replace: true })
       window.dispatchEvent(new CustomEvent('foodsChanged'))
     } catch (error) {
       debugError('Error saving menu:', error)
@@ -850,58 +850,6 @@ export default function ItemDetailsPage() {
     goBack()
   }
 
-  // QA #26: leaving the item form asks first, then goes to the restaurant home.
-  // The phone/WebView back button only fires popstate, so an extra history
-  // entry with the same URL is pushed: pressing back pops it and opens the
-  // confirm instead of leaving. window.confirm is not used because Flutter
-  // WebViews often drop JS dialogs.
-  const [showExitConfirm, setShowExitConfirm] = useState(false)
-  const backGuardActiveRef = useRef(false)
-
-  useEffect(() => {
-    if (typeof window === "undefined") return undefined
-    const pushGuard = () => {
-      window.history.pushState({ ...(window.history.state || {}), __itemFormGuard: true }, "", window.location.href)
-      backGuardActiveRef.current = true
-    }
-    // StrictMode mounts twice; the entry may already be ours.
-    if (window.history.state?.__itemFormGuard) backGuardActiveRef.current = true
-    else pushGuard()
-
-    const onPopState = () => {
-      if (!backGuardActiveRef.current) return
-      backGuardActiveRef.current = false
-      setShowExitConfirm(true)
-    }
-    window.addEventListener("popstate", onPopState)
-    return () => window.removeEventListener("popstate", onPopState)
-  }, [])
-
-  // Drops the guard entry (if still there) before moving on, so the item form
-  // is not left behind in history.
-  const leaveItemForm = (path) => {
-    setShowExitConfirm(false)
-    if (backGuardActiveRef.current) {
-      backGuardActiveRef.current = false
-      const afterPop = () => {
-        window.removeEventListener("popstate", afterPop)
-        navigate(path, { replace: true })
-      }
-      window.addEventListener("popstate", afterPop)
-      window.history.back()
-      return
-    }
-    navigate(path, { replace: true })
-  }
-
-  const stayOnItemForm = () => {
-    setShowExitConfirm(false)
-    if (!backGuardActiveRef.current && typeof window !== "undefined") {
-      window.history.pushState({ ...(window.history.state || {}), __itemFormGuard: true }, "", window.location.href)
-      backGuardActiveRef.current = true
-    }
-  }
-
   return (
     <div className="h-screen bg-white flex flex-col overflow-hidden md:h-full md:bg-slate-50">
       <style>{`
@@ -916,9 +864,8 @@ export default function ItemDetailsPage() {
       <div className="sticky top-0 z-40 bg-white border-b border-gray-200 flex-shrink-0 md:border-slate-200">
         <div className="px-4 py-3 flex items-center gap-3 md:max-w-6xl md:mx-auto md:px-6 md:py-4">
           <button
-            onClick={() => setShowExitConfirm(true)}
+            onClick={goBack}
             className="p-1 rounded-full hover:bg-gray-100"
-            aria-label="Go back"
           >
             <ArrowLeft className="w-5 h-5 text-gray-700" />
           </button>
@@ -1746,46 +1693,6 @@ export default function ItemDetailsPage() {
           </button>
         </div>
       </div>
-      {showExitConfirm && (
-        <div
-          className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 p-4 sm:items-center"
-          onClick={stayOnItemForm}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="item-exit-title"
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="item-exit-title" className="text-lg font-bold text-gray-900">
-              Exit without saving?
-            </h2>
-            <p className="mt-1 text-sm text-gray-600">
-              {isNewItem
-                ? "This item has not been saved yet. You will go back to the home page."
-                : "Unsaved changes to this item will be lost. You will go back to the home page."}
-            </p>
-            <div className="mt-5 flex gap-3">
-              <button
-                type="button"
-                onClick={stayOnItemForm}
-                className="flex-1 rounded-lg border border-gray-300 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-              >
-                Stay
-              </button>
-              <button
-                type="button"
-                onClick={() => leaveItemForm("/food/restaurant")}
-                className="flex-1 rounded-lg bg-black py-2.5 text-sm font-semibold text-white hover:bg-gray-900"
-              >
-                Exit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Photo Picker */}
       <ImageSourcePicker
         isOpen={isPhotoPickerOpen}

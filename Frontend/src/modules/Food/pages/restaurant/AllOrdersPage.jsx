@@ -2197,15 +2197,15 @@ export default function AllOrdersPage() {
 
           <motion.div
 
-            initial={{ opacity: 0, y: -50 }}
+            initial={{ opacity: 0, y: 50 }}
 
             animate={{ opacity: 1, y: 0 }}
 
-            exit={{ opacity: 0, y: -50 }}
+            exit={{ opacity: 0, y: 50 }}
 
             transition={{ duration: 0.3 }}
 
-            className="fixed top-[calc(1rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[60] bg-gray-900 text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-2"
+            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-60 bg-gray-900 text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-2"
 
           >
 

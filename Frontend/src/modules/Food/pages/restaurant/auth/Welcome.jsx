@@ -320,15 +320,8 @@ export default function RestaurantWelcome() {
           <p className="text-white/70 text-xs md:text-sm">
             By continuing, you agree to our
           </p>
-          {/* QA #6: these were plain text. No code-of-conduct page exists, so that name is dropped. */}
-          <p className="text-white/70 text-xs md:text-sm mt-1">
-            <button type="button" onClick={() => navigate("/food/restaurant/terms")} className="underline">
-              Terms of Use
-            </button>
-            {" | "}
-            <button type="button" onClick={() => navigate("/food/restaurant/privacy")} className="underline">
-              Privacy Policy
-            </button>
+          <p className="text-white/70 text-xs md:text-sm underline mt-1">
+            Terms of Service | Privacy Policy | Code of Conduct
           </p>
         </div>
       </div>

@@ -7,15 +7,6 @@ import { openCamera, openGallery } from "@food/utils/imageUploadUtils"
 import { clearModuleAuth, isModuleAuthenticated } from "@food/utils/auth"
 import useDeliveryBackNavigation from "../../hooks/useDeliveryBackNavigation"
 import { useDeliveryOnboardingStore } from "../../store/useDeliveryOnboardingStore"
-import {
-  SIGNUP_DOCUMENTS_PATH,
-  clearSignupProgress,
-  deleteSignupFile,
-  loadSignupFiles,
-  persistSignupProgress,
-  restoreSignupSession,
-  saveSignupFile,
-} from "../../utils/signupPersistence"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -266,35 +257,6 @@ export default function SignupStep2() {
     }
   }, [])
 
-  // QA #211: taking a photo can make Android destroy the app; Flutter then
-  // reloads the WebView. Mark this step so the app comes back here, restore
-  // the typed details, and put back the photos already chosen (IndexedDB).
-  useEffect(() => {
-    restoreSignupSession()
-    persistSignupProgress({ path: SIGNUP_DOCUMENTS_PATH })
-
-    let cancelled = false
-    loadSignupFiles()
-      .then((files) => {
-        if (cancelled) return
-        const current = useDeliveryOnboardingStore.getState().documents
-        const restored = {}
-        Object.entries(files || {}).forEach(([docType, file]) => {
-          if (!documentTypes.includes(docType) || current[docType]) return
-          setDocument(docType, file)
-          restored[docType] = { name: file.name, type: file.type, size: file.size, file: true }
-        })
-        if (Object.keys(restored).length) {
-          setUploadedDocs((prev) => ({ ...prev, ...restored }))
-        }
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   const documentsRef = useRef(documents)
   useEffect(() => {
     documentsRef.current = documents
@@ -371,7 +333,6 @@ export default function SignupStep2() {
       await waitForPreviewReady(normalizedFile._previewUrl)
 
       setDocument(docType, normalizedFile)
-      void saveSignupFile(docType, normalizedFile)
       setUploadedDocs((prev) => ({
         ...prev,
         [docType]: {
@@ -410,7 +371,6 @@ export default function SignupStep2() {
       URL.revokeObjectURL(file._previewUrl)
     }
     removeDocument(docType)
-    void deleteSignupFile(docType)
     setUploadedDocs(prev => ({
       ...prev,
       [docType]: null
@@ -465,8 +425,6 @@ export default function SignupStep2() {
     }
     if (details.panNumber) formData.append("panNumber", details.panNumber)
     if (details.aadharNumber) formData.append("aadharNumber", details.aadharNumber)
-    // POST /register refuses a sign-up without proof the phone passed OTP.
-    if (details.registrationToken) formData.append("registrationToken", details.registrationToken)
     formData.append("profilePhoto", documents.profilePhoto)
     formData.append("aadharPhoto", documents.aadharPhoto)
     formData.append("panPhoto", documents.panPhoto)
@@ -518,7 +476,6 @@ export default function SignupStep2() {
         sessionStorage.removeItem("deliverySignupDocs")
         sessionStorage.removeItem("deliveryAuthData")
         clearOnboardingState()
-        clearSignupProgress()
         void cleanupDeliveryOnboardingIndexedDb().catch((error) => {
           debugWarn("Failed to cleanup onboarding IndexedDB", error)
         })

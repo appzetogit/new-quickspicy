@@ -111,22 +111,6 @@ export default function MenuCategoriesPage() {
     [categories],
   )
 
-  // QA #24: the categories admin made for everyone were fetched but never
-  // listed, so partners thought they did not exist. Show the usable ones
-  // (approved, active, and not Non-Veg for a pure veg kitchen) read-only.
-  const sharedCategories = useMemo(
-    () =>
-      categories.filter(
-        (category) =>
-          !category.ownedByRestaurant &&
-          category.isGlobal &&
-          category.isActive !== false &&
-          (category.approvalStatus || "approved") === "approved" &&
-          !(isPureVegRestaurant && category.foodTypeScope === "Non-Veg"),
-      ),
-    [categories, isPureVegRestaurant],
-  )
-
   const fetchCategories = async () => {
     try {
       setLoading(true)
@@ -592,47 +576,6 @@ export default function MenuCategoriesPage() {
                 </motion.div>
               )
             })}
-          </div>
-        )}
-
-        {!loading && sharedCategories.length > 0 && (
-          <div className="space-y-3">
-            <div>
-              <p className="text-sm font-semibold text-slate-900">Shared categories</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Added by admin for every restaurant. Pick them when you add a dish; they cannot be edited here.
-              </p>
-            </div>
-            <div className="space-y-2 md:grid md:grid-cols-2 md:gap-3 md:space-y-0">
-              {sharedCategories.map((category) => (
-                <div
-                  key={category._id || category.id}
-                  className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3"
-                >
-                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100">
-                    {category?.image ? (
-                      <img src={category.image} alt={category.name} className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-base font-bold text-slate-500">
-                        {String(category?.name || "C").slice(0, 1).toUpperCase()}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                    <h3 className="truncate text-sm font-semibold text-slate-900">{category.name}</h3>
-                    <span
-                      className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${scopePillClass(category?.foodTypeScope)}`}
-                    >
-                      {category?.foodTypeScope || "Both"}
-                    </span>
-                    <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
-                      <Globe className="mr-1 h-3 w-3" />
-                      Admin
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
         )}
       </div>
