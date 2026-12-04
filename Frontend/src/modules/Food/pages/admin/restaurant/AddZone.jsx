@@ -32,6 +32,7 @@ export default function AddZone() {
   const [googleMapsApiKey, setGoogleMapsApiKey] = useState("")
   const [mapLoading, setMapLoading] = useState(true)
   const [loading, setLoading] = useState(false)
+  const [saveMessage, setSaveMessage] = useState("")
   
   // Form state
   const [formData, setFormData] = useState({
@@ -415,6 +416,18 @@ export default function AddZone() {
     resetBoundary()
     setFormData((prev) => ({ ...prev, zoneName: "", color: "" }))
     setHexDraft("")
+  }
+
+  const continueAfterCreate = (savedZones, message) => {
+    const cityZone = savedZones[0]
+    setExistingZones((prev) => [...prev, ...savedZones])
+    setDrafts([])
+    setDraftErrors({})
+    resetCurrentZone()
+    if (cityZone.cityId) {
+      setFormData((prev) => ({ ...prev, cityId: cityZone.cityId, city: cityZone.city, createCity: false }))
+    }
+    setSaveMessage(`${message}. You can draw another zone in the same city.`)
   }
 
   // "Add Another Zone": the zone on the form joins the list, the form is
@@ -983,8 +996,7 @@ export default function AddZone() {
         })),
       }
       const response = await adminAPI.createZonesBulk(body)
-      alert(response?.data?.message || `${list.length} zones created`)
-      navigate("/admin/food/zone-setup")
+      continueAfterCreate(response.data.data.zones, response.data.message)
     } catch (error) {
       const errors = error?.response?.data?.data?.errors
       if (Array.isArray(errors) && errors.length) {
@@ -1004,6 +1016,8 @@ export default function AddZone() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (loading) return
+    setSaveMessage("")
     if (isDrawingRef.current) return alert("Finish Shape before saving")
 
     if (!isEditMode && drafts.length > 0) return handleSaveAll()
@@ -1109,7 +1123,8 @@ export default function AddZone() {
         // Create new zone
         const response = await adminAPI.createZone(zoneData)
         debugLog("Zone created successfully:", response)
-        alert("Zone created successfully!")
+        continueAfterCreate([response.data.data.zone], response.data.message)
+        return
       }
       navigate("/admin/food/zone-setup")
     } catch (error) {
@@ -1167,6 +1182,11 @@ export default function AddZone() {
           </div>
         </div>
 
+        {saveMessage && (
+          <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+            {saveMessage}
+          </p>
+        )}
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 gap-6 xl:h-[calc(100vh-220px)] xl:grid-rows-[2fr_3fr]">
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
@@ -1579,7 +1599,7 @@ export default function AddZone() {
               onClick={() => navigate("/admin/food/zone-setup")}
               className="px-6 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
             >
-              Cancel
+              {saveMessage ? "Back to Zone Setup" : "Cancel"}
             </button>
           </div>
         </form>
