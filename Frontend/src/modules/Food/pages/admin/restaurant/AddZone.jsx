@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus } from "lucide-react"
 import { adminAPI } from "@food/api"
 import CityPicker from "@food/components/admin/zones/CityPicker"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@food/components/ui/dialog"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
@@ -28,11 +29,16 @@ export default function AddZone() {
   const polygonListenersRef = useRef([])
   const isDrawingRef = useRef(false)
   const coordinatesRef = useRef([])
+  const savedBoundaryRef = useRef([])
+  const savedNameRef = useRef("")
   
   const [googleMapsApiKey, setGoogleMapsApiKey] = useState("")
   const [mapLoading, setMapLoading] = useState(true)
   const [loading, setLoading] = useState(false)
   const [saveMessage, setSaveMessage] = useState("")
+  const [recentlySavedZones, setRecentlySavedZones] = useState([])
+  const [boundaryChange, setBoundaryChange] = useState(null)
+  const [boundaryError, setBoundaryError] = useState("")
   
   // Form state
   const [formData, setFormData] = useState({
@@ -171,6 +177,8 @@ export default function AddZone() {
       const response = await adminAPI.getZoneById(id)
       if (response.data?.success && response.data.data?.zone) {
         const zoneData = response.data.data.zone
+        savedBoundaryRef.current = zoneData.coordinates || []
+        savedNameRef.current = zoneData.name || zoneData.zoneName || ""
         setFormData({
           country: zoneData.country || "India",
           zoneName: zoneData.name || zoneData.zoneName || "",
@@ -421,6 +429,7 @@ export default function AddZone() {
   const continueAfterCreate = (savedZones, message) => {
     const cityZone = savedZones[0]
     setExistingZones((prev) => [...prev, ...savedZones])
+    setRecentlySavedZones(savedZones)
     setDrafts([])
     setDraftErrors({})
     resetCurrentZone()
@@ -720,6 +729,7 @@ export default function AddZone() {
       setCoordinates(nextCoords)
       renderPathMarkers(google, map, nextCoords)
       checkShapeOverlap(nextCoords)
+      if (isEditMode) reviewBoundaryChange(nextCoords)
     }
 
     const polygonPath = polygon.getPath()
@@ -771,7 +781,7 @@ export default function AddZone() {
       strokeWeight: 3,
       fillColor: drawColorRef.current,
       fillOpacity: 0.35,
-      editable: true,
+      editable: !isEditMode,
       draggable: false,
       clickable: false
     })
@@ -779,11 +789,6 @@ export default function AddZone() {
     polygon.setMap(map)
     polygonRef.current = polygon
     
-    // Ensure polygon is editable
-    polygon.setEditable(true)
-    polygon.setDraggable(false)
-    debugLog("Polygon created and set to editable:", polygon.getEditable())
-
     // Fit map to polygon bounds
     const bounds = new google.maps.LatLngBounds()
     path.forEach(latLng => bounds.extend(latLng))
@@ -863,6 +868,51 @@ export default function AddZone() {
     setIsDrawing(false)
     drawExistingPolygon(window.google, mapInstanceRef.current, coordinatesRef.current)
     checkShapeOverlap(coordinatesRef.current)
+    if (isEditMode) reviewBoundaryChange(coordinatesRef.current)
+  }
+
+  const reviewBoundaryChange = (coords) => {
+    const saved = savedBoundaryRef.current
+    if (saved.length === coords.length && coords.every((point, index) =>
+      point.latitude === saved[index].latitude && point.longitude === saved[index].longitude
+    )) return
+    setBoundaryError("")
+    setBoundaryChange(coords)
+  }
+
+  const cancelBoundaryChange = () => {
+    const saved = savedBoundaryRef.current
+    coordinatesRef.current = saved
+    setCoordinates(saved)
+    setBoundaryChange(null)
+    setBoundaryError("")
+    if (window.google && mapInstanceRef.current) {
+      drawExistingPolygon(window.google, mapInstanceRef.current, saved)
+      checkShapeOverlap(saved)
+    }
+  }
+
+  const confirmBoundaryChange = async () => {
+    if (!boundaryChange || loading) return
+    setLoading(true)
+    setBoundaryError("")
+    try {
+      const response = await adminAPI.updateZone(id, {
+        coordinates: boundaryChange,
+        ...(loadedVersion ? { expectedUpdatedAt: loadedVersion } : {}),
+      })
+      const { zone, restaurantsOutside = [] } = response.data.data
+      savedBoundaryRef.current = zone.coordinates
+      setLoadedVersion(zone.updatedAt)
+      setBoundaryChange(null)
+      setSaveMessage(restaurantsOutside.length
+        ? `Boundary saved. ${restaurantsOutside.length} assigned restaurant(s) are now outside the boundary.`
+        : "Zone boundary saved.")
+    } catch (error) {
+      setBoundaryError(error?.response?.data?.message || "Could not save the boundary. Try again or cancel.")
+    } finally {
+      setLoading(false)
+    }
   }
 
   // Enter closes the shape while drawing.
@@ -1202,10 +1252,29 @@ export default function AddZone() {
         </div>
 
         {saveMessage && (
-          <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
-            {saveMessage}
-          </p>
+          <div className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+            <p role="status">{saveMessage}</p>
+            {recentlySavedZones.map((zone) => (
+              <a key={zone.id} href={`/admin/food/zone-setup/edit/${zone.id}`} className="mr-4 inline-block font-medium underline">
+                Edit {zone.name}
+              </a>
+            ))}
+          </div>
         )}
+        <Dialog open={Boolean(boundaryChange)} onOpenChange={(open) => {
+          if (!open && !loading) cancelBoundaryChange()
+        }}>
+          <DialogContent className="max-w-md bg-white">
+            <DialogTitle>You have made changes to {savedNameRef.current}. Do you want to save changes?</DialogTitle>
+            {boundaryError && <p role="alert" className="text-sm text-red-700">{boundaryError}</p>}
+            <DialogFooter>
+              <button type="button" disabled={loading} onClick={cancelBoundaryChange} className="rounded-lg border px-4 py-2">Cancel</button>
+              <button type="button" disabled={loading} onClick={confirmBoundaryChange} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+                {loading ? "Saving..." : "Confirm"}
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 gap-6 xl:h-[calc(100vh-220px)] xl:grid-rows-[2fr_3fr]">
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
