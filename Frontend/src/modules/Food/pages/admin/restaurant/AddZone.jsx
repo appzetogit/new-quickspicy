@@ -544,18 +544,18 @@ export default function AddZone() {
     }
   }
 
-  // While drawing, the first point closes the shape once there are three; it
-  // is drawn larger and green then. The other points let clicks through to
-  // the map, so a click near one still adds a point instead of vanishing.
+  // Every point can be dragged. Clicking the green first point still closes
+  // the shape once there are at least three points.
   const createVertexMarker = (google, map, position, index, canClose) => {
     const closer = index === 0 && canClose
-    const editable = !isDrawingRef.current && Boolean(polygonRef.current)
+    const drawing = isDrawingRef.current
+    const polygon = polygonRef.current
     const marker = new google.maps.Marker({
       position,
       map,
-      clickable: closer || editable,
-      draggable: editable,
-      cursor: closer ? "pointer" : editable ? "grab" : undefined,
+      clickable: true,
+      draggable: true,
+      cursor: "grab",
       icon: {
         path: google.maps.SymbolPath.CIRCLE,
         scale: closer ? 11 : 8,
@@ -565,11 +565,29 @@ export default function AddZone() {
         strokeWeight: 2
       },
       zIndex: closer ? 1001 : 1000,
-      title: closer ? "Click to close the shape" : `Point ${index + 1}`
+      title: closer ? "Drag to move or click to close the shape" : `Drag point ${index + 1} to move it`
     })
     if (closer) marker.addListener('click', () => handleFinishDrawing())
-    if (editable) {
-      const polygon = polygonRef.current
+    if (drawing) {
+      const isCurrentDraftPoint = () => isDrawingRef.current && pathMarkersRef.current[index] === marker
+      marker.addListener("drag", (event) => {
+        if (isCurrentDraftPoint() && event.latLng) {
+          draftPolylineRef.current?.getPath().setAt(index, event.latLng)
+        }
+      })
+      marker.addListener("dragend", (event) => {
+        if (!isCurrentDraftPoint() || !event.latLng) return
+        const moved = {
+          latitude: Number(event.latLng.lat().toFixed(6)),
+          longitude: Number(event.latLng.lng().toFixed(6)),
+        }
+        const nextCoords = coordinatesRef.current.map((coord, i) => i === index ? moved : coord)
+        coordinatesRef.current = nextCoords
+        setCoordinates(nextCoords)
+        updateDraftPath(google, map, nextCoords)
+        checkShapeOverlap(nextCoords)
+      })
+    } else if (polygon) {
       marker.addListener("dragend", (event) => {
         if (polygonRef.current === polygon && event.latLng) {
           polygon.getPath().setAt(index, event.latLng)
@@ -698,6 +716,7 @@ export default function AddZone() {
 
     const handlePolygonEdit = () => {
       const nextCoords = extractCoordinatesFromPath(polygon.getPath())
+      coordinatesRef.current = nextCoords
       setCoordinates(nextCoords)
       renderPathMarkers(google, map, nextCoords)
       checkShapeOverlap(nextCoords)
@@ -1478,7 +1497,7 @@ export default function AddZone() {
                   <div className="mt-3 space-y-3 text-sm leading-6 text-slate-600">
                     <p>Use Start Drawing to begin a new boundary. To change a saved one, drag its points; Redraw Boundary replaces it.</p>
                     <p>Use Undo Point to remove the most recent click.</p>
-                    <p>Close the shape by clicking the green first point, pressing Enter, or Finish Shape.</p>
+                    <p>Drag any point to adjust the boundary while drawing. Click the green first point, press Enter, or select Finish Shape to close it.</p>
                     <p>Then drag the polygon's points directly on the map.</p>
                   </div>
                 </div>
