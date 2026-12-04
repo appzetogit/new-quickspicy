@@ -5,7 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone } from '../../../../utils/testIds.js';
 import * as cohorts from './cohort.service.js';
 import { getZoneDependencies } from './adminZone.service.js';
-import { getRiderServiceArea } from './adminRiderCohort.service.js';
+import { getRiderServiceArea, setRiderServiceArea } from './adminRiderCohort.service.js';
 import { riderZoneVerdicts, ridersOutsideZone, RIDER_BLOCK } from '../../shared/riderServiceArea.js';
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
 
@@ -252,6 +252,9 @@ test('riders: cohort in their city, switched on, not changed under another admin
     // Their home zone must be in the cohort.
     await cohorts.assertRiderZonesInCohort(c1.id, z1.id);
     await assert.rejects(() => cohorts.assertRiderZonesInCohort(c1.id, z3.id), /not in/);
+    await assert.rejects(() => setRiderServiceArea(rider.id, { zoneId: z3.id }), /not in/);
+    const updated = await setRiderServiceArea(rider.id, { zoneId: z2.id });
+    assert.equal(updated.rider.zoneId, z2.id);
 });
 
 test('deleting: refused with riders or orders under way, then archived and its zones freed', async () => {

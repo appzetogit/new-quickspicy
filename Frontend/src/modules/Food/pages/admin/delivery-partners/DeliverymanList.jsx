@@ -980,10 +980,12 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                               </button>
                               <button
                                 onClick={() => openDetails(dm)}
-                                className="p-1.5 rounded bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors"
-                                title="Edit zone, vehicle and bank details"
+                                className="inline-flex items-center gap-1 whitespace-nowrap p-1.5 rounded bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors"
+                                title="Edit Rider"
+                                aria-label={`Edit rider ${dm.name || ""}`.trim()}
                               >
-                                <Bike className="w-4 h-4" />
+                                <Pencil className="w-4 h-4" />
+                                <span className="text-xs">Edit Rider</span>
                               </button>
                               <button
                                 onClick={() => handleBlockToggle(dm)}

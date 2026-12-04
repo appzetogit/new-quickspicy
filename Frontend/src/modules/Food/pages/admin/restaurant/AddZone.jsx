@@ -139,16 +139,11 @@ export default function AddZone() {
     }
   }, [mapLoading])
 
-  // Draw existing polygon when in edit mode and coordinates are loaded
+  // Draw the saved boundary when both the map and the zone have loaded.
   useEffect(() => {
-    if (isEditMode && coordinates.length >= 3 && mapInstanceRef.current && window.google && !mapLoading) {
-      debugLog("Drawing existing polygon in edit mode, coordinates:", coordinates.length)
-      setTimeout(() => {
-        if (mapInstanceRef.current && window.google) {
-          setIsDrawing(false)
-          drawExistingPolygon(window.google, mapInstanceRef.current, coordinates)
-        }
-      }, 500)
+    if (isEditMode && coordinates.length >= 3 && !mapLoading && !isDrawingRef.current &&
+        !polygonRef.current && mapInstanceRef.current && window.google) {
+      drawExistingPolygon(window.google, mapInstanceRef.current, coordinates)
     }
   }, [isEditMode, coordinates.length, mapLoading])
 
@@ -417,7 +412,7 @@ export default function AddZone() {
   }, [drafts, draftErrors, mapLoading])
 
   const resetCurrentZone = () => {
-    clearDrawing()
+    resetBoundary()
     setFormData((prev) => ({ ...prev, zoneName: "", color: "" }))
     setHexDraft("")
   }
@@ -426,6 +421,7 @@ export default function AddZone() {
   // cleared for the next one (next palette colour).
   const addCurrentToDrafts = () => {
     if (!formData.zoneName.trim()) return alert("Enter this zone's name first")
+    if (isDrawingRef.current) return alert("Finish Shape before adding another zone")
     if (coordinatesRef.current.length < 3) return alert("Draw at least 3 points for this zone first")
     if (hexDraft.trim() && !normalizeHex(hexDraft)) return alert("Zone colour must be a HEX code like #FF6B00")
     draftKeyRef.current += 1
@@ -444,6 +440,7 @@ export default function AddZone() {
 
   // Back onto the form to fix it; whatever is on the form goes into the list.
   const editDraft = (key) => {
+    if (isDrawingRef.current) return alert("Finish Shape or stop drawing before switching zones")
     const d = drafts.find((x) => x.key === key)
     if (!d) return
     const hasCurrent = formData.zoneName.trim() && coordinatesRef.current.length >= 3
@@ -456,7 +453,7 @@ export default function AddZone() {
       rest = [...rest, { key: `d${draftKeyRef.current}`, name: formData.zoneName.trim(), color: drawColor, coordinates: coordinatesRef.current.map((c) => ({ ...c })) }]
     }
     setDrafts(rest)
-    clearDrawing()
+    resetBoundary()
     setFormData((prev) => ({ ...prev, zoneName: d.name, color: d.color }))
     setHexDraft(d.color)
     setDraftErrors((prev) => {
@@ -539,11 +536,13 @@ export default function AddZone() {
   // the map, so a click near one still adds a point instead of vanishing.
   const createVertexMarker = (google, map, position, index, canClose) => {
     const closer = index === 0 && canClose
+    const editable = !isDrawingRef.current && Boolean(polygonRef.current)
     const marker = new google.maps.Marker({
       position,
       map,
-      clickable: closer,
-      cursor: closer ? "pointer" : undefined,
+      clickable: closer || editable,
+      draggable: editable,
+      cursor: closer ? "pointer" : editable ? "grab" : undefined,
       icon: {
         path: google.maps.SymbolPath.CIRCLE,
         scale: closer ? 11 : 8,
@@ -556,6 +555,14 @@ export default function AddZone() {
       title: closer ? "Click to close the shape" : `Point ${index + 1}`
     })
     if (closer) marker.addListener('click', () => handleFinishDrawing())
+    if (editable) {
+      const polygon = polygonRef.current
+      marker.addListener("dragend", (event) => {
+        if (polygonRef.current === polygon && event.latLng) {
+          polygon.getPath().setAt(index, event.latLng)
+        }
+      })
+    }
     return marker
   }
 
@@ -861,6 +868,10 @@ export default function AddZone() {
     if (!isDrawingRef.current && coordinatesRef.current.length >= 3) {
       if (!window.confirm("Remove this zone's boundary from the map? You will need to draw it again before saving.")) return
     }
+    resetBoundary()
+  }
+
+  const resetBoundary = () => {
     previousShapeRef.current = null
     coordinatesRef.current = []
     isDrawingRef.current = false
@@ -993,6 +1004,7 @@ export default function AddZone() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (isDrawingRef.current) return alert("Finish Shape before saving")
 
     if (!isEditMode && drafts.length > 0) return handleSaveAll()
 
@@ -1427,8 +1439,12 @@ export default function AddZone() {
                       </p>
                     </div>
                   </div>
-                  <p className={`mt-4 text-sm font-medium ${coordinates.length < 3 || overlapNotice ? "text-amber-700" : "text-emerald-700"}`}>
-                    {coordinates.length < 3 ? "Minimum 3 points required" : overlapNotice ? "Overlaps another zone" : "Polygon ready to save"}
+                  <p className={`mt-4 text-sm font-medium ${isDrawing || coordinates.length < 3 || overlapNotice ? "text-amber-700" : "text-emerald-700"}`}>
+                    {coordinates.length < 3
+                      ? "Minimum 3 points required"
+                      : overlapNotice
+                        ? "Overlaps another zone"
+                        : isDrawing ? "Add more points or select Finish Shape" : "Polygon ready to save"}
                   </p>
                   {overlapNotice ? (
                     <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -1506,6 +1522,7 @@ export default function AddZone() {
                       type="submit"
                       disabled={
                         loading ||
+                        isDrawing ||
                         !formData.country ||
                         (!isEditMode && drafts.length > 0 ? false : coordinates.length < 3 || !formData.zoneName)
                       }

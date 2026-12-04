@@ -263,7 +263,7 @@ export default function ZoneSetup() {
                       />
                       {zone.name || "Unnamed Zone"}
                     </h3>
-                    <p className="text-sm text-slate-600">{zone.serviceLocation || "N/A"}</p>
+                    <p className="text-sm text-slate-600">City: {zone.cityRef?.name || zone.city || "Unassigned"}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button

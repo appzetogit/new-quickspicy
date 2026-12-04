@@ -3,6 +3,7 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
+import { assertRiderZonesInCohort } from './cohort.service.js';
 
 /**
  * Where a rider works: their home zone and the small zones they serve, and
@@ -134,13 +135,16 @@ export async function setRiderServiceArea(riderId, body = {}, { adminId = null }
     if (!isId(riderId)) throw new ValidationError('Rider not found');
     const rider = await prisma.foodDeliveryPartner.findUnique({
         where: { id: String(riderId) },
-        select: { id: true, deletedAt: true, zoneId: true, serviceZoneIds: true, city: true },
+        select: { id: true, deletedAt: true, zoneId: true, serviceZoneIds: true, city: true, cohortId: true },
     });
     if (!rider || rider.deletedAt) throw new ValidationError('Rider not found');
 
     const data = await resolveRiderZones(body, rider, { city: rider.city });
     await assertNoActiveOrderForZoneChange(rider, data);
     if (!Object.keys(data).length) throw new ValidationError('Nothing to change: send zoneId and/or serviceZoneIds');
+    for (const zoneId of [data.zoneId, ...data.serviceZoneIds]) {
+        await assertRiderZonesInCohort(rider.cohortId, zoneId);
+    }
 
     const updated = await prisma.foodDeliveryPartner.update({
         where: { id: rider.id },
