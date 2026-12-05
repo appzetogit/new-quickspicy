@@ -38,6 +38,9 @@ export default function AddZone() {
   const [saveMessage, setSaveMessage] = useState("")
   const [recentlySavedZones, setRecentlySavedZones] = useState([])
   const [boundaryChange, setBoundaryChange] = useState(null)
+  // A zone saved earlier on this Add Zone page whose points were dragged:
+  // { zone, coords }. Same confirm dialog as editing a saved zone.
+  const [savedZoneChange, setSavedZoneChange] = useState(null)
   const [boundaryError, setBoundaryError] = useState("")
   
   // Form state
@@ -347,21 +350,36 @@ export default function AddZone() {
       const isParent = parentId && String(zone._id || zone.id) === parentId
       const isSibling = parentId && String(zone.parentZoneId || "") === parentId
       const color = zoneColor(zone, existingZones.indexOf(zone))
+      // A zone saved a moment ago on this page: its points can be dragged
+      // (not while a new zone is being drawn), and a change asks to be saved.
+      const justSaved = !isEditMode && !isDrawing &&
+        recentlySavedZones.some((z) => String(z.id || z._id) === String(zone.id || zone._id))
       const polygon = new google.maps.Polygon({
         paths: path,
         strokeColor: color,
-        strokeOpacity: isParent || isSibling ? 0.95 : 0.6,
-        strokeWeight: isParent ? 4 : isSibling ? 3 : 2,
+        strokeOpacity: justSaved || isParent || isSibling ? 0.95 : 0.6,
+        strokeWeight: isParent ? 4 : isSibling || justSaved ? 3 : 2,
         fillColor: color,
-        fillOpacity: isParent ? 0.04 : 0.15, // Lighter opacity so new zone stands out
-        editable: false, // Not editable
+        fillOpacity: isParent ? 0.04 : justSaved ? 0.25 : 0.15, // Lighter opacity so new zone stands out
+        editable: justSaved,
         draggable: false,
         clickable: true,
-        zIndex: isParent ? 0 : 1 // The new zone still appears on top
+        zIndex: isParent ? 0 : justSaved ? 2 : 1 // The new zone still appears on top
       })
 
       polygon.setMap(map)
       existingZonesPolygonsRef.current.push(polygon)
+      if (justSaved) {
+        const onEdit = () => {
+          if (isDrawingRef.current) return
+          setBoundaryError("")
+          setSavedZoneChange({ zone, coords: extractCoordinatesFromPath(polygon.getPath()) })
+        }
+        const ring = polygon.getPath()
+        google.maps.event.addListener(ring, 'set_at', onEdit)
+        google.maps.event.addListener(ring, 'insert_at', onEdit)
+        google.maps.event.addListener(ring, 'remove_at', onEdit)
+      }
 
       // Add info window on click
       const infoWindow = new google.maps.InfoWindow({
@@ -392,7 +410,7 @@ export default function AddZone() {
     if (!mapLoading && mapInstanceRef.current && existingZones.length > 0 && window.google) {
       drawExistingZonesOnMap(window.google, mapInstanceRef.current)
     }
-  }, [existingZones, mapLoading, formData.zoneType, formData.parentZoneId])
+  }, [existingZones, mapLoading, formData.zoneType, formData.parentZoneId, recentlySavedZones, isDrawing])
 
   // Zones drawn earlier in this session, in their colours. Not editable; a
   // click on one while drawing is a point of the new zone, as with saved ones.
@@ -915,6 +933,41 @@ export default function AddZone() {
     }
   }
 
+  // Cancel: the zone goes back to its saved shape.
+  const cancelSavedZoneChange = () => {
+    setSavedZoneChange(null)
+    setBoundaryError("")
+    if (window.google && mapInstanceRef.current) drawExistingZonesOnMap(window.google, mapInstanceRef.current)
+  }
+
+  // Confirm: save the dragged shape. A save from an old copy is refused by the
+  // server (expectedUpdatedAt), like any other zone edit.
+  const confirmSavedZoneChange = async () => {
+    if (!savedZoneChange || loading) return
+    const { zone, coords } = savedZoneChange
+    const zoneId = String(zone.id || zone._id)
+    setLoading(true)
+    setBoundaryError("")
+    try {
+      const response = await adminAPI.updateZone(zoneId, {
+        coordinates: coords,
+        ...(zone.updatedAt ? { expectedUpdatedAt: zone.updatedAt } : {}),
+      })
+      const { zone: saved, restaurantsOutside = [] } = response.data.data
+      const swap = (list) => list.map((z) => (String(z.id || z._id) === zoneId ? { ...z, ...saved } : z))
+      setExistingZones(swap)
+      setRecentlySavedZones(swap)
+      setSavedZoneChange(null)
+      setSaveMessage(restaurantsOutside.length
+        ? `${saved.name || zone.name} saved. ${restaurantsOutside.length} assigned restaurant(s) are now outside its boundary.`
+        : `${saved.name || zone.name} boundary saved.`)
+    } catch (error) {
+      setBoundaryError(error?.response?.data?.message || "Could not save the boundary. Try again or cancel.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // Enter closes the shape while drawing.
   useEffect(() => {
     if (!isDrawing) return undefined
@@ -1261,15 +1314,17 @@ export default function AddZone() {
             ))}
           </div>
         )}
-        <Dialog open={Boolean(boundaryChange)} onOpenChange={(open) => {
-          if (!open && !loading) cancelBoundaryChange()
+        <Dialog open={Boolean(boundaryChange || savedZoneChange)} onOpenChange={(open) => {
+          if (!open && !loading) (savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange)()
         }}>
           <DialogContent className="max-w-md bg-white">
-            <DialogTitle>You have made changes to {savedNameRef.current}. Do you want to save changes?</DialogTitle>
+            <DialogTitle>
+              You have made changes to {savedZoneChange ? (savedZoneChange.zone.name || savedZoneChange.zone.zoneName) : savedNameRef.current}. Do you want to save changes?
+            </DialogTitle>
             {boundaryError && <p role="alert" className="text-sm text-red-700">{boundaryError}</p>}
             <DialogFooter>
-              <button type="button" disabled={loading} onClick={cancelBoundaryChange} className="rounded-lg border px-4 py-2">Cancel</button>
-              <button type="button" disabled={loading} onClick={confirmBoundaryChange} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+              <button type="button" disabled={loading} onClick={savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange} className="rounded-lg border px-4 py-2">Cancel</button>
+              <button type="button" disabled={loading} onClick={savedZoneChange ? confirmSavedZoneChange : confirmBoundaryChange} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
                 {loading ? "Saving..." : "Confirm"}
               </button>
             </DialogFooter>
