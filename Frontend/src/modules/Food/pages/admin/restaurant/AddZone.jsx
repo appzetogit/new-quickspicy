@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus } from "lucide-react"
 import { adminAPI } from "@food/api"
-import CityPicker from "@food/components/admin/zones/CityPicker"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@food/components/ui/dialog"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
@@ -20,6 +19,18 @@ export default function AddZone() {
   const isEditMode = !!id && !window.location.pathname.includes('/view/')
   // Zones are flat (no zones inside zones), so a new zone never has a parent.
   const presetParent = ""
+  // Coming from a city's page ("Add zone in <city>"): that city is chosen.
+  const presetCityId = (() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get("cityId") || ""
+      return /^[0-9a-f]{24}$/i.test(v) ? v : ""
+    } catch {
+      return ""
+    }
+  })()
+  // Cities come from the Cities screen; a zone only picks one of them.
+  const [cityOptions, setCityOptions] = useState([])
+  const [cityLoadError, setCityLoadError] = useState("")
   const mapRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const polygonRef = useRef(null)
@@ -43,14 +54,31 @@ export default function AddZone() {
   const [savedZoneChange, setSavedZoneChange] = useState(null)
   const [boundaryError, setBoundaryError] = useState("")
   
+  useEffect(() => {
+    let alive = true
+    adminAPI
+      .getCities({ limit: 500 })
+      .then((res) => {
+        if (!alive) return
+        const list = res?.data?.data?.cities || []
+        setCityOptions(list)
+        // The city from the link: fill in its name too.
+        const preset = list.find((c) => String(c.id || c._id) === presetCityId)
+        if (preset) setFormData((prev) => (prev.cityId === presetCityId ? { ...prev, city: preset.name } : prev))
+      })
+      .catch(() => alive && setCityLoadError("Could not load cities"))
+    return () => {
+      alive = false
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Form state
   const [formData, setFormData] = useState({
     country: "India",
     zoneName: "",
     unit: "kilometer",
     city: "",
-    cityId: "",
-    createCity: false,
+    cityId: presetCityId,
     // "" means follow the platform switch, which is not the same as off.
     codEnabled: "",
     codMinDeliveredOrders: "0",
@@ -187,7 +215,6 @@ export default function AddZone() {
           zoneName: zoneData.name || zoneData.zoneName || "",
           city: zoneData.cityRef?.name || zoneData.city || "",
           cityId: zoneData.cityId || "",
-          createCity: false,
           // null is a real stored value here, so it must not collapse to "off".
           codEnabled:
             zoneData.codEnabled === true
@@ -452,7 +479,7 @@ export default function AddZone() {
     setDraftErrors({})
     resetCurrentZone()
     if (cityZone.cityId) {
-      setFormData((prev) => ({ ...prev, cityId: cityZone.cityId, city: cityZone.city, createCity: false }))
+      setFormData((prev) => ({ ...prev, cityId: cityZone.cityId, city: cityZone.city }))
     }
     setSaveMessage(`${message}. You can draw another zone in the same city.`)
   }
@@ -1089,7 +1116,7 @@ export default function AddZone() {
   const handleSaveAll = async () => {
     const isSmall = formData.zoneType === "small"
     if (isSmall && !formData.parentZoneId) return alert("Pick the main zone these small zones are inside")
-    if (!isSmall && !formData.cityId && !formData.createCity) return alert("Pick the city these zones are in, or add it as a new city")
+    if (!isSmall && !formData.cityId) return alert("Pick the city these zones are in. A new city is added in Cities.")
     const hasCurrent = formData.zoneName.trim() || coordinatesRef.current.length > 0
     if (hasCurrent && hexDraft.trim() && !normalizeHex(hexDraft)) return alert("Zone colour must be a HEX code like #FF6B00")
     const list = [
@@ -1106,9 +1133,7 @@ export default function AddZone() {
         unit: formData.unit || "kilometer",
         ...(isSmall
           ? { parentZoneId: formData.parentZoneId }
-          : formData.cityId
-            ? { cityId: formData.cityId }
-            : { city: formData.city.trim(), createCity: formData.createCity }),
+          : { cityId: formData.cityId }),
         codEnabled: formData.codEnabled === "on" ? true : formData.codEnabled === "off" ? false : null,
         codMinDeliveredOrders: Number(formData.codMinDeliveredOrders) || 0,
         zones: list.map((z) => ({
@@ -1174,8 +1199,8 @@ export default function AddZone() {
         return
       }
       // A small zone takes its main zone's city.
-      if (!isSmall && !formData.cityId && !formData.createCity) {
-        alert("Pick the city this zone is in, or add it as a new city")
+      if (!isSmall && !formData.cityId) {
+        alert("Pick the city this zone is in. A new city is added in Cities.")
         setLoading(false)
         return
       }
@@ -1203,13 +1228,8 @@ export default function AddZone() {
         country: formData.country,
         unit: formData.unit || "kilometer",
         coordinates: validCoordinates,
-        // An existing city by id, or a typed name the server matches to one;
-        // createCity only when the admin chose to add a new city.
-        ...(isSmall
-          ? {}
-          : formData.cityId
-            ? { cityId: formData.cityId }
-            : { city: formData.city.trim(), createCity: formData.createCity }),
+        // Always an existing city, by id: cities are made in Cities.
+        ...(isSmall ? {} : { cityId: formData.cityId }),
         parentZoneId: isSmall ? formData.parentZoneId : null,
         // Three states, and null is one of them: "not decided here, follow
         // the platform". Sending false instead would switch COD off in every
@@ -1424,15 +1444,31 @@ export default function AddZone() {
                   <label className="block text-sm font-semibold text-slate-700 mb-2">
                     City <span className="text-red-500">*</span>
                   </label>
-                  <CityPicker
-                    value={{ cityId: formData.cityId, name: formData.city, createCity: formData.createCity }}
-                    onChange={(c) =>
-                      setFormData((prev) => ({ ...prev, city: c.name, cityId: c.cityId, createCity: c.createCity }))
-                    }
-                  />
+                  <select
+                    value={formData.cityId}
+                    onChange={(e) => {
+                      const c = cityOptions.find((x) => String(x.id || x._id) === e.target.value)
+                      setFormData((prev) => ({ ...prev, cityId: e.target.value, city: c?.name || "" }))
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    required
+                  >
+                    <option value="">Choose a city…</option>
+                    {cityOptions
+                      // Switched-off cities take no new zones; a zone already in one keeps it.
+                      .filter((c) => c.isActive || String(c.id || c._id) === String(formData.cityId))
+                      .map((c) => (
+                        <option key={c.id || c._id} value={c.id || c._id}>
+                          {c.name}{c.state ? `, ${c.state}` : ""} ({c.zoneCount || 0} zone{c.zoneCount === 1 ? "" : "s"}){c.isActive ? "" : " — inactive"}
+                        </option>
+                      ))}
+                  </select>
                   <p className="mt-1 text-xs text-slate-500">
-                    Each zone is drawn on its own in the city. Group zones for riders on the Cohorts page.
+                    A city has many zones; this zone is one area of it. City missing?{" "}
+                    <a href="/admin/food/cities" target="_blank" rel="noreferrer" className="text-blue-700 underline">Add it in Cities</a>
+                    , then reload this list.
                   </p>
+                  {cityLoadError ? <p className="mt-1 text-xs text-red-600">{cityLoadError}</p> : null}
                 </div>
 
                 <div>

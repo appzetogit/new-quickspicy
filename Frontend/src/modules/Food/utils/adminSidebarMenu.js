@@ -49,6 +49,13 @@ export const adminSidebarMenu = [
     label: "RESTAURANT MANAGEMENT",
     items: [
       {
+        // The cities the platform runs in; each has many zones.
+        type: "link",
+        label: "Cities",
+        path: "/admin/food/cities",
+        icon: "Building2",
+      },
+      {
         type: "link",
         label: "Zone Setup",
         path: "/admin/food/zone-setup",

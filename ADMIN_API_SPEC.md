@@ -30,6 +30,25 @@ New admin endpoints, for the admin panel or any admin tool. All are under
 - DELETE takes `:id` out of its group. A group left with a single restaurant is dissolved.
 - Customers see the other outlets at `GET /food/restaurant/restaurants/:id/outlets`. List cards carry `outletCount`.
 
+## Cities — `system_settings` (changes: super admin only)
+
+A **city has many zones**. Cities are made on Admin → Cities (`/admin/food/cities`); a city's page shows all its zones on one map, with Add Zone for that city and a link to its cohorts. Zone Setup lists zones grouped under their city. The zone form only picks an existing city (`cityId`); it no longer creates one.
+
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/cities` | `?q&isActive=true&limit` | `{ cities: [city] }` |
+| GET | `/cities/:id` | — | `{ city: { …city, zones: [{ id, name, isActive, color, coordinates, restaurantCount, riderCount, cohort: { id, code, name } \| null }] } }` |
+| POST | `/cities` | `{ name, state? }` | `{ city }` |
+| PATCH | `/cities/:id` | any of `{ name, state, isActive }` | `{ city }` — renaming also renames the city on its zones |
+| DELETE | `/cities/:id` | — | `{ id }` |
+
+`city` = `{ id, name, state, isActive, zoneCount, activeZoneCount, cohortCount, createdAt, updatedAt }`. Counts leave out deleted zones and cohorts.
+
+- Names are unique ignoring case and spaces ("Indore" and " indore " are one city). Max 80 characters.
+- A switched-off city takes no new zones ("… is switched off. Switch it on in Cities before adding zones to it.") or cohorts. Its existing zones keep working until each zone is switched off.
+- Delete is refused while the city has zones, and also when it only has deleted zones or cohorts that past orders and reports still refer to: switch it off instead.
+- A sub-admin sees only their own cities, read-only.
+
 ## Zones — `zone_setup` / `delivery_management`
 
 **Zones are flat (Dec 2026):** each city has its own zones, and cohorts group them for riders. A zone can't be drawn inside another: POST/PUT `/zones` and POST `/zones/bulk` with a non-null `parentZoneId` are 400 "Zones can't be drawn inside other zones. Draw it as a zone of its own and group zones with a cohort." (`parentZoneId: null` is still accepted.) Every small zone that existed was made a zone of its own by migration `20261202100000_flat_zones`; where it overlaps the zone it used to be inside, a point is matched to the smaller zone. The rest of this section describes the old small-zone rules, which only apply to rows that still have a `parentZoneId`.

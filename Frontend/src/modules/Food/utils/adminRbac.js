@@ -82,6 +82,7 @@ const PATH_PREFIX_TO_SECTION = [
   { prefix: "/admin/food/addons", section: "food_management" },
   { prefix: "/admin/food/categories", section: "food_management" },
   { prefix: "/admin/food/zone-setup", section: "system_settings" },
+  { prefix: "/admin/food/cities", section: "system_settings" },
   { prefix: "/admin/food/cohorts", section: "system_settings" },
 
   { prefix: "/admin/food/cuisines", section: "restaurant_management" },

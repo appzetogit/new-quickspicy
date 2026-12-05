@@ -130,6 +130,7 @@ export const ADMIN_SUBMENU_CATALOG = Object.freeze({
     ],
     system_settings: [
         entry(P('price-management'), 'Price Management'),
+        entry(P('cities'), 'Cities'),
         entry(P('zone-setup'), 'Zone Setup'),
         entry(P('cohorts'), 'Cohorts'),
         entry(P('cod-payments'), 'COD & User Payments'),

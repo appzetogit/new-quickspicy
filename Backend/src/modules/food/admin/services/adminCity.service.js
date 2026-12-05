@@ -6,6 +6,11 @@ import { currentAdminScope } from '../../../../core/roles/adminScope.context.js'
 /**
  * Cities, which zones are grouped under and sub-admins are assigned to.
  *
+ * A city has many zones (Zone Setup groups them under it). Cities are made in
+ * the Cities screen; the zone form only picks an existing one. Counts leave
+ * out deleted zones. A switched-off city takes no new zones or cohorts; the
+ * zones it already has keep working until each is switched off.
+ *
  * FoodCity is not scoped by the Prisma extension (it has no zone), so the
  * sub-admin limit is applied here by hand: they see only their own cities.
  */
@@ -19,15 +24,40 @@ const scopedWhere = () => {
     return scope ? { id: { in: scope.cityIds } } : {};
 };
 
-const present = (city) => ({
+/** Zones not deleted. */
+const LIVE = { deletedAt: null };
+const COUNTS = {
+    _count: {
+        select: {
+            zones: { where: LIVE },
+            riderCohorts: { where: { deletedAt: null } },
+        },
+    },
+};
+
+const present = (city, activeZones = undefined) => ({
     id: city.id,
     _id: city.id,
     name: city.name,
     state: city.state,
     isActive: city.isActive,
     zoneCount: city._count?.zones ?? 0,
+    ...(activeZones !== undefined ? { activeZoneCount: activeZones } : {}),
+    cohortCount: city._count?.riderCohorts ?? 0,
     createdAt: city.createdAt,
+    updatedAt: city.updatedAt,
 });
+
+/** city id -> zones switched on (not deleted). */
+async function activeZoneCounts(cityIds) {
+    if (!cityIds.length) return new Map();
+    const rows = await prisma.foodZone.groupBy({
+        by: ['cityId'],
+        where: { cityId: { in: cityIds }, deletedAt: null, isActive: true },
+        _count: { _all: true },
+    });
+    return new Map(rows.map((r) => [r.cityId, r._count._all]));
+}
 
 /** The city list, and the suggestions the zone form shows as you type (`q`). */
 export async function listCities(query = {}) {
@@ -41,9 +71,10 @@ export async function listCities(query = {}) {
         where,
         orderBy: { name: 'asc' },
         take: limit,
-        include: { _count: { select: { zones: true } } },
+        include: COUNTS,
     });
-    return { cities: cities.map(present) };
+    const active = await activeZoneCounts(cities.map((c) => c.id));
+    return { cities: cities.map((c) => present(c, active.get(c.id) || 0)) };
 }
 
 export async function getCity(id) {
@@ -51,12 +82,30 @@ export async function getCity(id) {
     const city = await prisma.foodCity.findFirst({
         where: { id: String(id), ...scopedWhere() },
         include: {
-            _count: { select: { zones: true } },
-            zones: { select: { id: true, name: true, isActive: true }, orderBy: { name: 'asc' } },
+            ...COUNTS,
+            zones: {
+                where: LIVE,
+                select: {
+                    id: true, name: true, isActive: true, color: true, coordinates: true, createdAt: true,
+                    _count: { select: { restaurants: { where: { deletedAt: null } }, deliveryPartners: { where: { deletedAt: null } } } },
+                    cohortMembership: { select: { cohort: { select: { id: true, code: true, name: true, deletedAt: true } } } },
+                },
+                orderBy: { name: 'asc' },
+            },
         },
     });
     if (!city) throw new NotFoundError('City not found');
-    return { city: { ...present(city), zones: city.zones } };
+    const zones = city.zones.map(({ _count, cohortMembership, ...z }) => {
+        const cohort = cohortMembership?.cohort && !cohortMembership.cohort.deletedAt ? cohortMembership.cohort : null;
+        return {
+            ...z,
+            _id: z.id,
+            restaurantCount: _count.restaurants,
+            riderCount: _count.deliveryPartners,
+            cohort: cohort ? { id: cohort.id, code: cohort.code, name: cohort.name } : null,
+        };
+    });
+    return { city: { ...present(city, zones.filter((z) => z.isActive).length), zones } };
 }
 
 export async function createCity(body = {}) {
@@ -69,9 +118,9 @@ export async function createCity(body = {}) {
 
     const city = await prisma.foodCity.create({
         data: { name, nameKey: cityKey(name), state: cleanName(body.state) || null },
-        include: { _count: { select: { zones: true } } },
+        include: COUNTS,
     });
-    return { city: present(city) };
+    return { city: present(city, 0) };
 }
 
 export async function updateCity(id, body = {}) {
@@ -83,6 +132,7 @@ export async function updateCity(id, body = {}) {
     if (body.name !== undefined) {
         const name = cleanName(body.name);
         if (!name) throw new ValidationError('City name is required');
+        if (name.length > 80) throw new ValidationError('City name is too long');
         const clash = await prisma.foodCity.findUnique({ where: { nameKey: cityKey(name) } });
         if (clash && clash.id !== city.id) throw new ValidationError(`${clash.name} already exists`);
         data.name = name;
@@ -95,24 +145,31 @@ export async function updateCity(id, body = {}) {
         const row = await tx.foodCity.update({
             where: { id: city.id },
             data,
-            include: { _count: { select: { zones: true } } },
+            include: COUNTS,
         });
         // Zones still carry the city's name as text for older screens and apps.
         if (data.name) await tx.foodZone.updateMany({ where: { cityId: city.id }, data: { city: data.name } });
         return row;
     });
-    return { city: present(updated) };
+    const active = await activeZoneCounts([updated.id]);
+    return { city: present(updated, active.get(updated.id) || 0) };
 }
 
 export async function deleteCity(id) {
     if (!isId(id)) throw new NotFoundError('City not found');
     const city = await prisma.foodCity.findUnique({
         where: { id: String(id) },
-        include: { _count: { select: { zones: true } } },
+        include: { _count: { select: { zones: true, riderCohorts: true } } },
     });
     if (!city) throw new NotFoundError('City not found');
-    if (city._count.zones > 0) {
-        throw new ValidationError(`${city.name} still has ${city._count.zones} zone(s). Move or delete them first.`);
+    const live = await prisma.foodZone.count({ where: { cityId: city.id, deletedAt: null } });
+    if (live > 0) {
+        throw new ValidationError(`${city.name} still has ${live} zone${live === 1 ? '' : 's'}. Move or delete ${live === 1 ? 'it' : 'them'} first.`);
+    }
+    // Deleted zones and cohorts stay for past orders and reports, and they
+    // point at the city: it can only be switched off.
+    if (city._count.zones > 0 || city._count.riderCohorts > 0) {
+        throw new ValidationError(`${city.name} has past zones or cohorts that orders and reports still refer to. Switch the city off instead of deleting it.`);
     }
     await prisma.foodCity.delete({ where: { id: city.id } });
     return { id: city.id };

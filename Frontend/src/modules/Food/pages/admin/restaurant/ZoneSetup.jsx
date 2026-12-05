@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
-import { MapPin, Plus, Search, Edit, Trash2, Eye, Map as MapIcon, Bike } from "lucide-react"
+import { MapPin, Plus, Search, Edit, Trash2, Eye, Map as MapIcon, Bike, Building2, ChevronRight } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { zoneColor } from "@food/utils/zoneColors"
 const debugLog = (...args) => {}
@@ -124,12 +124,25 @@ export default function ZoneSetup() {
     )
   })
 
+  // Zones grouped under their city, cities A-Z. A city is the parent of its
+  // zones; a zone is never shown as if it were a city.
+  const cityOf = (zone) => zone.cityRef?.name || zone.city || "No city"
+  const groups = (() => {
+    const byCity = new Map()
+    for (const zone of filteredZones) {
+      const name = cityOf(zone)
+      if (!byCity.has(name)) byCity.set(name, { name, cityId: zone.cityId || zone.cityRef?.id || "", zones: [] })
+      byCity.get(name).zones.push(zone)
+    }
+    return [...byCity.values()].sort((a, b) => a.name.localeCompare(b.name))
+  })()
+
   // The tiles follow the city filter (not the search box): how many zones the
   // city has, and how many of them are switched on.
   const inCity = zones.filter((z) => !cityFilter || z.city === cityFilter)
   const activeCount = inCity.filter((z) => z.isActive).length
   const tiles = [
-    { label: "City", value: cityFilter || "All cities" },
+    { label: "City", value: cityFilter || `All cities (${new Set(zones.map(cityOf)).size})` },
     { label: "Total zones", value: inCity.length },
     { label: "Active", value: activeCount, tone: "text-emerald-700" },
     { label: "Inactive", value: inCity.length - activeCount, tone: "text-slate-500" },
@@ -147,11 +160,18 @@ export default function ZoneSetup() {
               <MapPin className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">Zone Setup Restaurant</h1>
-              <p className="text-sm text-slate-600">Manage delivery zones for restaurants</p>
+              <h1 className="text-2xl font-bold text-slate-900">Zone Setup</h1>
+              <p className="text-sm text-slate-600">Delivery zones, grouped by city. A city has many zones; add cities in Cities.</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => navigate("/admin/food/cities")}
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
+            >
+              <Building2 className="w-5 h-5" />
+              <span>Cities</span>
+            </button>
             <button
               onClick={() => navigate("/admin/food/zone-setup/delivery-boy-view")}
               className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
@@ -243,8 +263,38 @@ export default function ZoneSetup() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredZones.map((zone) => (
+          <div className="space-y-6">
+            {groups.map((group) => (
+            <section key={group.name} className="rounded-xl border border-slate-200 bg-slate-100/60 p-3">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-5 w-5 text-blue-600" />
+                  <h2 className="text-lg font-semibold text-slate-900">{group.name}</h2>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-600 border border-slate-200">
+                    {group.zones.length} zone{group.zones.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+                {group.cityId ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/admin/food/zone-setup/add?cityId=${group.cityId}`)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus className="h-4 w-4" /> Add zone in {group.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/admin/food/cities/${group.cityId}`)}
+                      className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm text-blue-700 hover:bg-blue-50"
+                    >
+                      Open city <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {group.zones.map((zone) => (
               <div
                 key={zone._id || zone.id}
                 className={`bg-white rounded-lg shadow-sm border p-6 hover:shadow-md transition-shadow ${
@@ -263,7 +313,6 @@ export default function ZoneSetup() {
                       />
                       {zone.name || "Unnamed Zone"}
                     </h3>
-                    <p className="text-sm text-slate-600">City: {zone.cityRef?.name || zone.city || "Unassigned"}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -341,6 +390,9 @@ export default function ZoneSetup() {
                   )}
                 </div>
               </div>
+            ))}
+              </div>
+            </section>
             ))}
           </div>
         )}

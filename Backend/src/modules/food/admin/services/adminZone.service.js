@@ -441,6 +441,9 @@ export async function createZone(body = {}, { adminId = null } = {}) {
         ? { id: parent.cityId, name: parent.city }
         : await resolveZoneCity(body);
     if (!cityRow) return { error: 'Choose the city this zone is in' };
+    if (cityRow.isActive === false) {
+        throw new ValidationError(`${cityRow.name} is switched off. Switch it on in Cities before adding zones to it.`);
+    }
     await assertUniqueZoneName(name, cityRow.id);
     await assertRingIsSimple(coordinates);
     // The colour the admin picked, else the next palette colour of the city.

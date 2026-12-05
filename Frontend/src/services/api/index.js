@@ -1506,6 +1506,9 @@ export const adminAPI = {
     apiClient.get("/food/restaurant/onboarding-status"),
   getCities: (params = {}) =>
     apiClient.get("/food/admin/cities", { params, contextModule: "admin" }),
+  /** One city with its zones (shape, colour, counts, cohort). */
+  getCity: (id) =>
+    apiClient.get(`/food/admin/cities/${String(id)}`, { contextModule: "admin" }),
   createCity: (body = {}) =>
     apiClient.post("/food/admin/cities", body ?? {}, { contextModule: "admin" }),
   updateCity: (id, body = {}) =>
