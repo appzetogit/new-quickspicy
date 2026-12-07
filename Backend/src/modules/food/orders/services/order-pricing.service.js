@@ -747,10 +747,25 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
   // Skipped when the distance is unknown (no address yet, or a restaurant with
   // no coordinates): an unknown distance is not evidence of a long one, and
   // blocking on it would break carts that are simply not ready to be priced.
-  const radiusKm = serviceableRadiusKm(feeSettings);
-  if (Number.isFinite(distanceKm) && radiusKm != null && distanceKm > radiusKm) {
+  //
+  // Whether the customer may order is decided on the straight-line distance --
+  // the same one the restaurant lists use (shared/deliveryRadius.js) -- so a
+  // restaurant shown to a customer can always be ordered from. It used to be
+  // decided on the charged (road) distance: a restaurant 4.8 km away as the
+  // crow flies but 5.6 km by road was listed inside a 5 km radius, then
+  // refused at checkout. The fee still follows the charged distance; past the
+  // last band it is priced as the widest band.
+  const reachKm = Number.isFinite(straightLineKm) ? straightLineKm : distanceKm;
+  // The bands of the restaurant's own zone (else the platform's), as the lists
+  // use: a restaurant with no zone was listed by the platform bands but checked
+  // here against the bands of whichever zone it stands in.
+  const reachFees = String(restaurant?.zoneId || '') === String(pricingZoneId || '')
+    ? feeSettings
+    : await loadActiveFeeSettings(restaurant?.zoneId || null);
+  const radiusKm = serviceableRadiusKm(reachFees);
+  if (Number.isFinite(reachKm) && radiusKm != null && reachKm > radiusKm) {
     throw new ValidationError(
-      `${restaurant.restaurantName || 'This restaurant'} is ${distanceKm.toFixed(
+      `${restaurant.restaurantName || 'This restaurant'} is ${reachKm.toFixed(
         1,
       )} km away and only delivers within ${radiusKm} km. Please choose a closer restaurant or a different address.`,
     );
@@ -761,13 +776,13 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
   // here as well as in the discovery feed because a cart outlives the listing it
   // came from — and because the API can be called without ever opening the feed.
   const coverage = checkDeliveryRadius({
-    distanceKm,
+    distanceKm: reachKm,
     restaurantRadiusKm: restaurant.deliveryRadiusKm,
     platformRadiusKm: await loadPlatformDeliveryRadiusKm(),
   });
   if (!coverage.withinRadius) {
     throw new ValidationError(
-      `${restaurant.restaurantName || 'This restaurant'} is ${distanceKm.toFixed(
+      `${restaurant.restaurantName || 'This restaurant'} is ${reachKm.toFixed(
         1,
       )} km away and delivers within ${coverage.limitKm} km. Please choose a closer restaurant or a different address.`,
     );
