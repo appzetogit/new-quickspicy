@@ -617,14 +617,46 @@ const orderCouponCode = (order) =>
  * The use is handed back by releaseCouponUsageWith when the order is cancelled
  * or an unpaid order is removed.
  */
-async function claimCouponUsage(pricing, userId) {
+async function claimCouponUsage(pricing, userId, restaurantId = null) {
   const couponCode = orderCouponCode(pricing);
   if (!couponCode || !(Number(pricing?.discount) > 0)) return;
   await prisma.$transaction(async (tx) => {
+    // One claim at a time per customer. "First order" and "new to this
+    // restaurant" were judged at pricing, before either order existed, so two
+    // orders placed at the same moment both got the first-order discount. They
+    // are judged again here, counting the first-order coupons this customer
+    // has already claimed (a claim is saved before its order row exists).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`coupon_user:${userId}`}))`;
     const [offer] = await tx.$queryRaw`
-      SELECT "id", "usageLimit", "usedCount", "perUserLimit"
+      SELECT "id", "usageLimit", "usedCount", "perUserLimit",
+             "customerScope"::text AS "customerScope", "isFirstOrderOnly", "newToRestaurantOnly"
       FROM "food_offers" WHERE "couponCode" = ${couponCode} FOR UPDATE`;
     if (!offer) return;
+    const uid = String(userId);
+    if (offer.customerScope === "first_time" || offer.customerScope === "first-time" || offer.isFirstOrderOnly === true) {
+      const [orders, claimed] = await Promise.all([
+        tx.foodOrder.count({ where: { userId: uid } }),
+        tx.foodOfferUsage.count({
+          where: {
+            userId: uid,
+            count: { gt: 0 },
+            offer: { OR: [{ customerScope: "first_time" }, { isFirstOrderOnly: true }] },
+          },
+        }),
+      ]);
+      if (orders > 0 || claimed > 0) {
+        throw new ValidationError("This coupon is for your first order only. Remove the coupon to continue.");
+      }
+    }
+    if (offer.newToRestaurantOnly === true && isId(restaurantId)) {
+      const [ordersHere, usedThis] = await Promise.all([
+        tx.foodOrder.count({ where: { userId: uid, restaurantId: String(restaurantId) } }),
+        tx.foodOfferUsage.count({ where: { userId: uid, offerId: offer.id, count: { gt: 0 } } }),
+      ]);
+      if (ordersHere > 0 || usedThis > 0) {
+        throw new ValidationError("This coupon is for your first order from this restaurant. Remove the coupon to continue.");
+      }
+    }
     if (Number(offer.usageLimit) > 0 && Number(offer.usedCount) >= Number(offer.usageLimit)) {
       throw new ValidationError("This coupon has just been fully used. Remove the coupon or review your cart to continue.");
     }
@@ -968,7 +1000,7 @@ export async function createOrder(userId, rawDto) {
 
     // Taken now, before the row exists; every later failure removes the order
     // through purgeOrderWith, which hands the use back.
-    await claimCouponUsage(normalizedPricing, userId);
+    await claimCouponUsage(normalizedPricing, userId, restaurantId);
     let created;
     try {
       created = await createOrderRow({

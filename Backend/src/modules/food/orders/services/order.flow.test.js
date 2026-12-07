@@ -343,3 +343,29 @@ test('two orders racing for the last use of a limit-1 coupon: only one goes thro
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
     assert.equal((await prisma.foodOffer.findUnique({ where: { id: offer.id } })).usedCount, 1);
 });
+
+test('a first-order coupon placed twice at the same moment is given once', async () => {
+    // A brand-new customer: no orders yet, so both orders pass pricing.
+    const fresh = await prisma.foodUser.create({ data: { name: `${tag} New`, phone: uniquePhone('5') } });
+    created.users.push(fresh.id);
+    const offer = await makeCoupon({ customerScope: 'first_time' });
+    const another = await makeCoupon({ isFirstOrderOnly: true });
+
+    const results = await Promise.allSettled([offer, another, offer].map((o) =>
+        createOrder(fresh.id, { ...cartOf(1), pricing: { couponCode: o.couponCode } })));
+    for (const r of results) if (r.status === 'fulfilled') created.orders.push(r.value.order._id || r.value.order.id);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'one first-order discount, however many tries');
+    for (const r of results.filter((x) => x.status === 'rejected')) {
+        assert.match(String(r.reason?.message), /first order|maximum|used/i);
+    }
+});
+
+test('a new-to-restaurant coupon placed twice at the same moment is given once', async () => {
+    const fresh = await prisma.foodUser.create({ data: { name: `${tag} NewHere`, phone: uniquePhone('5') } });
+    created.users.push(fresh.id);
+    const offer = await makeCoupon({ newToRestaurantOnly: true });
+    const results = await Promise.allSettled([1, 2].map(() =>
+        createOrder(fresh.id, { ...cartOf(1), pricing: { couponCode: offer.couponCode } })));
+    for (const r of results) if (r.status === 'fulfilled') created.orders.push(r.value.order._id || r.value.order.id);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+});
