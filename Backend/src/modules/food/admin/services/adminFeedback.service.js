@@ -283,7 +283,7 @@ export async function getContactMessages(query = {}) {
 }
 
 /** The admin search box: a few matches from each thing an admin can open. */
-export async function globalSearch(query = '') {
+export async function globalSearch(query = '', { includeCustomers = true } = {}) {
     const term = String(query).trim();
     if (!term) return [];
 
@@ -298,11 +298,15 @@ export async function globalSearch(query = '') {
             take: 5,
             select: { id: true, orderId: true, order_id: true, orderStatus: true },
         }),
-        prisma.foodUser.findMany({
-            where: { role: 'USER', OR: [{ name: contains }, { email: contains }, { phone: contains }] },
-            take: 5,
-            select: { id: true, name: true, email: true, phone: true },
-        }),
+        // Not for sub-admins: customers are not city-bound, and their phones and
+        // emails were readable here by any sub-admin, though /customers refuses them.
+        includeCustomers
+            ? prisma.foodUser.findMany({
+                where: { role: 'USER', OR: [{ name: contains }, { email: contains }, { phone: contains }] },
+                take: 5,
+                select: { id: true, name: true, email: true, phone: true },
+            })
+            : [],
         prisma.foodRestaurant.findMany({
             where: { OR: [{ restaurantName: contains }, { ownerName: contains }, { city: contains }] },
             take: 5,

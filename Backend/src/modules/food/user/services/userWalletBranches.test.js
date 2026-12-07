@@ -32,9 +32,12 @@ test.after(async () => {
     await prisma.$disconnect();
 });
 
+// The user the fake Razorpay's top-up orders belong to (the latest made).
+let lastUserId = null;
 const newUser = async () => {
     const user = await prisma.foodUser.create({ data: { phone: uniquePhone('8') } });
     users.push(user.id);
+    lastUserId = user.id;
     return user.id;
 };
 
@@ -47,7 +50,11 @@ const sign = (orderId, paymentId) =>
 /** A Razorpay double whose payments.fetch answers with `payment` (or throws it). */
 const useFakeRazorpay = (payment) => {
     const fake = {
-        orders: { create: async ({ amount, currency }) => ({ id: `order_${uniqueTag('wb')}`, amount, currency }) },
+        orders: {
+            create: async ({ amount, currency }) => ({ id: `order_${uniqueTag('wb')}`, amount, currency }),
+            // Made for a top-up by the test's user.
+            fetch: async (id) => ({ id, notes: { purpose: 'wallet_topup', ownerId: lastUserId } }),
+        },
         payments: {
             fetch: async (id) => {
                 if (payment instanceof Error) throw payment;
@@ -306,4 +313,25 @@ test('exactly ₹50,000 captured is within the cap and credited', async () => {
     } finally {
         __setRazorpayForTests(null);
     }
+});
+
+test("a food order's payment (or another user's top-up) is never credited as a top-up", async () => {
+    const userId = await newUser();
+    const orderId = `order_${uniqueTag('wb')}`;
+    const paymentId = `pay_${uniqueTag('wb')}`;
+    const fake = useFakeRazorpay({ order_id: orderId, status: 'captured', amount: 50000 });
+    const payload = { razorpayOrderId: orderId, razorpayPaymentId: paymentId, razorpaySignature: sign(orderId, paymentId), amount: 500 };
+    try {
+        fake.orders.fetch = async (id) => ({ id, receipt: 'someFoodOrderId', notes: { purpose: 'food_order', orderId: 'x' } });
+        await assert.rejects(() => verifyWalletTopupPayment(userId, payload), /verification failed/);
+        fake.orders.fetch = async (id) => ({ id, notes: { purpose: 'wallet_topup', ownerId: 'f'.repeat(24) } });
+        await assert.rejects(() => verifyWalletTopupPayment(userId, payload), /verification failed/);
+        // Made before the notes existed: known by its receipt.
+        fake.orders.fetch = async (id) => ({ id, receipt: `wallet_topup_${userId.slice(-8)}_123` });
+        await verifyWalletTopupPayment(userId, payload);
+        assert.equal(await balanceOf(userId) >= 500, true);
+    } finally {
+        __setRazorpayForTests(null);
+    }
+    assert.equal(await prisma.transaction.count({ where: { idempotencyKey: `wallet_topup:${orderId}` } }), 1);
 });

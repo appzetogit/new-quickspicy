@@ -1740,32 +1740,48 @@ const MAX_HUNTS_RESUMED_PER_PASS = 25;
 export async function recoverStuckOrders() {
   const now = Date.now();
   const FIVE_MIN = 5 * 60 * 1000;
-  const TWO_MIN = 2 * 60 * 1000;
 
   try {
-    // 1. Stuck in 'assigned' (partner never accepted) for > 2m
+    // 1. Offers nobody answered, well past their accept window. Normally the
+    //    offer's own timeout job does this; this catches the ones whose job was
+    //    lost. It used to take back every offer older than a fixed 2 minutes
+    //    with a blind write: live offers (windows go up to 5 min, 15 for
+    //    manual) were pulled from under the rider, and a rider accepting at
+    //    that moment left the order accepted but unassigned, stuck for good.
+    //    Now only past the window plus a minute's grace, through the same
+    //    conditional expiry the timeout job uses, one order at a time.
+    const windows = await getDispatchSettings().catch(() => ({}));
+    const riderWindowMs = (Number(windows.riderAcceptWindowSeconds) || 60) * 1000;
+    const manualWindowMs = (Number(windows.manualAcceptWindowSeconds) || 120) * 1000;
+    const GRACE_MS = 60 * 1000;
     const stuckAssigned = await prisma.foodOrder.findMany({
       where: {
         dispatchStatus: 'assigned',
         dispatchAcceptedAt: null,
-        dispatchAssignedAt: { lt: new Date(now - TWO_MIN) },
-        orderStatus: { notIn: ['delivered', 'cancelled_by_user', 'cancelled_by_restaurant'] },
+        dispatchAssignedAt: { lt: new Date(now - Math.min(riderWindowMs, manualWindowMs) - GRACE_MS) },
+        orderStatus: { notIn: ['delivered', 'cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin'] },
       },
-      select: { id: true },
+      select: { id: true, order_id: true, dispatchDeliveryPartnerId: true, dispatchAssignedAt: true, awaitingManualAt: true },
       orderBy: { dispatchAssignedAt: 'asc' },
       take: 50,
     });
 
-    if (stuckAssigned.length > 0) {
-      logger.info(`Watchdog: Healing ${stuckAssigned.length} stuck assigned orders.`);
-      for (const order of stuckAssigned) {
-        await prisma.foodOrder.update({
-          where: { id: order.id },
-          data: { dispatchStatus: 'unassigned', dispatchDeliveryPartnerId: null },
-        });
+    let healed = 0;
+    for (const order of stuckAssigned) {
+      // An admin's assignment has the manual window; an automatic offer the rider's.
+      const windowMs = order.awaitingManualAt ? manualWindowMs : riderWindowMs;
+      if (now - new Date(order.dispatchAssignedAt).getTime() < windowMs + GRACE_MS) continue;
+      try {
+        const expired = await dispatchService.expireRiderOffer(order, order.dispatchDeliveryPartnerId);
+        if (!expired) continue; // accepted or changed meanwhile: leave it
+        healed += 1;
         await tryAutoAssign(order.id);
+      } catch (err) {
+        // One order must not stop the rest of the watchdog.
+        logger.error(`Watchdog: could not heal ${order.order_id || order.id}: ${err?.message || err}`);
       }
     }
+    if (healed) logger.info(`Watchdog: healed ${healed} offer(s) nobody answered.`);
 
     // 2. Clear old dispatching locks (cleanup in case of crash)
     await prisma.foodOrder.updateMany({

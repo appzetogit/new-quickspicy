@@ -230,7 +230,8 @@ export async function getRestaurantComplaintStatsController(req, res, next) {
 export async function globalSearch(req, res, next) {
     try {
         const { query } = req.query;
-        const data = await adminService.globalSearch(query);
+        // Customers are the super admin's: a sub-admin's search leaves them out.
+        const data = await adminService.globalSearch(query, { includeCustomers: req.adminAccess?.adminType !== 'sub_admin' });
         res.status(200).json({
             success: true,
             message: 'Global search results fetched successfully',

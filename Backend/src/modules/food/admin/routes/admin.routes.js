@@ -79,6 +79,12 @@ router.use(async (req, _res, next) => {
             })
             : null;
         req.adminAccess = admin;
+        // A deleted or switched-off admin is out at once, not when their token
+        // runs out: the paths no permission covers (orders, restaurants, zones,
+        // search) used to stay readable to a removed sub-admin.
+        if (!admin || admin.isDeleted || admin.isActive === false) {
+            return next(new AuthError('Your admin account is no longer active'));
+        }
         // A sub-admin's whole request runs inside their city scope, which the
         // Prisma extension applies to every query on a city-bound model.
         // The zone picked in the admin header narrows what screens show, never

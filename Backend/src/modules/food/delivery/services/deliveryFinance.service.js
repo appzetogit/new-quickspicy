@@ -3,6 +3,7 @@ import { isId, riderDisplayId } from '../../../../utils/helpers.js';
 import { getDeliveryCashLimitSettings } from '../../admin/services/admin.service.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import {
+    assertRazorpayOrderFor,
     createRazorpayOrder,
     getRazorpayKeyId,
     isRazorpayConfigured,
@@ -456,7 +457,10 @@ export const createDeliveryCashDepositOrder = async (deliveryPartnerId, amountIn
         throw new ValidationError('Online cash deposit is not available right now. Please deposit at the office.');
     }
 
-    const order = await createRazorpayOrder(amountPaise, 'INR', receipt);
+    // Tagged, so verify can refuse a payment made for anything else.
+    const order = await createRazorpayOrder(amountPaise, 'INR', receipt, {
+        purpose: 'rider_cash_deposit', ownerId: String(deliveryPartnerId),
+    });
     return {
         razorpay: {
             key: getRazorpayKeyId(),
@@ -479,12 +483,14 @@ export const verifyDeliveryCashDepositPayment = async (deliveryPartnerId, payloa
     if (!signature) throw new ValidationError('razorpaySignature is required');
     if (!Number.isFinite(amount) || amount < 1) throw new ValidationError('amount is required');
 
-    const existing = await prisma.foodDeliveryCashDeposit.findFirst({
-        where: {
-            deliveryPartnerId: partnerId,
-            OR: [{ razorpayPaymentId: paymentId }, { razorpayOrderId: orderId }],
-        },
+    // Any rider's deposit with this payment: one payment clears cash once.
+    const findExisting = (db = prisma) => db.foodDeliveryCashDeposit.findFirst({
+        where: { OR: [{ razorpayPaymentId: paymentId }, { razorpayOrderId: orderId }] },
     });
+    const existing = await findExisting();
+    if (existing && existing.deliveryPartnerId !== partnerId) {
+        throw new ValidationError('This payment was already used for another deposit');
+    }
 
     if (existing?.status === 'Completed') {
         return { deposit: existing, wallet: await getDeliveryPartnerWalletEnhanced(partnerId) };
@@ -520,6 +526,17 @@ export const verifyDeliveryCashDepositPayment = async (deliveryPartnerId, payloa
             throw new ValidationError('Payment does not belong to this order');
         }
 
+        // Only a payment this rider made for a cash deposit (not, say, their
+        // own wallet top-up posted again as a deposit).
+        try {
+            await assertRazorpayOrderFor(orderId, {
+                purpose: 'rider_cash_deposit', ownerId: partnerId, receiptPrefix: `cash_deposit_${partnerId.slice(-8)}_`,
+            });
+        } catch (err) {
+            logger.warn(`Cash deposit refused for partner ${partnerId}: ${err?.message || err}`);
+            throw new ValidationError('Payment verification failed');
+        }
+
         settledAmount = Math.round((capturedPaise / 100) * 100) / 100;
         if (Math.abs(settledAmount - amount) > 0.01) {
             logger.warn(
@@ -544,11 +561,20 @@ export const verifyDeliveryCashDepositPayment = async (deliveryPartnerId, payloa
         razorpayPaymentId: paymentId,
     };
 
-    const deposit = existing
-        ? await prisma.foodDeliveryCashDeposit.update({ where: { id: existing.id }, data: depositData })
-        : await prisma.foodDeliveryCashDeposit.create({
-            data: { deliveryPartnerId: partnerId, ...depositData },
-        });
+    // Under a lock on the payment, and checked again inside it: two verify
+    // calls at once (a retry, a double tap) used to both create a Completed
+    // deposit and clear the cash twice.
+    const deposit = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash_deposit:${paymentId}`}))`;
+        const again = await findExisting(tx);
+        if (again && again.deliveryPartnerId !== partnerId) {
+            throw new ValidationError('This payment was already used for another deposit');
+        }
+        if (again?.status === 'Completed') return again;
+        return again
+            ? tx.foodDeliveryCashDeposit.update({ where: { id: again.id }, data: depositData })
+            : tx.foodDeliveryCashDeposit.create({ data: { deliveryPartnerId: partnerId, ...depositData } });
+    });
 
     return { deposit, wallet: await getDeliveryPartnerWalletEnhanced(partnerId) };
 };

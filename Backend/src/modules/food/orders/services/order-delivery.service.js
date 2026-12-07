@@ -897,8 +897,10 @@ export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImag
     ? {}
     : { deliveryOtp: generateFourDigitDeliveryOtp(), dropOtpRequired: true, dropOtpVerified: false };
 
-  const updated = toOrder(await prisma.foodOrder.update({
-    where: { id: row.id },
+  // Only from the state read above, for this rider: a cancel in between is
+  // not overwritten, and a second tap does not re-run the pickup.
+  const { count } = await prisma.foodOrder.updateMany({
+    where: { id: row.id, orderStatus: from, dispatchDeliveryPartnerId: String(deliveryPartnerId) },
     data: {
       orderStatus: nextStatus,
       deliveryPhase: 'en_route_to_delivery',
@@ -907,8 +909,23 @@ export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImag
       billImageUrl: billImageUrl || null,
       ...otpPatch,
     },
-    include: orderInclude,
-  }));
+  });
+  if (!count) {
+    const now = await prisma.foodOrder.findUnique({
+      where: { id: row.id },
+      select: { orderStatus: true, dispatchDeliveryPartnerId: true },
+    });
+    if (now?.orderStatus === 'picked_up' && String(now.dispatchDeliveryPartnerId || '') === String(deliveryPartnerId)) {
+      const { order: done } = await loadOrder(row.id, deliveryInclude);
+      return sanitizeOrderForDeliveryPartner(done);
+    }
+    throw new ValidationError(
+      String(now?.orderStatus || '').startsWith('cancelled')
+        ? 'This order was cancelled, so it cannot be picked up.'
+        : 'This order changed while you were picking it up. Refresh and try again.',
+    );
+  }
+  const updated = toOrder(await prisma.foodOrder.findUnique({ where: { id: row.id }, include: orderInclude }));
 
   emitDeliveryDropOtpToUser(updated, String(updated.deliveryOtp || '').trim());
 
@@ -1127,8 +1144,12 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
     logger.info(`[DeliveryComplete] COD order ${row.id} marked as paid upon delivery.`);
   }
 
-  const updated = toOrder(await prisma.foodOrder.update({
-    where: { id: row.id },
+  // Only from the state read above, and only for this rider. An admin cancel
+  // (already refunded) landing in between, or a second tap, used to be
+  // overwritten: a refunded order became "delivered" and counted toward
+  // payouts, or the delivery was counted twice.
+  const { count } = await prisma.foodOrder.updateMany({
+    where: { id: row.id, orderStatus: from, dispatchDeliveryPartnerId: String(deliveryPartnerId) },
     data: {
       orderStatus: 'delivered',
       deliveryPhase: 'delivered',
@@ -1144,8 +1165,24 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
           }
         : {}),
     },
-    include: orderInclude,
-  }));
+  });
+  if (!count) {
+    const now = await prisma.foodOrder.findUnique({
+      where: { id: row.id },
+      select: { orderStatus: true, dispatchDeliveryPartnerId: true },
+    });
+    // A repeated tap: it is delivered already, by this rider. Same answer, once.
+    if (now?.orderStatus === 'delivered' && String(now.dispatchDeliveryPartnerId || '') === String(deliveryPartnerId)) {
+      const { order: done } = await loadOrder(row.id, deliveryInclude);
+      return sanitizeOrderForDeliveryPartner(done);
+    }
+    throw new ValidationError(
+      String(now?.orderStatus || '').startsWith('cancelled')
+        ? 'This order was cancelled, so it cannot be marked delivered.'
+        : 'This order changed while you were completing it. Refresh and try again.',
+    );
+  }
+  const updated = toOrder(await prisma.foodOrder.findUnique({ where: { id: row.id }, include: orderInclude }));
 
   await pushStatusHistory(row.id, {
     byRole: 'DELIVERY_PARTNER',

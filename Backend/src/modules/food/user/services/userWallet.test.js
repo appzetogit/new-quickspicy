@@ -35,7 +35,13 @@ test('without Razorpay keys a top-up is never credited on the caller\'s word', {
 
 test('with Razorpay set up, a top-up order is created and the verified payment is credited once', async () => {
     const fake = {
-        orders: { create: async ({ amount, currency }) => ({ id: `order_wt_${user.id.slice(-6)}`, amount, currency }) },
+        orders: {
+            create: async ({ amount, currency, notes }) => {
+                fake.notes = notes;
+                return { id: `order_wt_${user.id.slice(-6)}`, amount, currency };
+            },
+            fetch: async (id) => ({ id, notes: fake.notes }),
+        },
         payments: { fetch: async (id) => ({ id, order_id: `order_wt_${user.id.slice(-6)}`, status: 'captured', amount: 25000 }) },
     };
     __setRazorpayForTests(fake, { keySecret: 'wallet_topup_secret' });

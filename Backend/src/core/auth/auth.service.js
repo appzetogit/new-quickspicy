@@ -113,8 +113,11 @@ export const requestUserOtp = async (phone) => {
 
   const otp = await createOrUpdateOtp(phone);
   // TODO: integrate SMS provider here
-  const shouldExposeOtp =
-    config.nodeEnv !== "production" || config.useDefaultOtp;
+  // Only with the fixed test OTP switched on (USE_DEFAULT_OTP), where the code
+  // is no secret anyway. It used to be returned whenever NODE_ENV was not
+  // "production": on staging, or a mistyped NODE_ENV, anyone could read any
+  // account's login code from the response.
+  const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
 };
 
@@ -356,8 +359,11 @@ export const requestRestaurantOtp = async (phone) => {
   await assertRestaurantLoginAllowed(phone);
   const otp = await createOrUpdateOtp(phone);
   // Only expose OTP in response when in default/dev mode — never in production with real SMS
-  const shouldExposeOtp =
-    config.nodeEnv !== "production" || config.useDefaultOtp;
+  // Only with the fixed test OTP switched on (USE_DEFAULT_OTP), where the code
+  // is no secret anyway. It used to be returned whenever NODE_ENV was not
+  // "production": on staging, or a mistyped NODE_ENV, anyone could read any
+  // account's login code from the response.
+  const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
 };
 
@@ -505,8 +511,11 @@ export const requestDeliveryOtp = async (phone) => {
   await assertDeliveryLoginAllowed(phone);
   const otp = await createOrUpdateOtp(phone);
   // Only expose OTP in response when in default/dev mode — never in production with real SMS
-  const shouldExposeOtp =
-    config.nodeEnv !== "production" || config.useDefaultOtp;
+  // Only with the fixed test OTP switched on (USE_DEFAULT_OTP), where the code
+  // is no secret anyway. It used to be returned whenever NODE_ENV was not
+  // "production": on staging, or a mistyped NODE_ENV, anyone could read any
+  // account's login code from the response.
+  const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
 };
 
@@ -1154,6 +1163,19 @@ export const refreshAccessToken = async (token) => {
     if (u.isActive === false) {
       // Same words as the login screen, so the app can show why.
       throw blockedAccountError(AuthError, await blockedAccountMessage(u.banReason), u.banReason);
+    }
+  }
+
+  // A removed or switched-off admin gets no new access token (the refresh used
+  // to slide forever, so a deleted sub-admin stayed signed in).
+  if (payload?.role === "ADMIN") {
+    const admin = await prisma.foodAdmin.findUnique({
+      where: { id: String(payload.userId) },
+      select: { isActive: true, isDeleted: true },
+    });
+    if (!admin || admin.isDeleted || admin.isActive === false) {
+      await prisma.foodRefreshToken.deleteMany({ where: { token } }).catch(() => {});
+      throw new AuthError("Your admin account is no longer active");
     }
   }
 

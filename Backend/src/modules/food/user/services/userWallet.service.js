@@ -5,6 +5,7 @@ import { logger } from '../../../../utils/logger.js';
 import { recordTransaction, ensureWallet } from '../../../../core/payments/transaction.service.js';
 import { getUserWalletForFrontend } from '../../../../core/payments/wallet.service.js';
 import {
+    assertRazorpayOrderFor,
     confirmRazorpayPayment,
     createRazorpayOrder,
     getRazorpayKeyId,
@@ -78,7 +79,8 @@ export const createWalletTopupOrder = async (userId, amountInr) => {
     const receipt = `wallet_topup_${String(userId).slice(-8)}_${Date.now()}`;
     let order;
     try {
-        order = await createRazorpayOrder(amountPaise, 'INR', receipt);
+        // Tagged, so verify can refuse a payment made for anything else (a food order).
+        order = await createRazorpayOrder(amountPaise, 'INR', receipt, { purpose: 'wallet_topup', ownerId: String(userId) });
     } catch (err) {
         // Razorpay's own error carries its HTTP status: a key problem came back
         // as a 401/500 from us, and a 401 reads to the app as "signed out".
@@ -127,6 +129,10 @@ export const verifyWalletTopupPayment = async (userId, payload) => {
     let creditedInr;
     try {
         creditedInr = (await confirmRazorpayPayment({ orderId, paymentId, signature })) / 100;
+        // Only a payment this user made for a top-up: never a food order's payment.
+        await assertRazorpayOrderFor(orderId, {
+            purpose: 'wallet_topup', ownerId: id, receiptPrefix: `wallet_topup_${String(id).slice(-8)}_`,
+        });
     } catch (err) {
         logger.warn(`Wallet top-up rejected for user ${id}: ${err?.message || err}`);
         throw new ValidationError('Payment verification failed');

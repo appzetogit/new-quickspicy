@@ -40,6 +40,7 @@ const makeSubAdmin = async (payload = {}) => {
 };
 
 test.after(async () => {
+    await prisma.foodRefreshToken.deleteMany({ where: { userId: { in: created.admins } } });
     await prisma.foodAdmin.deleteMany({ where: { id: { in: created.admins } } });
     await prisma.foodZone.deleteMany({ where: { id: { in: created.zones } } });
     await prisma.foodCity.deleteMany({ where: { name: TEST_CITY } });
@@ -290,4 +291,44 @@ test('zones list, filter, and delete cleanly', async () => {
     assert.equal(await deleteZone(zone.id), null);
 
     created.zones = created.zones.filter((id) => id !== zone.id);
+});
+
+test('a switched-off or deleted sub-admin is signed out and cannot refresh back in', async () => {
+    const jwt = (await import('jsonwebtoken')).default;
+    const { config } = await import('../../../../config/env.js');
+    const { refreshAccessToken } = await import('../../../../core/auth/auth.service.js');
+    const signIn = async (adminId) => {
+        const token = jwt.sign({ userId: adminId, role: 'ADMIN' }, config.jwtRefreshSecret, { expiresIn: '7d' });
+        await prisma.foodRefreshToken.create({ data: { userId: adminId, token, expiresAt: new Date(Date.now() + 7 * 864e5) } });
+        return token;
+    };
+
+    const admin = await makeSubAdmin();
+    const token = await signIn(admin.id);
+    assert.ok((await refreshAccessToken(token)).accessToken, 'an active admin refreshes');
+
+    await updateSubAdminStatus(admin.id, false);
+    assert.equal(await prisma.foodRefreshToken.count({ where: { userId: admin.id } }), 0, 'sessions ended');
+    // Even a token that survived (e.g. made before this change) is refused.
+    const leftover = await signIn(admin.id);
+    await assert.rejects(() => refreshAccessToken(leftover), /no longer active/);
+
+    const other = await makeSubAdmin();
+    await signIn(other.id);
+    await deleteSubAdmin(other.id);
+    assert.equal(await prisma.foodRefreshToken.count({ where: { userId: other.id } }), 0);
+});
+
+test("a sub-admin's global search leaves customers out", async () => {
+    const { globalSearch } = await import('./adminFeedback.service.js');
+    const phone = `9${String(Date.now()).slice(-9)}`;
+    const user = await prisma.foodUser.create({ data: { name: 'Search Me', phone } });
+    try {
+        const all = await globalSearch(phone);
+        assert.ok(all.some((r) => r.type === 'User' && r.id === user.id), 'the super admin finds the customer');
+        const limited = await globalSearch(phone, { includeCustomers: false });
+        assert.ok(!limited.some((r) => r.type === 'User'), 'a sub-admin does not');
+    } finally {
+        await prisma.foodUser.delete({ where: { id: user.id } });
+    }
 });

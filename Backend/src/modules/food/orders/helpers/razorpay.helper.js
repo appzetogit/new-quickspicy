@@ -180,6 +180,34 @@ export async function confirmRazorpayPayment({ orderId, paymentId, signature, ex
 }
 
 /**
+ * Refuses a Razorpay order that was not made for this purpose and owner.
+ *
+ * The payment signature only proves a payment belongs to a Razorpay order, not
+ * what that order was for. A customer could take the ids of a food order they
+ * paid online and post them to wallet top-up, and be credited the same money
+ * again; a rider could post their own wallet top-up as a cash deposit. Each
+ * Razorpay order is now made with notes { purpose, ownerId } and checked here.
+ * Orders made before the notes existed are recognised by their receipt prefix.
+ *
+ * @param {string} orderId Razorpay order id
+ * @param {{purpose: string, ownerId: string, receiptPrefix?: string}} expected
+ */
+export async function assertRazorpayOrderFor(orderId, { purpose, ownerId, receiptPrefix = '' }) {
+    const instance = getRazorpayInstance();
+    if (!instance) throw new Error('Razorpay not configured');
+    const order = await instance.orders.fetch(String(orderId));
+    const notes = order?.notes || {};
+    if (notes.purpose) {
+        if (notes.purpose !== purpose || String(notes.ownerId || '') !== String(ownerId)) {
+            throw new Error(`Payment was made for ${notes.purpose}, not this ${purpose}`);
+        }
+        return order;
+    }
+    if (receiptPrefix && String(order?.receipt || '').startsWith(receiptPrefix)) return order;
+    throw new Error(`Payment was not made for this ${purpose}`);
+}
+
+/**
  * Fetch Razorpay payment-link to check status (used for Razorpay QR auto verification).
  * @param {string} paymentLinkId
  */

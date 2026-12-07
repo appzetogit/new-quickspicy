@@ -183,20 +183,29 @@ export async function updateSubAdminPermissions(id, rawPermissions = {}, actorId
     });
 }
 
+/** Signs a sub-admin out everywhere: their refresh tokens go. */
+const endSessions = (id) => (isId(id)
+    ? prisma.foodRefreshToken.deleteMany({ where: { userId: String(id) } }).catch(() => {})
+    : Promise.resolve());
+
 export async function updateSubAdminStatus(id, isActive, actorId) {
-    return updateSubAdmin(id, {
+    const result = await updateSubAdmin(id, {
         isActive: Boolean(isActive),
         updatedById: isId(actorId) ? String(actorId) : null,
     });
+    if (!isActive) await endSessions(id);
+    return result;
 }
 
 /** Soft delete: the row stays for the audit trail, deactivated. */
 export async function deleteSubAdmin(id, actorId) {
-    return updateSubAdmin(id, {
+    const result = await updateSubAdmin(id, {
         isDeleted: true,
         isActive: false,
         updatedById: isId(actorId) ? String(actorId) : null,
     });
+    await endSessions(id);
+    return result;
 }
 
 export function getAdminPermissionCatalog() {

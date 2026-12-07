@@ -425,7 +425,7 @@ async function withdrawOfferFromRider(orderId, partnerId) {
  * 'timeout', the order is free again and the rider's popup is closed.
  * @returns {Promise<boolean>} false when the rider accepted in the meantime
  */
-async function expireRiderOffer(row, partnerId, offerId = null) {
+export async function expireRiderOffer(row, partnerId, offerId = null) {
   const pid = String(partnerId);
   const { count } = await prisma.foodOrder.updateMany({
     where: { id: row.id, dispatchStatus: 'assigned', dispatchDeliveryPartnerId: pid, dispatchAcceptedAt: null },

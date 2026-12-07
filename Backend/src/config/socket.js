@@ -104,6 +104,7 @@ async function joinAdminOrderRooms(socket, adminId) {
             select: { id: true, adminType: true, isActive: true, isDeleted: true },
         });
         if (!admin || admin.isDeleted || admin.isActive === false) return;
+        socket.join(roomNames.admin());
         const scope = await loadAdminScope(admin);
         if (!scope) {
             socket.join(roomNames.adminOrdersAll());
@@ -209,7 +210,7 @@ export const initSocket = async (server) => {
                 });
             }
             if (role === 'ADMIN') {
-                socket.join(roomNames.admin());
+                // Rooms joined only after the account is checked active.
                 void joinAdminOrderRooms(socket, userId);
             }
         }
