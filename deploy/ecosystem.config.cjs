@@ -50,7 +50,11 @@ module.exports = {
       // queued and only the scheduler's 5-minute watchdog moves stuck orders.
       ...common,
       name: 'nq-worker',
-      script: 'src/queues/workers/order.worker.js',
+      // index.js, not order.worker.js: it also connects this process to the
+      // socket server. Started as order.worker.js, every offer the worker made
+      // (each one after a timeout) reached riders only by push, never as the
+      // live new_order event, and the previous rider's popup was not closed.
+      script: 'src/queues/workers/index.js',
       max_memory_restart: '300M',
     },
   ],
