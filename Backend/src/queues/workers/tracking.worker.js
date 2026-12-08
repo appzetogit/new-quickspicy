@@ -29,7 +29,9 @@ const startTrackingWorker = () => {
     });
     
     // Silence high-frequency logs in production for health but log major errors
-    worker.on('completed', (job) => logger.debug(`Tracking job ${job.id} completed`));
+    // No per-job log: the logger has no debug level (logger.debug threw on every
+    // completed job once this worker started running in production).
+    worker.on('completed', () => {});
     worker.on('failed', (job, err) => logger.error(`Tracking job ${job?.id} failed: ${err.message}`));
     worker.on('error', (err) => logger.error(`Tracking worker error: ${err.message}`));
     
