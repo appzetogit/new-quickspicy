@@ -399,8 +399,16 @@ export default function AddZone() {
       if (justSaved) {
         const onEdit = () => {
           if (isDrawingRef.current) return
+          const coords = extractCoordinatesFromPath(polygon.getPath())
+          const problem = newShapeProblem(coords, zone.coordinates, zone.id || zone._id)
+          if (problem) {
+            // Refused: redrawn as saved, nothing to confirm.
+            setOverlapNotice(`${MOVED_BACK} ${problem}`)
+            drawExistingZonesOnMap(google, map)
+            return
+          }
           setBoundaryError("")
-          setSavedZoneChange({ zone, coords: extractCoordinatesFromPath(polygon.getPath()) })
+          setSavedZoneChange({ zone, coords })
         }
         const ring = polygon.getPath()
         google.maps.event.addListener(ring, 'set_at', onEdit)
@@ -636,6 +644,18 @@ export default function AddZone() {
           longitude: Number(event.latLng.lng().toFixed(6)),
         }
         const nextCoords = coordinatesRef.current.map((coord, i) => i === index ? moved : coord)
+        // Into another zone (or across one): refused, the point goes back.
+        const inside = zonesToAvoid().find((z) => pointWellInsideZone(moved.latitude, moved.longitude, z.coordinates))
+        const problem = inside
+          ? `it was inside ${inside.name || "another zone"}. Zones can't overlap.`
+          : nextCoords.length >= 3 ? newShapeProblem(nextCoords, coordinatesRef.current) : ""
+        if (problem) {
+          const back = coordinatesRef.current[index]
+          marker.setPosition({ lat: Number(back.latitude), lng: Number(back.longitude) })
+          updateDraftPath(google, map, coordinatesRef.current)
+          setOverlapNotice(`${MOVED_BACK} ${problem}`)
+          return
+        }
         coordinatesRef.current = nextCoords
         setCoordinates(nextCoords)
         updateDraftPath(google, map, nextCoords)
@@ -643,9 +663,17 @@ export default function AddZone() {
       })
     } else if (polygon) {
       marker.addListener("dragend", (event) => {
-        if (polygonRef.current === polygon && event.latLng) {
-          polygon.getPath().setAt(index, event.latLng)
+        if (polygonRef.current !== polygon || !event.latLng) return
+        const moved = { latitude: Number(event.latLng.lat().toFixed(6)), longitude: Number(event.latLng.lng().toFixed(6)) }
+        const nextCoords = coordinatesRef.current.map((coord, i) => i === index ? moved : coord)
+        const problem = newShapeProblem(nextCoords, coordinatesRef.current)
+        if (problem) {
+          // Refused: the point goes back where it was, the shape is unchanged.
+          renderPathMarkers(google, map, coordinatesRef.current)
+          setOverlapNotice(`${MOVED_BACK} ${problem}`)
+          return
         }
+        polygon.getPath().setAt(index, event.latLng)
       })
     }
     return marker
@@ -677,21 +705,46 @@ export default function AddZone() {
     ].filter((z) => Array.isArray(z.coordinates) && z.coordinates.length >= 3)
   }
 
-  // Shape closed or a corner moved: say which zones it overlaps, if any. The
-  // server makes the final call on save.
-  const checkShapeOverlap = (coords) => {
-    if (!coords || coords.length < 3) return setOverlapNotice("")
-    const hits = zonesToAvoid().filter((z) => zonesOverlap(coords, z.coordinates))
+  /**
+   * What is wrong with a shape, or "" when nothing is: it overlaps another zone
+   * (saved, or drawn earlier in this session), or its edges cross. `exceptId`
+   * leaves out a zone being reshaped itself.
+   */
+  const shapeProblem = (coords, exceptId = null) => {
+    if (!coords || coords.length < 3) return ""
+    const hits = zonesToAvoid()
+      .filter((z) => !exceptId || String(z._id || z.id) !== String(exceptId))
+      .filter((z) => zonesOverlap(coords, z.coordinates))
     if (hits.length) {
-      return setOverlapNotice(
-        `This shape overlaps ${hits.map((z) => z.name || "another zone").join(", ")}. Zones can't overlap: move the points off ${hits.length === 1 ? "it" : "them"} before saving.`,
-      )
+      return `This shape would overlap ${hits.map((z) => z.name || "another zone").join(", ")}. Zones can't overlap.`
     }
-    setOverlapNotice(
-      shapeCrossesItself(coords)
-        ? "The zone's edges cross each other. Drag the points so the outline doesn't cross itself before saving."
-        : "",
-    )
+    return shapeCrossesItself(coords) ? "The zone's edges would cross each other." : ""
+  }
+
+  // Shape closed or a corner moved: say what is wrong with it, if anything.
+  // Points that would make it overlap are refused as they are dragged (below),
+  // so this mostly reports shapes loaded that way; the server refuses them too.
+  const checkShapeOverlap = (coords) => {
+    const problem = shapeProblem(coords)
+    setOverlapNotice(problem ? `${problem} Move the points before saving.` : "")
+  }
+  const MOVED_BACK = "That point was put back:"
+
+  /**
+   * What a change to a shape would newly break: an overlap with a zone the
+   * shape did not already overlap, or edges that newly cross. A zone saved
+   * overlapping before the check existed can still be dragged off its
+   * neighbours step by step; saving stays blocked until it no longer overlaps.
+   */
+  const newShapeProblem = (next, prev, exceptId = null) => {
+    const hitsOf = (c) => (c && c.length >= 3 ? zonesToAvoid()
+      .filter((z) => !exceptId || String(z._id || z.id) !== String(exceptId))
+      .filter((z) => zonesOverlap(c, z.coordinates)) : [])
+    const before = new Set(hitsOf(prev).map((z) => String(z._id || z.id || z.name)))
+    const added = hitsOf(next).filter((z) => !before.has(String(z._id || z.id || z.name)))
+    if (added.length) return `it would overlap ${added.map((z) => z.name || "another zone").join(", ")}. Zones can't overlap.`
+    if (next.length >= 3 && shapeCrossesItself(next) && !(prev && prev.length >= 3 && shapeCrossesItself(prev))) return "the edges would cross each other."
+    return ""
   }
 
   const addPoint = (latLng) => {
@@ -770,6 +823,16 @@ export default function AddZone() {
 
     const handlePolygonEdit = () => {
       const nextCoords = extractCoordinatesFromPath(polygon.getPath())
+      const problem = newShapeProblem(nextCoords, coordinatesRef.current)
+      if (problem && coordinatesRef.current.length >= 3) {
+        const before = coordinatesRef.current
+        // setPath swaps the path, so listen to the new one again.
+        polygon.setPath(before.map((c) => new google.maps.LatLng(Number(c.latitude), Number(c.longitude))))
+        attachPolygonEditListeners(google, map, polygon)
+        renderPathMarkers(google, map, before)
+        setOverlapNotice(`${MOVED_BACK} ${problem}`)
+        return
+      }
       coordinatesRef.current = nextCoords
       setCoordinates(nextCoords)
       renderPathMarkers(google, map, nextCoords)
@@ -939,6 +1002,8 @@ export default function AddZone() {
 
   const confirmBoundaryChange = async () => {
     if (!boundaryChange || loading) return
+    const problem = shapeProblem(boundaryChange)
+    if (problem) return setBoundaryError(problem)
     setLoading(true)
     setBoundaryError("")
     try {
@@ -1161,11 +1226,15 @@ export default function AddZone() {
     }
   }
 
+  // The shape on the form can't be saved while it overlaps or crosses itself.
+  const shapeBlock = !isDrawing && coordinates.length >= 3 ? shapeProblem(coordinates) : ""
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (loading) return
     setSaveMessage("")
     if (isDrawingRef.current) return alert("Finish Shape before saving")
+    if (shapeBlock) return alert(shapeBlock + " Move the points before saving.")
 
     if (!isEditMode && drafts.length > 0) return handleSaveAll()
 
@@ -1722,6 +1791,7 @@ export default function AddZone() {
                       disabled={
                         loading ||
                         isDrawing ||
+                        Boolean(shapeBlock) ||
                         !formData.country ||
                         (!isEditMode && drafts.length > 0 ? false : coordinates.length < 3 || !formData.zoneName)
                       }
