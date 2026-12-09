@@ -561,6 +561,26 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
   const zonesChanged =
     Boolean(detailsFor) &&
     zoneKey(detailsFor?.zoneId, detailsFor?.serviceZoneIds) !== zoneKey(detailsForm.zoneId, detailsForm.serviceZoneIds)
+  // The city key, so "Indore" and " indore" are one city.
+  const cityKey = (name) => String(name || "").trim().replace(/\s+/g, " ").toLowerCase()
+  // Cities created in Admin -> Cities: the switched-on ones, plus the rider's
+  // current one even if it was switched off since, so the form shows it.
+  const cityChoices = (current) => {
+    const list = cities.filter((c) => c.isActive !== false || cityKey(c.name) === cityKey(current))
+    return list.sort((a, b) => String(a.name).localeCompare(String(b.name)))
+  }
+  // The zones of the city on the form (zones with no city recorded match none,
+  // so if nothing matches the whole list is offered, as on Add Deliveryman).
+  const zonesOfCity = (name) => {
+    const k = cityKey(name)
+    if (!k) return zones
+    const city = cities.find((c) => cityKey(c.name) === k)
+    const id = String(city?.id || city?._id || "")
+    const hit = zones.filter((z) =>
+      (id && String(z.cityId || z.cityRef?.id || z.cityRef?._id || "") === id) || cityKey(z.city || z.cityRef?.name) === k)
+    return hit.length ? hit : zones
+  }
+
   const zoneNames = (zoneId, serviceZoneIds) =>
     [zoneId, ...(serviceZoneIds || [])]
       .filter(Boolean)
@@ -1513,7 +1533,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                 Zones
                 <div className="mt-1">
                   <RiderZonePicker
-                    zones={zonesOfCohort(zones, detailsCohorts.find((c) => String(c.id) === String(detailsForm.cohortId)) || null)}
+                    zones={zonesOfCohort(zonesOfCity(detailsForm.city), detailsCohorts.find((c) => String(c.id) === String(detailsForm.cohortId)) || null)}
                     mainZoneId={detailsMainZoneId}
                     onMainZoneChange={setDetailsMainZoneId}
                     value={{ zoneId: detailsForm.zoneId || "", serviceZoneIds: detailsForm.serviceZoneIds || [] }}
@@ -1546,12 +1566,32 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
               </label>
                 <label className="text-xs font-medium text-slate-600">
                   City
-                  <input
+                  <select
                     value={detailsForm.city ?? ""}
-                    // A new city needs a new cohort: the old one is in the old city.
-                    onChange={(e) => setDetailsForm((f) => ({ ...f, city: e.target.value, cohortId: "" }))}
-                    className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
-                  />
+                    // A new city needs a new cohort and zones: the old ones are in the old city.
+                    onChange={(e) => {
+                      const next = e.target.value
+                      if (cityKey(next) !== cityKey(detailsForm.city)) setDetailsMainZoneId("")
+                      setDetailsForm((f) => (cityKey(next) === cityKey(f.city)
+                        ? { ...f, city: next }
+                        : { ...f, city: next, cohortId: "", zoneId: "", serviceZoneIds: [] }))
+                    }}
+                    className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="">Choose a city…</option>
+                    {cityChoices(detailsFor?.city).map((c) => (
+                      <option key={c.id || c._id || c.name} value={c.name}>
+                        {c.name}{c.isActive === false ? " (switched off)" : ""}
+                      </option>
+                    ))}
+                    {/* A rider saved with a typed city that is not in Cities keeps showing it until changed. */}
+                    {detailsForm.city && !cities.some((c) => cityKey(c.name) === cityKey(detailsForm.city)) ? (
+                      <option value={detailsForm.city}>{detailsForm.city} (not in Cities)</option>
+                    ) : null}
+                  </select>
+                  <span className="mt-1 block text-[11px] text-slate-400">
+                    Only cities added in Cities. Changing the city clears the rider's cohort and zones.
+                  </span>
                 </label>
               <label className="text-xs font-medium text-slate-600">
                 Vehicle type

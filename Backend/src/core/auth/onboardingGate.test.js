@@ -24,6 +24,7 @@ import { createDeliveryPartnerByAdmin } from '../../modules/food/admin/controlle
  */
 const created = { restaurants: [], partners: [], phones: [] };
 let tag;
+let createdCity = null;
 
 const setSwitch = (key, on) => updateFeatureSetting(key, { isEnabled: on });
 const otpFor = async (phone) => (await prisma.foodOtp.findUnique({ where: { phone } }))?.otp;
@@ -36,6 +37,9 @@ const fresh = (prefix) => {
 test.before(async () => {
     tag = uniqueTag('Onb');
     await ensureDefaultFeatureSettings();
+    // Admin-added riders are given a city from Cities.
+    const city = await prisma.foodCity.findUnique({ where: { nameKey: 'bhiwandi' } });
+    if (!city) createdCity = (await prisma.foodCity.create({ data: { name: 'Bhiwandi', nameKey: 'bhiwandi' } })).id;
 });
 
 test.after(async () => {
@@ -46,6 +50,7 @@ test.after(async () => {
     await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.partners } } });
     await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
     await prisma.foodOtp.deleteMany({ where: { phone: { in: created.phones } } });
+    if (createdCity) await prisma.foodCity.deleteMany({ where: { id: createdCity } });
     await prisma.$disconnect();
 });
 
@@ -179,5 +184,5 @@ test('an admin-added rider is approved and can log in while sign-up is off', asy
 test('admin add refuses bad input', async () => {
     await assert.rejects(() => callCreate({ name: 'X', phone: '12345', city: 'Bhiwandi' }), /10-digit/);
     await assert.rejects(() => callCreate({ name: 'X', phone: fresh('7') }), /City is required/);
-    await assert.rejects(() => callCreate({ name: 'X', phone: fresh('7'), city: 'B', bankIfscCode: 'BAD' }), /IFSC/);
+    await assert.rejects(() => callCreate({ name: 'X', phone: fresh('7'), city: 'Bhiwandi', bankIfscCode: 'BAD' }), /IFSC/);
 });

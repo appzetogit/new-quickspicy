@@ -20,6 +20,7 @@ const HERE = testPatch(21);
 const created = { zones: [], partners: [], orders: [], restaurants: [], users: [] };
 let tag;
 let zone;
+let createdCity = null;
 
 const phone10 = () => uniquePhone('7').replace(/\D/g, '').slice(-10);
 
@@ -36,6 +37,10 @@ const callCreate = async (body) => {
 
 test.before(async () => {
     tag = uniqueTag('ARd');
+    // Riders are only given cities from Cities: make sure Indore is one.
+    const indore = await prisma.foodCity.findUnique({ where: { nameKey: 'indore' } });
+    if (!indore) createdCity = (await prisma.foodCity.create({ data: { name: 'Indore', nameKey: 'indore' } })).id;
+    else if (!indore.isActive) await prisma.foodCity.update({ where: { id: indore.id }, data: { isActive: true } });
     zone = await prisma.foodZone.create({ data: { name: `${tag} Zone`, coordinates: HERE.ring, isActive: true } });
     created.zones.push(zone.id);
 });
@@ -46,6 +51,7 @@ test.after(async () => {
     await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
     await prisma.foodUser.deleteMany({ where: { id: { in: created.users } } });
     await prisma.foodZone.deleteMany({ where: { id: { in: created.zones } } });
+    if (createdCity) await prisma.foodCity.deleteMany({ where: { id: createdCity } });
     await prisma.$disconnect();
 });
 
@@ -135,4 +141,14 @@ test('delete removes a rider with no orders; one with orders can only be blocked
     });
     created.orders.push(order.id);
     await assert.rejects(() => deleteDeliveryPartnerPermanently(busy.json.data.id), /can only be blocked/);
+});
+
+test('a rider can only be given a city that exists in Cities', async () => {
+    await assert.rejects(
+        () => callCreate({ name: `${tag} Nowhere`, phone: phone10(), city: 'Atlantis' }),
+        /not one of the cities/,
+    );
+    const { json } = await callCreate({ name: `${tag} Lower`, phone: phone10(), city: '  indore ' });
+    const row = await prisma.foodDeliveryPartner.findUnique({ where: { id: json.data.id } });
+    assert.equal(row.city, 'Indore', "stored in the city's own spelling");
 });

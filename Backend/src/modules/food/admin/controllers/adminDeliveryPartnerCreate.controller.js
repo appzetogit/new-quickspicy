@@ -7,6 +7,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { logRiderZoneChange, resolveRiderZones } from '../services/adminRiderCohort.service.js';
 import { resolveRiderCohort, assertRiderZonesInCohort, logRiderCohortChange } from '../services/cohort.service.js';
+import { resolveRiderCity } from '../services/adminCity.service.js';
 
 /** Multipart sends booleans as strings. Missing means yes: approved at once. */
 const wantsApproved = (value) => !['false', '0', 'no', 'off'].includes(String(value ?? 'true').trim().toLowerCase());
@@ -51,6 +52,8 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
         const body = req.body || {};
         const extras = adminExtras.safeParse(body);
         if (!extras.success) throw new ValidationError(extras.error.issues[0].message);
+        // One of the cities in Cities, in its own spelling.
+        extras.data.city = await resolveRiderCity(extras.data.city);
 
         // Upper-cased before the app's own format checks (PAN, DL).
         const normalized = {

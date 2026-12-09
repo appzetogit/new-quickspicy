@@ -7,6 +7,7 @@ import { notifyApplicationDecision } from './decisionNotify.js';
 import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
 import { resolveRiderCohort, assertRiderZonesInCohort, logRiderCohortChange } from './cohort.service.js';
+import { resolveRiderCity } from './adminCity.service.js';
 import { riderGpsFreshSince } from '../../shared/riderServiceArea.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
 import { computeRiderPocket, getRiderSettledPayouts } from '../../delivery/services/deliveryFinance.service.js';
@@ -799,7 +800,8 @@ async function editableRiderFields(partner, body = {}) {
 
     if (has('city')) {
         if (!text('city')) throw new ValidationError('City cannot be empty');
-        data.city = text('city');
+        // One of the cities in Cities (a typed name used to be stored as is).
+        data.city = await resolveRiderCity(text('city'), partner.city);
     }
     const city = data.city ?? partner.city ?? null;
     const cityChanged = data.city !== undefined && !sameCity(data.city, partner.city);

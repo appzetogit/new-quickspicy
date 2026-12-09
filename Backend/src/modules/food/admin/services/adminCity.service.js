@@ -175,6 +175,25 @@ export async function deleteCity(id) {
     return { id: city.id };
 }
 
+/**
+ * The city an admin gives a rider: one of the cities in Cities, by name
+ * (case and spaces ignored), returned as the city's own spelling. A new city
+ * must be switched on; keeping the rider's current city is always fine, even
+ * one typed before cities existed. Throws a clear message otherwise.
+ *
+ * @param {string} value the city sent by the form
+ * @param {string|null} [current] the rider's city now
+ */
+export async function resolveRiderCity(value, current = null) {
+    const name = cleanName(value);
+    if (!name) throw new ValidationError('City is required');
+    if (current && cityKey(current) === cityKey(name)) return cleanName(current);
+    const city = await prisma.foodCity.findUnique({ where: { nameKey: cityKey(name) } });
+    if (!city) throw new ValidationError(`${name} is not one of the cities. Choose a city from the list (add new ones in Cities).`);
+    if (!city.isActive) throw new ValidationError(`${city.name} is switched off. Choose another city or switch it on in Cities.`);
+    return city.name;
+}
+
 /** A city-limited admin can only put zones in their own cities. */
 const assertCityInScope = (city) => {
     const scope = currentAdminScope();
