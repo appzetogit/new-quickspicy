@@ -40,7 +40,7 @@ const firstOf = (...values) =>
  * Its real job is the Open Graph tags. WhatsApp, Instagram and the rest fetch the
  * URL and render a preview card from them, which is what makes a shared link look
  * like a shared restaurant rather than a bare string — and they only do that for
- * http(s) URLs, which is why the app no longer shares suvio:// links.
+ * http(s) URLs, which is why the app no longer shares custom-scheme links.
  *
  * Anyone with the app installed never sees this page: Android App Links hands the
  * URL straight to the app. This is the fallback for everyone else, so it leads with
@@ -155,7 +155,7 @@ router.get('/.well-known/assetlinks.json', (_req, res) => {
                 target: {
                     namespace: 'android_app',
                     package_name:
-                        process.env.ANDROID_PACKAGE_NAME || 'com.appzeto.food',
+                        process.env.ANDROID_PACKAGE_NAME || 'com.quickspicy.user',
                     sha256_cert_fingerprints: fingerprints,
                 },
             },
@@ -201,7 +201,7 @@ router.get('/restaurant-detail/:id', async (req, res, next) => {
                     ),
                 ),
                 canonical: `${req.protocol}://${req.get('host')}/restaurant-detail/${id}`,
-                appUrl: `suvio://restaurant-detail/${id}`,
+                appUrl: `mintofood://restaurant-detail/${id}`,
             }),
         );
     } catch (err) {
@@ -247,7 +247,7 @@ router.get('/food-detail', async (req, res, next) => {
                 description: description || 'Order it on Quick Spicy.',
                 image: absoluteUrl(req, firstOf(food.image, food.images || [])),
                 canonical: `${req.protocol}://${req.get('host')}/food-detail?${query}`,
-                appUrl: `suvio://food-detail?${query}`,
+                appUrl: `mintofood://food-detail?${query}`,
             }),
         );
     } catch (err) {
@@ -265,7 +265,7 @@ router.get(['/invite', '/share/invite'], (req, res) => {
     const code = String(req.query.ref || '').trim().toLowerCase();
     if (!isId(code)) return notFoundPage(req, res, 'invite');
 
-    const pkg = process.env.ANDROID_PACKAGE_NAME || 'in.quickspicy.user';
+    const pkg = process.env.ANDROID_PACKAGE_NAME || 'com.quickspicy.user';
     const store = `${PLAY_STORE_URL}${PLAY_STORE_URL.includes('?') ? '&' : '?'}referrer=${encodeURIComponent(`ref=${code}`)}`;
     const intentUrl = `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};S.browser_fallback_url=${encodeURIComponent(store)};end`;
     const html = renderPage({
