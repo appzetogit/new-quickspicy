@@ -606,9 +606,14 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
     if (!id) return
     try {
       setSavingDetails(true)
-      const response = await adminAPI.updateDeliveryPartnerProfile(id, detailsForm)
-      const zone = zones.find((z) => String(z.id || z._id) === String(detailsForm.zoneId))
-      const { expectedCohortId, ...saved } = detailsForm
+      // Only the chosen way of assigning is sent: a rider saved with both
+      // before keeps working, and ends up with just this one.
+      const form = detailsAssign === "cohort"
+        ? { ...detailsForm, zoneId: "", serviceZoneIds: [] }
+        : { ...detailsForm, cohortId: "" }
+      const response = await adminAPI.updateDeliveryPartnerProfile(id, form)
+      const zone = zones.find((z) => String(z.id || z._id) === String(form.zoneId))
+      const { expectedCohortId, ...saved } = form
       patchRow(id, { ...saved, cohortId: saved.cohortId || null, zoneName: zone?.name || "", zone: zone?.name || detailsForm.city || "" })
       toast.success(response?.data?.message || "Delivery partner updated")
       setDetailsFor(null)
