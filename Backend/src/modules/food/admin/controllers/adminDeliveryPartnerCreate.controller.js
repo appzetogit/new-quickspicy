@@ -6,7 +6,7 @@ import { findDeliveryPartnerByPhone } from '../../../../core/auth/onboardingGate
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { logRiderZoneChange, resolveRiderZones } from '../services/adminRiderCohort.service.js';
-import { resolveRiderCohort, assertRiderZonesInCohort, logRiderCohortChange } from '../services/cohort.service.js';
+import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf } from '../services/cohort.service.js';
 import { resolveRiderCity } from '../services/adminCity.service.js';
 
 /** Multipart sends booleans as strings. Missing means yes: approved at once. */
@@ -79,12 +79,13 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
         // Home zone plus the other small zones of their main zone, checked
         // before the rider is created.
         // Active zones of the rider's own city only.
+        // A cohort or a zone, never both.
+        riderAssignmentOf(body);
         const zones = await resolveRiderZones(body, {}, { city: extras.data.city });
         const zoneId = zones.zoneId || null;
         const serviceZoneIds = zones.serviceZoneIds || [];
-        // Their cohort, if one was picked: active, in their city, holding their zone.
+        // Their cohort, if one was picked: active and in their city.
         const { cohortId = null } = await resolveRiderCohort(body, {}, { city: extras.data.city });
-        if (cohortId) await assertRiderZonesInCohort(cohortId, zoneId);
         // Gig (paid per order, the default) or salaried.
         const payType = String(body.payType || 'gig').trim().toLowerCase();
         if (!['gig', 'salaried'].includes(payType)) throw new ValidationError('Payment type must be gig or salaried');

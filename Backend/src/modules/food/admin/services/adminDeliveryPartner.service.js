@@ -6,7 +6,7 @@ import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
 import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
-import { resolveRiderCohort, assertRiderZonesInCohort, logRiderCohortChange } from './cohort.service.js';
+import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf } from './cohort.service.js';
 import { resolveRiderCity } from './adminCity.service.js';
 import { riderGpsFreshSince } from '../../shared/riderServiceArea.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
@@ -809,23 +809,21 @@ async function editableRiderFields(partner, body = {}) {
     // Home zone plus the other small zones of their main zone: active zones of
     // the rider's city, and a new city needs zones in that city. Not while they
     // are carrying an order.
+    // A cohort or a zone, never both: a form sending both is refused, and
+    // setting one clears the other.
+    const assigning = riderAssignmentOf(body);
     const currentZones = { zoneId: partner.zoneId || null, serviceZoneIds: partner.serviceZoneIds || [] };
-    const zoneData = await resolveRiderZones(body, currentZones, { city, cityChanged });
-    await assertNoActiveOrderForZoneChange({ id: partner.id, ...currentZones }, zoneData);
-    Object.assign(data, zoneData);
+    let zoneData = await resolveRiderZones(body, currentZones, { city, cityChanged });
     // Their cohort: one of the city's active cohorts, or none. A new city
-    // clears the old one. Their home zone must then be in the cohort.
+    // clears the old one.
     const cohortData = await resolveRiderCohort(body, { id: partner.id, cohortId: partner.cohortId || null }, { city, cityChanged });
-    Object.assign(data, cohortData);
-    // Checked only when the cohort or the home zone actually changes, so an
-    // unrelated edit (bank, vehicle) is never blocked by an older mismatch.
-    const homeZoneChanged = zoneData.zoneId !== undefined && (zoneData.zoneId || null) !== (partner.zoneId || null);
-    if (cohortData.cohortId || (homeZoneChanged && partner.cohortId && cohortData.cohortId === undefined)) {
-        await assertRiderZonesInCohort(
-            cohortData.cohortId !== undefined ? cohortData.cohortId : partner.cohortId,
-            zoneData.zoneId !== undefined ? zoneData.zoneId : partner.zoneId,
-        );
+    if (assigning.cohort) {
+        zoneData = { zoneId: null, serviceZoneIds: [] };
+    } else if (assigning.zone && partner.cohortId && cohortData.cohortId === undefined) {
+        cohortData.cohortId = null;
     }
+    await assertNoActiveOrderForZoneChange({ id: partner.id, ...currentZones }, zoneData);
+    Object.assign(data, zoneData, cohortData);
     // Gig (per order) or salaried (first N orders a day covered by salary).
     if (has('payType')) {
         const payType = text('payType').toLowerCase();

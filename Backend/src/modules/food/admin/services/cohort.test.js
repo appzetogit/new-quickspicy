@@ -6,6 +6,7 @@ import { uniquePhone } from '../../../../utils/testIds.js';
 import * as cohorts from './cohort.service.js';
 import { getZoneDependencies } from './adminZone.service.js';
 import { getRiderServiceArea, setRiderServiceArea } from './adminRiderCohort.service.js';
+import { updateDeliveryPartnerProfile } from './adminDeliveryPartner.service.js';
 import { riderZoneVerdicts, ridersOutsideZone, RIDER_BLOCK } from '../../shared/riderServiceArea.js';
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
 
@@ -364,4 +365,29 @@ test('archived cohorts are listed and can be restored with zones picked again', 
     await assert.rejects(() => cohorts.restoreCohort(c.id, { zoneIds: [z1.id, z2.id] }), /not archived/);
     const log = await prisma.foodZoneAuditLog.findFirst({ where: { cohortId: c.id, action: 'cohort_restored' } });
     assert.ok(log);
+});
+
+test('a rider has a cohort or a zone, not both: setting one clears the other', async () => {
+    const z1 = await makeZone('E One', cityA);
+    const z2 = await makeZone('E Two', cityA);
+    const z3 = await makeZone('E Three', cityA);
+    const c = await create({ name: `${tag} Either`, zoneIds: [z1.id, z2.id] });
+    const rider = await makeRider({ zoneId: z3.id });
+
+    const inCohort = await updateDeliveryPartnerProfile(rider.id, { cohortId: c.id });
+    assert.equal(inCohort.cohortId, c.id);
+    assert.equal(inCohort.zoneId, null, 'the zone goes when a cohort is given');
+    assert.deepEqual(inCohort.serviceZoneIds, []);
+
+    const inZone = await updateDeliveryPartnerProfile(rider.id, { zoneId: z3.id, cohortId: '' });
+    assert.equal(inZone.zoneId, z3.id);
+    assert.equal(inZone.cohortId, null, 'the cohort goes when a zone is given');
+
+    await assert.rejects(
+        () => updateDeliveryPartnerProfile(rider.id, { zoneId: z3.id, cohortId: c.id }),
+        /either a cohort or a zone/,
+    );
+    // An edit of something else leaves the assignment alone.
+    const renamed = await updateDeliveryPartnerProfile(rider.id, { name: 'Still zoned' });
+    assert.equal(renamed.zoneId, z3.id);
 });

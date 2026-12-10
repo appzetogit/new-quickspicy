@@ -261,7 +261,8 @@ await scenario('Cohorts', 'admin creates two cohorts in Alpha', async () => {
   check(!dup.ok, 'a zone was allowed into two cohorts');
   return `${cohortA.code}, ${cohortB.code}`;
 });
-const setCohort = (key, cohortId, zoneKey) => must(admin.token, 'PATCH', `/food/admin/delivery/${R[key].id}`, { cohortId: cohortId || '', city: 'E2E Alpha', zoneId: world.zones[zoneKey] });
+// A rider has a cohort or a zone, not both: a cohort only.
+const setCohort = (key, cohortId) => must(admin.token, 'PATCH', `/food/admin/delivery/${R[key].id}`, { cohortId: cohortId || '', city: 'E2E Alpha' });
 await scenario('Cohorts', 'riders are mapped to cohorts by the admin', async () => {
   await setCohort('SW1', cohortA.id, 'SW');
   await setCohort('NW1', cohortA.id, 'NW');

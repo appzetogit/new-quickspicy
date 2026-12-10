@@ -673,6 +673,27 @@ export async function resolveRiderCohort(body = {}, current = {}, { city = null,
 }
 
 /**
+ * A rider is assigned by cohort or by zone, never both (Cohort user stories:
+ * a rider with no cohort gets orders from their mapped zone). Refuses a form
+ * that sends a cohort and zones together. Returns which one it set.
+ *
+ * @param {object} body
+ * @returns {{cohort: boolean, zone: boolean}} what the form sets (non-empty)
+ */
+export function riderAssignmentOf(body = {}) {
+    const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
+    const cohort = has('cohortId') && Boolean(String(body.cohortId ?? '').trim()) && String(body.cohortId).trim() !== 'null';
+    let list = body.serviceZoneIds;
+    if (typeof list === 'string') { try { list = JSON.parse(list); } catch { list = list.split(','); } }
+    const zone = (has('zoneId') && Boolean(String(body.zoneId ?? '').trim()))
+        || (Array.isArray(list) && list.some((v) => String(v ?? '').trim()));
+    if (cohort && zone) {
+        throw new ValidationError('A rider is assigned either a cohort or a zone, not both. Choose one.');
+    }
+    return { cohort, zone };
+}
+
+/**
  * A rider in a cohort works in its zones: their home zone must be one of the
  * cohort's zones, a small zone inside one of them, or the zone one of them is
  * drawn inside. Only checked when the cohort or zones are being changed.

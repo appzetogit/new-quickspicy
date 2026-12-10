@@ -3,7 +3,7 @@ import { Link } from "react-router-dom"
 import { Loader2, Upload, CheckCircle2, AlertTriangle } from "lucide-react"
 import { adminAPI } from "@food/api"
 import RiderZonePicker from "@food/components/admin/zones/RiderZonePicker"
-import RiderCohortPicker, { zonesOfCohort } from "@food/components/admin/zones/RiderCohortPicker"
+import RiderCohortPicker from "@food/components/admin/zones/RiderCohortPicker"
 
 /**
  * Add Deliveryman.
@@ -87,6 +87,8 @@ export default function AddDeliveryman() {
   // form.serviceZoneIds.
   const [mainZoneId, setMainZoneId] = useState("")
   const [cohorts, setCohorts] = useState([])
+  // A rider is assigned by cohort or by zone, never both.
+  const [assign, setAssign] = useState("zone")
 
   useEffect(() => {
     adminAPI
@@ -135,16 +137,17 @@ export default function AddDeliveryman() {
     return matches.length ? matches : zones
   }, [zones, cities, form.city])
 
-  // A rider in a cohort works in its zones, so only those are offered.
-  const chosenCohort = cohorts.find((c) => String(c.id) === String(form.cohortId)) || null
-  const zonesShown = useMemo(() => zonesOfCohort(zonesForCity, chosenCohort), [zonesForCity, chosenCohort])
-
-  const pickCohort = (cohortId, cohort) => {
-    setForm((f) => {
-      const keep = !cohort || zonesOfCohort(zonesForCity, cohort).some((z) => String(z.id || z._id) === String(mainZoneId))
-      if (!keep) setMainZoneId("")
-      return { ...f, cohortId, ...(keep ? {} : { zoneId: "", serviceZoneIds: [] }) }
-    })
+  // Switching the way of assigning clears the other one.
+  const switchAssign = (mode) => {
+    if (mode === assign) return
+    setAssign(mode)
+    setErrors((e) => ({ ...e, zoneId: "", cohortId: "" }))
+    if (mode === "cohort") {
+      setMainZoneId("")
+      setForm((f) => ({ ...f, zoneId: "", serviceZoneIds: [] }))
+    } else {
+      setForm((f) => ({ ...f, cohortId: "" }))
+    }
   }
 
   const validate = () => {
@@ -153,7 +156,9 @@ export default function AddDeliveryman() {
     if (!form.name.trim()) e.name = "Name is required"
     if (!/^[6-9]\d{9}$/.test(phone)) e.phone = "Enter a valid 10-digit mobile number"
     if (!form.city.trim()) e.city = "City is required"
-    if (zones.length && !mainZoneId) e.zoneId = "Choose a main zone"
+    if (assign === "cohort") {
+      if (!form.cohortId) e.cohortId = "Choose a cohort"
+    } else if (zones.length && !mainZoneId) e.zoneId = "Choose a zone"
     else if (zones.length && !form.zoneId) e.zoneId = "Tick at least one small zone"
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = "Invalid email"
     if (form.panNumber && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(form.panNumber.toUpperCase())) e.panNumber = "Invalid PAN (e.g. ABCDE1234F)"
@@ -187,6 +192,7 @@ export default function AddDeliveryman() {
       setShowAdded(true)
       window.scrollTo({ top: 0, behavior: "smooth" })
       setForm(empty)
+      setAssign("zone")
       setMainZoneId("")
       setFiles({})
     } catch (e) {
@@ -261,19 +267,40 @@ export default function AddDeliveryman() {
                   <input className={input} value={form.city} onChange={(e) => set("city", e.target.value)} />
                 )}
               </Field>
-              <Field label="Cohort" hint="Riders in a cohort get orders from its zones only">
+              <Field label="Assign by" required hint="A rider has a cohort or a zone, not both">
+                <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-1" role="radiogroup" aria-label="Assign by">
+                  {[["cohort", "Cohort"], ["zone", "Zone"]].map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={assign === mode}
+                      onClick={() => switchAssign(mode)}
+                      className={`rounded-md px-4 py-1.5 text-sm font-medium ${assign === mode ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              {assign === "cohort" ? (
+              <Field label="Cohort" required hint="Gets orders from every zone of the cohort" error={errors.cohortId}>
                 <RiderCohortPicker
                   cities={cities}
                   cityName={form.city}
                   value={form.cohortId}
-                  onChange={pickCohort}
+                  onChange={(cohortId) => {
+                    setForm((f) => ({ ...f, cohortId }))
+                    if (errors.cohortId) setErrors((e) => ({ ...e, cohortId: "" }))
+                  }}
                   onCohorts={setCohorts}
                   inputClass={input}
                 />
               </Field>
-              <Field label="Zones" required={zones.length > 0} hint="">
+              ) : (
+              <Field label="Zone" required={zones.length > 0} hint="">
                 <RiderZonePicker
-                  zones={zonesShown}
+                  zones={zonesForCity}
                   mainZoneId={mainZoneId}
                   onMainZoneChange={(id) => {
                     setMainZoneId(id)
@@ -288,6 +315,7 @@ export default function AddDeliveryman() {
                   error={errors.zoneId}
                 />
               </Field>
+              )}
               <Field label="Payment type" hint="Salaried: first N orders a day are covered by salary">
                 <select className={input} value={form.payType} onChange={(e) => set("payType", e.target.value)}>
                   <option value="gig">Gig worker (paid per order)</option>
