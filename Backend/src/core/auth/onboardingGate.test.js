@@ -138,6 +138,8 @@ test('rider switch off: unknown number refused; existing riders unaffected', asy
     await requestDeliveryOtp(pending.phone);
     const waiting = await verifyDeliveryOtpAndLogin(pending.phone, await otpFor(pending.phone));
     assert.equal(waiting.pendingApproval, true);
+    // A session limited to their own status (auth.middleware), so the app stays signed in.
+    assert.ok(waiting.accessToken);
 });
 
 // ---- admin adds a rider --------------------------------------------------------

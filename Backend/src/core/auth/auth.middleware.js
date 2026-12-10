@@ -8,6 +8,18 @@ import { blockedAccountMessage } from './blockedAccount.js';
 export const RESTAURANT_REJECTED_MESSAGE =
     'Your restaurant registration has been rejected. Please contact support.';
 
+/**
+ * A rider who is not approved yet (or was rejected / switched off) holds a
+ * session only so the app can show and refresh their status. That session
+ * reaches these routes and nothing else: no going online, no orders, no wallet.
+ */
+export const RIDER_NOT_APPROVED_MESSAGE = 'Your account is pending approval';
+const NOT_APPROVED_RIDER_ROUTES = [/\/food\/auth\/me$/, /\/fcm-tokens\//];
+export const notApprovedRiderMayUse = (url) => {
+    const path = String(url || '').split('?')[0];
+    return NOT_APPROVED_RIDER_ROUTES.some((re) => re.test(path));
+};
+
 export const requireAdmin = (req, res, next) => {
     if (req.user?.role !== 'ADMIN') {
         return sendError(res, 403, 'Admin access required');
@@ -72,7 +84,7 @@ export const authMiddleware = (req, res, next) => {
                 tokenVersion: true,
                 deletedAt: true,
                 ...(decoded.role === 'USER' ? { isActive: true, banReason: true } : {}),
-                ...(decoded.role === 'RESTAURANT' ? { status: true } : {}),
+                ...(decoded.role === 'RESTAURANT' || decoded.role === 'DELIVERY_PARTNER' ? { status: true } : {}),
             },
         })
         .then(async (doc) => {
@@ -97,6 +109,14 @@ export const authMiddleware = (req, res, next) => {
             // `pending` for a profile review keeps working, as at login.
             if (decoded.role === 'RESTAURANT' && doc.status === 'rejected') {
                 return sendError(res, 401, RESTAURANT_REJECTED_MESSAGE);
+            }
+
+            if (
+                decoded.role === 'DELIVERY_PARTNER' &&
+                doc.status !== 'approved' &&
+                !notApprovedRiderMayUse(req.originalUrl)
+            ) {
+                return sendError(res, 403, RIDER_NOT_APPROVED_MESSAGE);
             }
 
             // A token minted before the latest login belongs to a device that has

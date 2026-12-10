@@ -583,6 +583,10 @@ export const verifyDeliveryOtpAndLogin = async (phone, otp, fcmToken, platform) 
   if (deliveryPartner.status && deliveryPartner.status !== "approved") {
     const isRejected = deliveryPartner.status === "rejected";
     return {
+      // A session limited to their own status (auth.middleware), so the app
+      // can stay on the status screen and refresh it instead of signing out.
+      ...(await issueDeliverySession(deliveryPartner.id)),
+      user: deliveryPartner,
       pendingApproval: true,
       isRejected,
       isBlocked: false,
@@ -596,10 +600,23 @@ export const verifyDeliveryOtpAndLogin = async (phone, otp, fcmToken, platform) 
     };
   }
 
+  return {
+    ...(await issueDeliverySession(deliveryPartner.id)),
+    user: deliveryPartner,
+    needsRegistration: false,
+  };
+};
+
+/**
+ * Signs a rider in on this device (single-device: bumps the version, so the
+ * previous phone is signed out). Also used for riders who are not approved yet:
+ * auth.middleware limits their session to their own status.
+ */
+export const issueDeliverySession = async (partnerId) => {
   const payload = {
-    userId: deliveryPartner.id,
+    userId: partnerId,
     role: ROLES.DELIVERY_PARTNER,
-    tokenVersion: await bumpTokenVersion(prisma.foodDeliveryPartner, deliveryPartner.id),
+    tokenVersion: await bumpTokenVersion(prisma.foodDeliveryPartner, partnerId),
   };
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken(payload);
@@ -608,18 +625,13 @@ export const verifyDeliveryOtpAndLogin = async (phone, otp, fcmToken, platform) 
 
   await prisma.foodRefreshToken.create({
     data: {
-    userId: deliveryPartner.id,
+    userId: partnerId,
     token: refreshToken,
     expiresAt,
     },
   });
 
-  return {
-    accessToken,
-    refreshToken,
-    user: deliveryPartner,
-    needsRegistration: false,
-  };
+  return { accessToken, refreshToken };
 };
 
 /**

@@ -1,4 +1,5 @@
 import { isId } from '../../../../utils/helpers.js';
+import { issueDeliverySession } from '../../../../core/auth/auth.service.js';
 import { registerDeliveryPartner, updateDeliveryPartnerProfile, updateDeliveryPartnerBankDetails, listSupportTicketsByPartner, createSupportTicket, getSupportTicketByIdAndPartner, updateDeliveryPartnerDetails, updateDeliveryPartnerProfilePhotoBase64, updateDeliveryAvailability, getDeliveryPartnerWallet, getDeliveryPartnerEarnings, getDeliveryPartnerTripHistory, getDeliveryPocketDetails, getActiveEarningAddonsForPartner, deleteDeliveryPartnerAccount } from '../services/delivery.service.js';
 import { createDeliveryCashDepositOrder, getDeliveryPartnerWalletEnhanced, requestDeliveryWithdrawal, verifyDeliveryCashDepositPayment } from '../services/deliveryFinance.service.js';
 import { getDeliveryCashLimitSettings, getDeliveryEmergencyHelp } from '../../admin/services/admin.service.js';
@@ -23,7 +24,11 @@ export const registerDeliveryPartnerController = async (req, res, next) => {
             (filesByField[f.fieldname] ||= []).push(f);
         }
         const partner = await registerDeliveryPartner(validated, filesByField, req.body);
-        return sendResponse(res, 201, 'Delivery partner registered successfully', partner);
+        // Signed in straight away, so the app stays on "pending approval" (and can
+        // refresh it) instead of dropping to login. The session is limited to the
+        // rider's own status until approval (auth.middleware).
+        const session = await issueDeliverySession(partner.id);
+        return sendResponse(res, 201, 'Delivery partner registered successfully', { ...partner, ...session });
     } catch (error) {
         next(error);
     }
