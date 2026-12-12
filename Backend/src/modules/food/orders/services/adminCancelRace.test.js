@@ -102,5 +102,14 @@ test('an order the admin closes takes its open offer off the rider\'s screen', a
 
     const order = await makeOrder({ orderStatus: 'ready_for_pickup', paymentMethod: 'cash', paymentStatus: 'cod_pending', walletAmount: 0, ...offered });
     await updateOrderStatusAdmin(order.id, 'delivered', 'Delivered by admin', 'a'.repeat(24));
-    assert.equal((await prisma.foodOrder.findUnique({ where: { id: order.id } })).orderStatus, 'delivered');
+    const row = await prisma.foodOrder.findUnique({ where: { id: order.id } });
+    assert.equal(row.orderStatus, 'delivered');
+    // Only offered, never accepted: not their delivery (no count, earning or cash in hand).
+    assert.equal(row.dispatchDeliveryPartnerId, null);
+    assert.equal(row.dispatchStatus, 'unassigned');
+
+    // A rider who accepted and carried it keeps it.
+    const carried = await makeOrder({ orderStatus: 'picked_up', paymentMethod: 'cash', paymentStatus: 'cod_pending', walletAmount: 0, ...offered, dispatchStatus: 'accepted', dispatchAcceptedAt: new Date() });
+    await updateOrderStatusAdmin(carried.id, 'delivered', 'Delivered by admin', 'a'.repeat(24));
+    assert.equal((await prisma.foodOrder.findUnique({ where: { id: carried.id } })).dispatchDeliveryPartnerId, rider.id);
 });

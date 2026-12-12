@@ -3122,10 +3122,16 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
   // Claim the change before any money moves, from the status just read. A rider
   // or restaurant moving the order on at this moment used to be overwritten,
   // after the refund had already gone out.
+  // Closed while a rider only had the offer (never accepted): it is not their
+  // order. Kept on it, it counted as their delivery -- a completed order, its
+  // earning and its COD cash in hand on their dashboard (QS12122610073).
+  const offerOnly = TERMINAL_ORDER_STATUSES.includes(String(orderStatus))
+    && Boolean(row.dispatchDeliveryPartnerId) && row.dispatchStatus === 'assigned' && !row.dispatchAcceptedAt;
   const { count: claimed } = await prisma.foodOrder.updateMany({
     where: { id: order.id, orderStatus: from },
     data: {
       orderStatus,
+      ...(offerOnly ? { dispatchDeliveryPartnerId: null, dispatchStatus: 'unassigned', dispatchAssignedAt: null } : {}),
       // Someone acted on the order: the acceptance window, which auto-cancels
       // orders nobody accepted, no longer applies. Admin "Accept" left it set,
       // so the sweep cancelled accepted orders as "Not accepted by restaurant"
@@ -3196,7 +3202,8 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
     ...(isAdminCancel ? [{ ownerType: "USER", ownerId: updated.userId }] : []),
     ...(isAdminCancel ? [] : [{ ownerType: "RESTAURANT", ownerId: updated.restaurantId }]),
   ];
-  if (row.dispatchDeliveryPartnerId) {
+  // The rider carrying it; one who only had the offer just gets it withdrawn.
+  if (row.dispatchDeliveryPartnerId && !offerOnly) {
     notifyList.push({ ownerType: "DELIVERY_PARTNER", ownerId: row.dispatchDeliveryPartnerId });
   }
   if (!isAdminCancel) void notifyCustomerForStatus(updated.id, orderStatus);
@@ -3261,7 +3268,7 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
         ...payload,
         ...(isAdminCancel ? adminCancelFields(updated, note) : {}),
       });
-      if (row.dispatchDeliveryPartnerId) {
+      if (row.dispatchDeliveryPartnerId && !offerOnly) {
         io.to(rooms.delivery(row.dispatchDeliveryPartnerId)).emit("order_status_update", payload);
       }
 
