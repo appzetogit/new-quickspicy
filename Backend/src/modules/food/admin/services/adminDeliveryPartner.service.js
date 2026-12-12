@@ -647,7 +647,22 @@ const decidePartner = async (id, data) => {
     return prisma.foodDeliveryPartner.findUnique({ where: { id: String(id) } });
 };
 
+/** A rider is ready to approve once they have a cohort or a zone. */
+export const hasRiderAssignment = (p) =>
+    Boolean(p?.cohortId || p?.zoneId || (Array.isArray(p?.serviceZoneIds) && p.serviceZoneIds.length));
+
+export const ASSIGN_BEFORE_APPROVE = 'Assign a cohort or a zone to this rider before approving.';
+
 export async function approveDeliveryPartner(id) {
+    if (!isId(id)) return null;
+    const current = await prisma.foodDeliveryPartner.findUnique({
+        where: { id: String(id) },
+        select: { cohortId: true, zoneId: true, serviceZoneIds: true },
+    });
+    if (!current) return null;
+    // Review, edit, assign, then approve: a rider with nowhere to work is
+    // not approved.
+    if (!hasRiderAssignment(current)) throw new ValidationError(ASSIGN_BEFORE_APPROVE);
     const partner = await decidePartner(id, {
         status: 'approved',
         approvedAt: new Date(),

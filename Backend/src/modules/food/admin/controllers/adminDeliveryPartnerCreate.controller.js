@@ -90,6 +90,9 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
         const payType = String(body.payType || 'gig').trim().toLowerCase();
         if (!['gig', 'salaried'].includes(payType)) throw new ValidationError('Payment type must be gig or salaried');
         const approve = wantsApproved(body.approveNow);
+        if (approve && !cohortId && !zoneId && !serviceZoneIds.length) {
+            throw new ValidationError('Assign a cohort or a zone to approve this rider now, or untick Approve now.');
+        }
 
         const filesByField = {};
         for (const f of Array.isArray(req.files) ? req.files : []) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { prisma } from '../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../utils/testIds.js';
+import { testPatch } from '../../utils/testGeo.js';
 import {
     requestRestaurantOtp,
     verifyRestaurantOtpAndLogin,
@@ -25,6 +26,7 @@ import { createDeliveryPartnerByAdmin } from '../../modules/food/admin/controlle
 const created = { restaurants: [], partners: [], phones: [] };
 let tag;
 let createdCity = null;
+let zone;
 
 const setSwitch = (key, on) => updateFeatureSetting(key, { isEnabled: on });
 const otpFor = async (phone) => (await prisma.foodOtp.findUnique({ where: { phone } }))?.otp;
@@ -40,6 +42,8 @@ test.before(async () => {
     // Admin-added riders are given a city from Cities.
     const city = await prisma.foodCity.findUnique({ where: { nameKey: 'bhiwandi' } });
     if (!city) createdCity = (await prisma.foodCity.create({ data: { name: 'Bhiwandi', nameKey: 'bhiwandi' } })).id;
+    // An approved rider needs a zone to work in.
+    zone = await prisma.foodZone.create({ data: { name: `${tag} Zone`, coordinates: testPatch(26).ring, isActive: true } });
 });
 
 test.after(async () => {
@@ -50,6 +54,7 @@ test.after(async () => {
     await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.partners } } });
     await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
     await prisma.foodOtp.deleteMany({ where: { phone: { in: created.phones } } });
+    if (zone) await prisma.foodZone.deleteMany({ where: { id: zone.id } });
     if (createdCity) await prisma.foodCity.deleteMany({ where: { id: createdCity } });
     await prisma.$disconnect();
 });
@@ -161,6 +166,7 @@ test('an admin-added rider is approved and can log in while sign-up is off', asy
         name: `${tag} Admin Rider`,
         phone: `+91 ${phone}`,
         city: 'Bhiwandi',
+        zoneId: zone.id,
         vehicleType: 'bike',
         vehicleNumber: `MH04${phone.slice(-6)}`,
         panNumber: 'abcde1234f',

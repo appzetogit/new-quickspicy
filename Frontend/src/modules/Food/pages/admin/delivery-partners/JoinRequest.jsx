@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@food/components/ui/dialog"
 import { zoneLabel } from "@food/utils/entityLabels"
 import RiderRegistrationExtras, { DocThumb } from "@food/components/admin/deliveryman/RiderRegistrationExtras"
+import JoinReviewForm from "@food/components/admin/deliveryman/JoinReviewForm"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -17,7 +18,6 @@ export default function JoinRequest() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [isApproveOpen, setIsApproveOpen] = useState(false)
   const [isDenyOpen, setIsDenyOpen] = useState(false)
   const [isViewOpen, setIsViewOpen] = useState(false)
   const [selectedRequest, setSelectedRequest] = useState(null)
@@ -115,33 +115,9 @@ export default function JoinRequest() {
   // Long lists page instead of rendering every row at once.
   const { pageRows: pagedRows, offset: pageOffset, pager: listPager } = usePagedRows(filteredRequests)
 
-  const handleApprove = (request) => {
-    setSelectedRequest(request)
-    setIsApproveOpen(true)
-  }
-
-  const confirmApprove = async () => {
-    if (!selectedRequest) return
-
-    try {
-      setProcessing(true)
-      await adminAPI.approveDeliveryPartner(selectedRequest._id)
-      
-      // Refresh the list
-      await fetchJoinRequests()
-      
-      setIsApproveOpen(false)
-      setSelectedRequest(null)
-      
-      toast.success(`Successfully approved ${selectedRequest.name}'s join request!`)
-    } catch (err) {
-      debugError("Error approving request:", err)
-      const msg = err.response?.data?.message ?? err.response?.data?.error ?? err?.message
-      toast.error(msg || "Failed to approve request. Please try again.")
-    } finally {
-      setProcessing(false)
-    }
-  }
+  // Approve = review the details, correct them, assign a cohort or a zone,
+  // then approve from the review itself.
+  const handleApprove = (request) => handleView(request)
 
   const handleDeny = (request) => {
     setSelectedRequest(request)
@@ -467,7 +443,7 @@ export default function JoinRequest() {
                                   onClick={() => handleApprove(request)}
                                   disabled={processing}
                                   className="p-1.5 rounded bg-green-50 text-green-600 hover:bg-green-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                  title="Approve"
+                                  title="Review and approve"
                                 >
                                   <Check className="w-4 h-4" />
                                 </button>
@@ -495,37 +471,6 @@ export default function JoinRequest() {
 
         </div>
       </div>
-
-      {/* Approve Confirmation Dialog */}
-      <Dialog open={isApproveOpen} onOpenChange={setIsApproveOpen}>
-        <DialogContent className="max-w-md bg-white p-0 opacity-0 data-[state=open]:opacity-100 data-[state=closed]:opacity-0 transition-opacity duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:scale-100 data-[state=closed]:scale-100">
-          <DialogHeader className="px-6 pt-6 pb-4">
-            <DialogTitle>Approve Request</DialogTitle>
-          </DialogHeader>
-          <div className="px-6 pb-6">
-            <p className="text-sm text-slate-700">
-              Are you sure you want to approve "{selectedRequest?.name}"'s join request?
-            </p>
-          </div>
-          <DialogFooter className="px-6 pb-6">
-            <button
-              onClick={() => setIsApproveOpen(false)}
-              disabled={processing}
-              className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-all disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={confirmApprove}
-              disabled={processing}
-              className="px-4 py-2 text-sm font-medium rounded-lg bg-green-600 text-white hover:bg-green-700 transition-all shadow-md disabled:opacity-50 flex items-center gap-2"
-            >
-              {processing && <Loader2 className="w-4 h-4 animate-spin" />}
-              Approve
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Deny Confirmation Dialog */}
       <Dialog open={isDenyOpen} onOpenChange={setIsDenyOpen}>
@@ -581,7 +526,9 @@ export default function JoinRequest() {
       <Dialog open={isViewOpen} onOpenChange={setIsViewOpen}>
         <DialogContent className="max-w-3xl bg-white p-0 opacity-0 data-[state=open]:opacity-100 data-[state=closed]:opacity-0 transition-opacity duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:scale-100 data-[state=closed]:scale-100 max-h-[85vh] overflow-y-auto">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-slate-200">
-            <DialogTitle className="text-xl font-bold text-slate-900">Delivery Partner Details</DialogTitle>
+            <DialogTitle className="text-xl font-bold text-slate-900">
+              {activeTab === "pending" && viewDetails?.status !== "approved" ? "Review joining request" : "Delivery Partner Details"}
+            </DialogTitle>
           </DialogHeader>
           <div className="px-6 pb-6">
             {viewDetails ? (
@@ -932,6 +879,22 @@ export default function JoinRequest() {
                     </div>
                   )}
                 </div>
+
+                {activeTab === "pending" && viewDetails.status !== "approved" ? (
+                  <JoinReviewForm
+                    details={viewDetails}
+                    onSaved={() => handleView({ _id: viewDetails._id })}
+                    onApproved={async () => {
+                      setIsViewOpen(false)
+                      setViewDetails(null)
+                      await fetchJoinRequests()
+                    }}
+                    onDeny={() => {
+                      setIsViewOpen(false)
+                      handleDeny({ _id: viewDetails._id, name: viewDetails.name })
+                    }}
+                  />
+                ) : null}
               </div>
             ) : (
               <div className="flex items-center justify-center py-8">

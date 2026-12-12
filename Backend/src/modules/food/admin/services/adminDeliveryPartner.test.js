@@ -248,10 +248,16 @@ test('join requests report a rejection as denied', async () => {
 });
 
 test('a rejected applicant can still be approved later', async () => {
-    const partner = await makePartner({ status: 'pending' });
+    // Approval needs a cohort or a zone.
+    const zone = await prisma.foodZone.create({
+        data: { name: `Approve ${stamp()}`, isActive: false, coordinates: [{ latitude: 2, longitude: 2 }, { latitude: 2.1, longitude: 2 }, { latitude: 2.1, longitude: 2.1 }] },
+    });
+    const partner = await makePartner({ status: 'pending', zoneId: zone.id });
 
     await rejectDeliveryPartner(partner.id, 'Blurry licence');
     const approved = await approveDeliveryPartner(partner.id);
+    await prisma.foodDeliveryPartner.update({ where: { id: partner.id }, data: { zoneId: null } });
+    await prisma.foodZone.delete({ where: { id: zone.id } });
 
     // Reconsidering an application is a real workflow, not an accident.
     assert.equal(approved.status, 'approved');
