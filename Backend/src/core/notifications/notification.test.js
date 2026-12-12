@@ -274,11 +274,19 @@ test('detaching takes the token off every owner and both platforms', async () =>
     // phone. Left attached, the previous owner keeps receiving the new
     // owner's order notifications.
     const token = `shared-device-${Date.now()}`;
-    await Promise.all([
-        upsertFirebaseDeviceToken({ ownerType: 'USER', ownerId: userId, token, platform: 'web' }),
-        upsertFirebaseDeviceToken({ ownerType: 'USER', ownerId: userId, token, platform: 'android' }),
-        upsertFirebaseDeviceToken({ ownerType: 'USER', ownerId: otherUserId, token, platform: 'web' }),
-    ]);
+    // Written straight to the rows: registering a token detaches it from every
+    // other owner first, so this state cannot be built through
+    // upsertFirebaseDeviceToken. Three of those fired at once only got here
+    // when every detach happened to run before every append, about 7 runs in 8.
+    const attach = (id, platforms) => prisma.foodUser.update({
+        where: { id },
+        data: {
+            ...(platforms.includes('web') ? { fcmTokens: { push: token } } : {}),
+            ...(platforms.includes('mobile') ? { fcmTokenMobile: { push: token } } : {}),
+        },
+    });
+    await attach(userId, ['web', 'mobile']);
+    await attach(otherUserId, ['web']);
 
     const before = await prisma.foodUser.findMany({
         where: { id: { in: [userId, otherUserId] } },
