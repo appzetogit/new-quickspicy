@@ -3123,7 +3123,15 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
   // after the refund had already gone out.
   const { count: claimed } = await prisma.foodOrder.updateMany({
     where: { id: order.id, orderStatus: from },
-    data: { orderStatus, ...(codBecomesPaid ? { paymentStatus: 'paid' } : {}) },
+    data: {
+      orderStatus,
+      // Someone acted on the order: the acceptance window, which auto-cancels
+      // orders nobody accepted, no longer applies. Admin "Accept" left it set,
+      // so the sweep cancelled accepted orders as "Not accepted by restaurant"
+      // with a rider already at pickup. Restaurant accept clears it the same way.
+      acceptanceDeadlineAt: null,
+      ...(codBecomesPaid ? { paymentStatus: 'paid' } : {}),
+    },
   });
   if (!claimed) throw new ValidationError("This order just changed. Refresh and try again.");
 
