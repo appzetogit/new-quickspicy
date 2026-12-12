@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../utils/logger.js';
+import { config } from '../../config/env.js';
 
 /**
  * Service credentials saved on admin → 3rd Party → Payment & Services
@@ -48,4 +49,26 @@ export function __setThirdPartyForTests(value) {
     if (process.env.NODE_ENV !== 'test') throw new Error('for tests only');
     cache.value = value || {};
     cache.loadedAt = Date.now();
+}
+
+const cleanKey = (v) => String(v ?? '').trim().replace(/^['"]|['"]$/g, '');
+
+/**
+ * Google Maps keys, from admin → 3rd Party → Google Maps when it is switched
+ * on and has a key; otherwise the server's environment. Unlike the payment
+ * keys the panel wins here: the point is to change the key without a deploy.
+ *
+ * browser: the key the website and apps load maps with. Usually restricted
+ *          to the site's domains / app ids, so it is the panel's apiKey only
+ *          (the website falls back to the key it was built with).
+ * server:  the key route distances are fetched with from this server: the
+ *          panel's serverKey, else its apiKey, else the env key (config).
+ */
+export async function googleMapsKeys() {
+    await loadThirdPartyCredentials().catch(() => {});
+    const maps = thirdPartyService('google_maps');
+    const browser = cleanKey(maps?.apiKey);
+    const server = cleanKey(maps?.serverKey) || browser
+        || cleanKey(config.googleMapsApiKey);
+    return { browser, server };
 }

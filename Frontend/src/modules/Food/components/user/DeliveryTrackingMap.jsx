@@ -14,6 +14,7 @@ import bikeLogo from '@food/assets/bikelogo.png';
 import { subscribeOrderTracking } from '@food/realtimeTracking';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Navigation, Info, Circle } from 'lucide-react';
+import { getGoogleMapsApiKeySync } from "@food/utils/googleMapsApiKey"
 
 const LIBRARIES = ['geometry', 'places'];
 
@@ -56,7 +57,7 @@ const DeliveryTrackingMap = ({
   const interpStateRef = useRef({ lastPos: null, nextPos: null, startTime: 0 });
 
   const { isLoaded } = useJsApiLoader({
-    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
+    googleMapsApiKey: getGoogleMapsApiKeySync(),
     libraries: LIBRARIES,
   });
 

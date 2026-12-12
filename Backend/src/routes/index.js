@@ -28,6 +28,7 @@ import { getRateLimitSummary, funnelEventsRateLimiter } from '../middleware/rate
 import { optionalAuth } from '../core/auth/auth.middleware.js';
 import { ingestFunnelEventsController } from '../modules/food/funnel/funnel.controller.js';
 import { getPublicPlatformSettings } from '../modules/food/admin/controllers/adminFoundations.controller.js';
+import { googleMapsKeys } from '../core/config/adminCredentials.js';
 
 const router = express.Router();
 
@@ -73,6 +74,18 @@ router.get('/v1/food/admin/cashback-settings/public', getCashbackSettingsPublicC
 // Admin settings pages marked public (app & web, login setup, theme, withdraw
 // methods, wallet bonus ...), secrets removed. For the apps and the website.
 router.get('/v1/food/platform-settings/public', getPublicPlatformSettings);
+// The Google Maps key the website and apps load maps with, from admin → 3rd
+// Party → Google Maps. Public on purpose: a browser key is in every page that
+// shows a map. Empty when not set there (the website then uses its build key).
+router.get('/v1/food/maps/config', async (_req, res, next) => {
+    try {
+        const { browser } = await googleMapsKeys();
+        res.set('Cache-Control', 'public, max-age=60');
+        res.json({ success: true, data: { googleMapsApiKey: browser } });
+    } catch (err) {
+        next(err);
+    }
+});
 // Customer funnel events from the apps and the website. Public (works signed
 // out with a session id); a customer token, when sent, attaches the user.
 router.post('/v1/food/events', funnelEventsRateLimiter, optionalAuth, ingestFunnelEventsController);

@@ -177,6 +177,7 @@ import { AppProviders } from './app/providers.jsx'
 import AppErrorBoundary from './shared/components/AppErrorBoundary.jsx'
 import { installFormValidationFeedback } from './shared/utils/formValidationFeedback.js'
 import MarketingScripts from './modules/Food/components/MarketingScripts.jsx'
+import { getGoogleMapsApiKeySync, refreshGoogleMapsApiKey } from './modules/Food/utils/googleMapsApiKey.js'
 
 // One listener for the whole app: forms that rely on `required` get a styled,
 // visible message instead of the browser's easily-missed native bubble.
@@ -185,7 +186,12 @@ installFormValidationFeedback()
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Root element not found')
 
-createRoot(rootElement).render(
+// Google Maps key from admin → 3rd Party (see googleMapsApiKey.js).
+const mapsKeyReady = getGoogleMapsApiKeySync()
+  ? (refreshGoogleMapsApiKey(), Promise.resolve())
+  : Promise.race([refreshGoogleMapsApiKey(), new Promise((r) => setTimeout(r, 2000))])
+
+mapsKeyReady.finally(() => createRoot(rootElement).render(
   <AppErrorBoundary>
     <AppProviders>
       <App />
@@ -193,4 +199,4 @@ createRoot(rootElement).render(
       <MarketingScripts />
     </AppProviders>
   </AppErrorBoundary>
-)
+))

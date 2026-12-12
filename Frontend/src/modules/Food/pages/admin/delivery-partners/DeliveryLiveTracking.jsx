@@ -294,7 +294,7 @@ export default function DeliveryLiveTracking() {
         }
 
         if (!apiKey && !window.google?.maps) {
-          setMapError("Google Maps API key not found. Please set VITE_GOOGLE_MAPS_API_KEY.")
+          setMapError("Google Maps API key not found. Add it in 3rd Party → Google Maps.")
           return
         }
 

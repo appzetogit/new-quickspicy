@@ -13,12 +13,13 @@ import {
   setDeliveryAddressMode,
 } from "@food/utils/deliveryLocationUtils"
 import { Loader } from '@googlemaps/js-api-loader'
+import { getGoogleMapsApiKeySync } from "@food/utils/googleMapsApiKey"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
 
 // Enable Maps if API Key is available, otherwise fallback to coordinates-only mode
-const MAPS_ENABLED = !!import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+const MAPS_ENABLED = !!getGoogleMapsApiKeySync()
 
 
 // Google Maps implementation - Leaflet components removed
@@ -2120,7 +2121,7 @@ export default function LocationSelectorOverlay({ isOpen, onClose }) {
               <div className="text-center p-4">
                 <MapPin className="h-12 w-12 text-gray-400 mx-auto mb-2" />
                 <p className="text-sm text-gray-600 dark:text-gray-400">Google Maps API key not found</p>
-                <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">Please set VITE_GOOGLE_MAPS_API_KEY in .env file</p>
+                <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">Add a Google Maps key in admin → 3rd Party</p>
               </div>
             </div>
           )}

@@ -1,5 +1,5 @@
-import { config } from '../../../../config/env.js';
 import { logger } from '../../../../utils/logger.js';
+import { googleMapsKeys } from '../../../../core/config/adminCredentials.js';
 
 /**
  * Fetches driving route metrics from the Google Routes API.
@@ -100,7 +100,8 @@ export async function fetchDrivingRoute(origin, destination) {
     distanceKm: null,
   };
 
-  const apiKey = config.googleMapsApiKey;
+  // Admin → 3rd Party → Google Maps when set there, else the env key.
+  const { server: apiKey } = await googleMapsKeys();
   if (!apiKey) {
     logger.warn('Google Maps API key missing. Driving route fetch skipped.');
     return empty;
