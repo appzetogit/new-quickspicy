@@ -38,8 +38,13 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
   const [busy, setBusy] = useState("")
   // New document photos picked by the admin, by field.
   const [photos, setPhotos] = useState({})
+  // Salaried rider rule: global, or the override of the rider's home zone.
+  const [salarySettings, setSalarySettings] = useState(null)
 
   useEffect(() => {
+    adminAPI.getSalariedIncentive()
+      .then((r) => setSalarySettings(r?.data?.data || { enabled: false, dailyThreshold: 0, zones: {} }))
+      .catch(() => setSalarySettings({ enabled: false, dailyThreshold: 0, zones: {} }))
     adminAPI.getCities({ limit: 500 }).then((r) => setCities(r?.data?.data?.cities || [])).catch(() => setCities([]))
     adminAPI.getZones().then((r) => {
       const data = r?.data?.data ?? r?.data ?? {}
@@ -75,6 +80,22 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
     return zones.filter((z) =>
       (id && String(z.cityId || z.cityRef?.id || z.cityRef?._id || "") === id) || (k && cityKey(z.city || z.cityRef?.name) === k))
   }, [zones, cities, form.city])
+
+  const salaryRule = useMemo(() => {
+    if (!salarySettings) return null
+    const global = { enabled: Boolean(salarySettings.enabled), dailyThreshold: Number(salarySettings.dailyThreshold) || 0 }
+    const homeZoneId = assign === "zone" ? String(form.zoneId || "") : ""
+    const z = homeZoneId ? salarySettings.zones?.[homeZoneId] : null
+    const zoneName = homeZoneId ? zones.find((x) => String(x.id || x._id) === homeZoneId)?.name || "their zone" : ""
+    const enabled = z && z.enabled !== null && z.enabled !== undefined ? Boolean(z.enabled) : global.enabled
+    const dailyThreshold = z && z.dailyThreshold !== null && z.dailyThreshold !== undefined ? Number(z.dailyThreshold) : global.dailyThreshold
+    const source = z
+      ? `From the ${zoneName} zone setting.`
+      : assign === "cohort"
+        ? "From the global setting (zone settings follow a rider's home zone; cohort riders have none)."
+        : homeZoneId ? `From the global setting (${zoneName} has no setting of its own).` : "From the global setting."
+    return { enabled: enabled && dailyThreshold > 0, dailyThreshold, source }
+  }, [salarySettings, assign, form.zoneId, zones])
 
   const switchAssign = (mode) => {
     if (mode === assign) return
@@ -150,7 +171,7 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
         <h3 className="text-sm font-semibold text-slate-900">Review, edit and assign</h3>
         <p className="text-xs text-slate-500">
           Every field below is what the rider sent: correct anything that is wrong, replace a document photo if needed,
-          and give the rider a cohort or a zone. Then approve.
+          give the rider a cohort or a zone, and set their salary mapping. Then approve.
         </p>
       </div>
 
@@ -223,13 +244,6 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
         <label className="text-xs font-medium text-slate-600">
           Vehicle number
           <input className={input} value={form.vehicleNumber} onChange={(e) => set("vehicleNumber", e.target.value.toUpperCase())} />
-        </label>
-        <label className="text-xs font-medium text-slate-600">
-          Payment type
-          <select className={input} value={form.payType} onChange={(e) => set("payType", e.target.value)}>
-            <option value="gig">Gig worker (paid per order)</option>
-            <option value="salaried">Salaried</option>
-          </select>
         </label>
       </Section>
 
@@ -358,6 +372,35 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
           )}
         </div>
       </div>
+
+      <Section title="Salary mapping">
+        <label className="text-xs font-medium text-slate-600">
+          Payment type
+          <select className={input} value={form.payType} onChange={(e) => set("payType", e.target.value)}>
+            <option value="gig">Gig worker (paid per order)</option>
+            <option value="salaried">Salaried</option>
+          </select>
+        </label>
+        <div className="text-xs text-slate-600 sm:self-end">
+          {form.payType !== "salaried" ? (
+            <p>Paid the normal rider earning on every order.</p>
+          ) : !salaryRule ? (
+            <p className="text-slate-400">Loading the salary rule...</p>
+          ) : salaryRule.enabled ? (
+            <p>
+              Salary covers the first <strong>{salaryRule.dailyThreshold}</strong> orders each day; from order{" "}
+              {salaryRule.dailyThreshold + 1} on they earn the normal rider earning as an incentive. Tips always stay with the rider.
+            </p>
+          ) : (
+            <p className="text-amber-700">The salaried rule is off, so this rider is paid per order like a gig worker.</p>
+          )}
+        </div>
+        {form.payType === "salaried" && salaryRule ? (
+          <p className="sm:col-span-2 text-[11px] text-slate-400">
+            {salaryRule.source} Change it in Fee Settings, Salaried rider incentive.
+          </p>
+        ) : null}
+      </Section>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-blue-100 pt-3">
         <p className="text-xs text-slate-500">
