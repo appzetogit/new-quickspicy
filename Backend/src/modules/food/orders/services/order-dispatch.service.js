@@ -407,6 +407,19 @@ async function getRidersHoldingAnOffer(exceptOrderId, windowMs, partnerIds = nul
  * offer arrived the same two ways. The worker has no socket, so from a
  * timeout job only the push goes.
  */
+/**
+ * An order that ended (delivered or cancelled by admin, expired) while a rider
+ * still had its offer open: close that popup now instead of leaving it up
+ * until the offer window runs out. A rider who accepted is told by the status
+ * update instead.
+ */
+export async function withdrawOpenOffer(row) {
+  const pid = row?.dispatchDeliveryPartnerId;
+  if (!pid || row.dispatchStatus !== 'assigned' || row.dispatchAcceptedAt) return false;
+  await withdrawOfferFromRider(String(row.id), String(pid));
+  return true;
+}
+
 async function withdrawOfferFromRider(orderId, partnerId) {
   const io = getIO();
   if (io) {

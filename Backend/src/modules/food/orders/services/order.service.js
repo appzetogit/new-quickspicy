@@ -473,9 +473,10 @@ async function expireUnacceptedOrders(where = {}) {
       note: "Not accepted by restaurant",
     });
 
-    const updated = toOrder(
-      await prisma.foodOrder.findUnique({ where: { id: doc.id }, include: orderInclude }),
-    );
+    const fresh = await prisma.foodOrder.findUnique({ where: { id: doc.id }, include: orderInclude });
+    // A rider may still have its offer on screen.
+    await dispatchService.withdrawOpenOffer(fresh).catch(() => {});
+    const updated = toOrder(fresh);
     await releaseCouponUsageForOrder(updated);
 
     try {
@@ -3134,6 +3135,12 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
     },
   });
   if (!claimed) throw new ValidationError("This order just changed. Refresh and try again.");
+  // Closed by admin while a rider still had the offer on screen: take it off
+  // now. It used to stay up, offering an order that was already delivered.
+  if (TERMINAL_ORDER_STATUSES.includes(String(orderStatus))) {
+    await dispatchService.withdrawOpenOffer(row).catch((err) =>
+      logger.warn('Offer withdraw after admin ' + orderStatus + ' failed for ' + order.id + ': ' + (err?.message || err)));
+  }
 
   if (String(orderStatus).includes("cancel")) {
     try {

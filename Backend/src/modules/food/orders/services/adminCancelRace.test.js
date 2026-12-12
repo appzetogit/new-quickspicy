@@ -5,13 +5,14 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { getBalance } from '../../../../core/payments/transaction.service.js';
 import { updateOrderStatusAdmin, expireUnacceptedOrderById } from './order.service.js';
+import { withdrawOpenOffer } from './order-dispatch.service.js';
 
 /**
  * An admin cancelling an order: the status change is claimed before money
  * moves, and an order still waiting for payment cannot be cancelled into a
  * state that strands its wallet part.
  */
-const created = { orders: [], users: [], restaurants: [] };
+const created = { orders: [], users: [], restaurants: [], partners: [] };
 const tag = uniqueTag('ACR');
 let restaurantId;
 let user;
@@ -31,6 +32,7 @@ test.after(async () => {
     await prisma.foodOrderRefund.deleteMany({ where: { orderId: { in: ids } } });
     await prisma.transaction.deleteMany({ where: { entityType: 'user', entityId: { in: created.users } } });
     await prisma.foodOrder.deleteMany({ where: { id: { in: ids } } });
+    await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.partners } } });
     await prisma.foodUser.deleteMany({ where: { id: { in: created.users } } });
     await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
     await prisma.$disconnect();
@@ -86,4 +88,19 @@ test('an order the admin accepted is not cancelled later as not accepted by the 
     const ignored = await makeOrder({ orderStatus: 'created', paymentMethod: 'cash', paymentStatus: 'cod_pending', walletAmount: 0, acceptanceDeadlineAt: past });
     await expireUnacceptedOrderById(ignored.id);
     assert.equal((await prisma.foodOrder.findUnique({ where: { id: ignored.id } })).orderStatus, 'cancelled_by_restaurant');
+});
+
+test('an order the admin closes takes its open offer off the rider\'s screen', async () => {
+    const rider = await prisma.foodDeliveryPartner.create({ data: { name: `${tag} Rider`, phone: uniquePhone('6'), status: 'approved' } });
+    created.partners.push(rider.id);
+    const offered = { dispatchStatus: 'assigned', dispatchDeliveryPartnerId: rider.id, dispatchAssignedAt: new Date() };
+
+    // Only an open, unanswered offer is withdrawn.
+    assert.equal(await withdrawOpenOffer({ id: 'x', ...offered }), true);
+    assert.equal(await withdrawOpenOffer({ id: 'x', ...offered, dispatchStatus: 'accepted', dispatchAcceptedAt: new Date() }), false);
+    assert.equal(await withdrawOpenOffer({ id: 'x', dispatchStatus: 'unassigned' }), false);
+
+    const order = await makeOrder({ orderStatus: 'ready_for_pickup', paymentMethod: 'cash', paymentStatus: 'cod_pending', walletAmount: 0, ...offered });
+    await updateOrderStatusAdmin(order.id, 'delivered', 'Delivered by admin', 'a'.repeat(24));
+    assert.equal((await prisma.foodOrder.findUnique({ where: { id: order.id } })).orderStatus, 'delivered');
 });
