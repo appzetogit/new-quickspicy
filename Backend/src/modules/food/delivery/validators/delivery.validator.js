@@ -27,11 +27,11 @@ const phoneSchema = z
 /** The 4-digit login code. */
 export const isValidOtp = (v) => /^\d{4}$/.test(String(v ?? '').trim());
 
-const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
-const aadharRegex = /^[0-9]{12}$/;
+export const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
+export const aadharRegex = /^[0-9]{12}$/;
 // India-wide DL support (normalized, no spaces/hyphens):
 // 2 letters (state) + 8 to 16 alphanumeric characters
-const drivingLicenseRegex = /^[A-Z]{2}[0-9A-Z]{8,16}$/;
+export const drivingLicenseRegex = /^[A-Z]{2}[0-9A-Z]{8,16}$/;
 
 // Same rules as the admin's Add Deliveryman form (adminDeliveryPartnerCreate.controller.js).
 // Blank still clears a field.

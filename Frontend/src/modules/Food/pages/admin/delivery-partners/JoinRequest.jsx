@@ -12,6 +12,17 @@ const debugWarn = (...args) => {}
 const debugError = (...args) => {}
 
 
+/** What the rider sent, read-only; folded away under the editable review. */
+function SubmittedDetails({ reviewing, children }) {
+  if (!reviewing) return <>{children}</>
+  return (
+    <details className="rounded-xl border border-slate-200 p-4">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-700">As the rider sent it (read-only)</summary>
+      <div className="space-y-6 mt-4">{children}</div>
+    </details>
+  )
+}
+
 export default function JoinRequest() {
   const [activeTab, setActiveTab] = useState("pending")
   const [searchQuery, setSearchQuery] = useState("")
@@ -154,6 +165,9 @@ export default function JoinRequest() {
       setProcessing(false)
     }
   }
+
+  // Pending requests open as an editable review; others as plain details.
+  const reviewing = activeTab === "pending" && viewDetails?.status !== "approved"
 
   const handleView = async (request) => {
     try {
@@ -527,12 +541,28 @@ export default function JoinRequest() {
         <DialogContent className="max-w-3xl bg-white p-0 opacity-0 data-[state=open]:opacity-100 data-[state=closed]:opacity-0 transition-opacity duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:scale-100 data-[state=closed]:scale-100 max-h-[85vh] overflow-y-auto">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-slate-200">
             <DialogTitle className="text-xl font-bold text-slate-900">
-              {activeTab === "pending" && viewDetails?.status !== "approved" ? "Review joining request" : "Delivery Partner Details"}
+              {reviewing ? "Review joining request" : "Delivery Partner Details"}
             </DialogTitle>
           </DialogHeader>
           <div className="px-6 pb-6">
             {viewDetails ? (
               <div className="space-y-6 mt-4">
+                {reviewing ? (
+                  <JoinReviewForm
+                    details={viewDetails}
+                    onSaved={() => handleView({ _id: viewDetails._id })}
+                    onApproved={async () => {
+                      setIsViewOpen(false)
+                      setViewDetails(null)
+                      await fetchJoinRequests()
+                    }}
+                    onDeny={() => {
+                      setIsViewOpen(false)
+                      handleDeny({ _id: viewDetails._id, name: viewDetails.name })
+                    }}
+                  />
+                ) : null}
+                <SubmittedDetails reviewing={reviewing}>
                 {/* Profile Image & Basic Info */}
                 <div className="flex items-start gap-6 pb-6 border-b border-slate-200">
                   <div className="flex-shrink-0">
@@ -880,21 +910,7 @@ export default function JoinRequest() {
                   )}
                 </div>
 
-                {activeTab === "pending" && viewDetails.status !== "approved" ? (
-                  <JoinReviewForm
-                    details={viewDetails}
-                    onSaved={() => handleView({ _id: viewDetails._id })}
-                    onApproved={async () => {
-                      setIsViewOpen(false)
-                      setViewDetails(null)
-                      await fetchJoinRequests()
-                    }}
-                    onDeny={() => {
-                      setIsViewOpen(false)
-                      handleDeny({ _id: viewDetails._id, name: viewDetails.name })
-                    }}
-                  />
-                ) : null}
+                </SubmittedDetails>
               </div>
             ) : (
               <div className="flex items-center justify-center py-8">

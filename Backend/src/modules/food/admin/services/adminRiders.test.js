@@ -170,3 +170,24 @@ test('a rider is approved only once they have a cohort or a zone', async () => {
     const approved = await approveDeliveryPartner(json.data.id);
     assert.equal(approved.status, 'approved');
 });
+
+test('a joining request can be corrected field by field before approval', async () => {
+    const { json } = await callCreate({ name: `${tag} Fixme`, phone: phone10(), city: 'Indore', approveNow: 'false' });
+    const id = json.data.id;
+    const row = await updateDeliveryPartnerProfile(id, {
+        email: ' Rider@Example.COM ', address: '12 MG Road', state: 'MP',
+        panNumber: 'abcde1234f', aadharNumber: '1234 5678 9012', drivingLicenseNumber: 'mp09-2020-0012345',
+    });
+    assert.equal(row.email, 'rider@example.com');
+    assert.equal(row.address, '12 MG Road');
+    assert.equal(row.state, 'MP');
+    assert.equal(row.panNumber, 'ABCDE1234F');
+    assert.equal(row.aadharNumber, '123456789012');
+    assert.equal(row.drivingLicenseNumber, 'MP0920200012345');
+
+    await assert.rejects(() => updateDeliveryPartnerProfile(id, { panNumber: 'NOTAPAN' }), /Invalid PAN/);
+    await assert.rejects(() => updateDeliveryPartnerProfile(id, { aadharNumber: '123' }), /12 digits/);
+    await assert.rejects(() => updateDeliveryPartnerProfile(id, { email: 'nope' }), /Invalid email/);
+    // Cleared fields are emptied, not kept.
+    assert.equal((await updateDeliveryPartnerProfile(id, { email: '' })).email, null);
+});

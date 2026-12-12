@@ -2043,7 +2043,8 @@ export async function updateDeliveryBoyWallet(req, res, next) {
 export async function updateDeliveryPartnerProfile(req, res, next) {
     try {
         const { id } = req.params;
-        const data = await adminService.updateDeliveryPartnerProfile(id, req.body || {}, { adminId: req.user?.userId });
+        // Multipart when document photos are replaced; plain JSON otherwise.
+        const data = await adminService.updateDeliveryPartnerProfile(id, req.body || {}, { adminId: req.user?.userId, files: req.files || [] });
         res.status(200).json({
             success: true,
             message: 'Delivery partner updated successfully',

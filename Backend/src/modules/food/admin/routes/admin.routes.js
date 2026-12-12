@@ -728,6 +728,8 @@ router.patch('/delivery/:id/reject', adminController.rejectDeliveryPartner);
 router.patch(
     '/delivery/:id',
     requireAdminPermission('delivery_management', 'edit'),
+    // Replacement document photos (profile, Aadhaar, PAN, licence) ride along.
+    upload.any(),
     adminController.updateDeliveryPartnerProfile
 );
 router.patch(

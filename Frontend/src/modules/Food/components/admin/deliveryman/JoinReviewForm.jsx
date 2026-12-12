@@ -10,10 +10,24 @@ const input = "mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 
 const errorOf = (err, fallback) =>
   err?.response?.data?.message ?? err?.response?.data?.error ?? err?.message ?? fallback
 
+/** Document photos the admin can replace, by the field the server stores. */
+const PHOTOS = [
+  ["profilePhoto", "Profile photo"],
+  ["aadharPhoto", "Aadhaar photo"],
+  ["panPhoto", "PAN photo"],
+  ["drivingLicensePhoto", "Driving licence photo"],
+]
+const TEXT_FIELDS = [
+  "name", "phone", "email", "address", "state", "payType",
+  "vehicleType", "vehicleName", "vehicleNumber",
+  "aadharNumber", "panNumber", "drivingLicenseNumber",
+  "bankAccountHolderName", "bankAccountNumber", "bankIfscCode", "bankName", "upiId",
+]
+
 /**
- * New Joining Request: review what the rider sent (shown above this form),
- * correct it if needed, give them a cohort or a zone, then approve. Approve
- * stays off until a cohort or a zone is chosen; it saves the form first.
+ * New Joining Request: every field the rider sent can be corrected here, the
+ * document photos replaced, and a cohort or a zone given; then approve.
+ * Approve stays off until a city and a cohort or zone are set; it saves first.
  */
 export default function JoinReviewForm({ details, onApproved, onSaved, onDeny }) {
   const [cities, setCities] = useState([])
@@ -22,6 +36,8 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
   const [assign, setAssign] = useState(details?.cohortId ? "cohort" : "zone")
   const [mainZoneId, setMainZoneId] = useState("")
   const [busy, setBusy] = useState("")
+  // New document photos picked by the admin, by field.
+  const [photos, setPhotos] = useState({})
 
   useEffect(() => {
     adminAPI.getCities({ limit: 500 }).then((r) => setCities(r?.data?.data?.cities || [])).catch(() => setCities([]))
@@ -34,6 +50,7 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
   useEffect(() => {
     setForm(formOf(details))
     setAssign(details?.cohortId ? "cohort" : "zone")
+    setPhotos({})
   }, [details])
 
   useEffect(() => {
@@ -81,14 +98,20 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
     // Only what the admin changed, so the rider's own spelling, number
     // format and vehicle type are left alone otherwise.
     const before = formOf(details)
-    for (const k of ["name", "phone", "payType", "vehicleType", "vehicleName", "vehicleNumber"]) {
+    for (const k of TEXT_FIELDS) {
       if (String(form[k] ?? "").trim() !== String(before[k] ?? "").trim()) body[k] = form[k]
     }
     if (cityKey(form.city) !== cityKey(before.city)) body.city = form.city
     // Only the chosen way of assigning is sent.
-    return assign === "cohort"
+    const fields = assign === "cohort"
       ? { ...body, cohortId: form.cohortId, zoneId: "", serviceZoneIds: [] }
       : { ...body, cohortId: "", zoneId: form.zoneId, serviceZoneIds: form.serviceZoneIds }
+    const picked = Object.entries(photos).filter(([, file]) => file)
+    if (!picked.length) return fields
+    const data = new FormData()
+    for (const [k, v] of Object.entries(fields)) data.append(k, Array.isArray(v) ? JSON.stringify(v) : String(v ?? ""))
+    for (const [k, file] of picked) data.append(k, file)
+    return data
   }
 
   const save = async () => {
@@ -96,6 +119,7 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
     try {
       await adminAPI.updateDeliveryPartnerProfile(details._id || details.id, payload())
       toast.success("Details saved")
+      setPhotos({})
       onSaved?.()
     } catch (err) {
       toast.error(errorOf(err, "Could not save the details"))
@@ -123,13 +147,14 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
   return (
     <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-slate-900">Edit and assign before approving</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Review, edit and assign</h3>
         <p className="text-xs text-slate-500">
-          1. Review the details above. 2. Correct anything that is wrong. 3. Give the rider a cohort or a zone. Then approve.
+          Every field below is what the rider sent: correct anything that is wrong, replace a document photo if needed,
+          and give the rider a cohort or a zone. Then approve.
         </p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <Section title="Personal">
         <label className="text-xs font-medium text-slate-600">
           Name
           <input className={input} value={form.name} onChange={(e) => set("name", e.target.value)} />
@@ -137,6 +162,17 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
         <label className="text-xs font-medium text-slate-600">
           Phone
           <input className={input} value={form.phone} onChange={(e) => set("phone", e.target.value)} />
+        </label>
+        <label className="text-xs font-medium text-slate-600 sm:col-span-2">
+          Email
+          <input type="email" className={input} value={form.email} onChange={(e) => set("email", e.target.value)} />
+        </label>
+      </Section>
+
+      <Section title="Location">
+        <label className="text-xs font-medium text-slate-600 sm:col-span-2">
+          Address
+          <input className={input} value={form.address} onChange={(e) => set("address", e.target.value)} />
         </label>
         <label className="text-xs font-medium text-slate-600">
           City
@@ -161,12 +197,12 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
           ) : null}
         </label>
         <label className="text-xs font-medium text-slate-600">
-          Payment type
-          <select className={input} value={form.payType} onChange={(e) => set("payType", e.target.value)}>
-            <option value="gig">Gig worker (paid per order)</option>
-            <option value="salaried">Salaried</option>
-          </select>
+          State
+          <input className={input} value={form.state} onChange={(e) => set("state", e.target.value)} />
         </label>
+      </Section>
+
+      <Section title="Vehicle">
         <label className="text-xs font-medium text-slate-600">
           Vehicle type
           <select className={input} value={form.vehicleType} onChange={(e) => set("vehicleType", e.target.value)}>
@@ -184,11 +220,98 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
           Vehicle model
           <input className={input} value={form.vehicleName} onChange={(e) => set("vehicleName", e.target.value)} />
         </label>
-        <label className="text-xs font-medium text-slate-600 sm:col-span-2">
+        <label className="text-xs font-medium text-slate-600">
           Vehicle number
           <input className={input} value={form.vehicleNumber} onChange={(e) => set("vehicleNumber", e.target.value.toUpperCase())} />
         </label>
-      </div>
+        <label className="text-xs font-medium text-slate-600">
+          Payment type
+          <select className={input} value={form.payType} onChange={(e) => set("payType", e.target.value)}>
+            <option value="gig">Gig worker (paid per order)</option>
+            <option value="salaried">Salaried</option>
+          </select>
+        </label>
+      </Section>
+
+      <Section title="Documents">
+        <label className="text-xs font-medium text-slate-600">
+          Aadhaar number
+          <input className={input} value={form.aadharNumber} onChange={(e) => set("aadharNumber", e.target.value)} />
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          PAN number
+          <input className={input} value={form.panNumber} onChange={(e) => set("panNumber", e.target.value.toUpperCase())} />
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Driving licence number
+          <input className={input} value={form.drivingLicenseNumber} onChange={(e) => set("drivingLicenseNumber", e.target.value.toUpperCase())} />
+        </label>
+        <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
+          {PHOTOS.map(([key, label]) => {
+            const current = photoUrlOf(details, key)
+            const picked = photos[key]
+            return (
+              <div key={key} className="rounded-lg border border-slate-200 bg-white p-2 text-xs font-medium text-slate-600">
+                {label}
+                <div className="mt-1 flex items-center gap-3">
+                  {picked ? (
+                    <img src={URL.createObjectURL(picked)} alt={label} className="h-14 w-20 rounded object-cover border border-blue-300" />
+                  ) : current ? (
+                    <a href={current} target="_blank" rel="noopener noreferrer">
+                      <img src={current} alt={label} className="h-14 w-20 rounded object-cover border border-slate-200" />
+                    </a>
+                  ) : (
+                    <span className="flex h-14 w-20 items-center justify-center rounded border border-dashed border-slate-300 text-[10px] font-normal text-slate-400">None</span>
+                  )}
+                  <div className="flex flex-col gap-1">
+                    <label className="cursor-pointer rounded border border-slate-300 px-2 py-1 text-center font-normal hover:bg-slate-50">
+                      {current || picked ? "Replace" : "Upload"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (file) setPhotos((p) => ({ ...p, [key]: file }))
+                          e.target.value = ""
+                        }}
+                      />
+                    </label>
+                    {picked ? (
+                      <button type="button" className="font-normal text-slate-500 hover:text-slate-700" onClick={() => setPhotos((p) => ({ ...p, [key]: null }))}>
+                        Undo
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </Section>
+
+      <Section title="Bank / UPI">
+        <label className="text-xs font-medium text-slate-600">
+          Account holder name
+          <input className={input} value={form.bankAccountHolderName} onChange={(e) => set("bankAccountHolderName", e.target.value)} />
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Account number
+          <input className={input} value={form.bankAccountNumber} onChange={(e) => set("bankAccountNumber", e.target.value)} />
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          IFSC code
+          <input className={input} value={form.bankIfscCode} onChange={(e) => set("bankIfscCode", e.target.value.toUpperCase())} />
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          Bank name
+          <input className={input} value={form.bankName} onChange={(e) => set("bankName", e.target.value)} />
+        </label>
+        <label className="text-xs font-medium text-slate-600">
+          UPI ID
+          <input className={input} value={form.upiId} onChange={(e) => set("upiId", e.target.value)} />
+        </label>
+      </Section>
 
       <div className="text-xs font-medium text-slate-600">
         Assign by
@@ -274,10 +397,40 @@ export default function JoinReviewForm({ details, onApproved, onSaved, onDeny })
   )
 }
 
+function Section({ title, children }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white/70 p-3">
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h4>
+      <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+    </div>
+  )
+}
+
+function photoUrlOf(d, key) {
+  const docs = d?.documents || {}
+  if (key === "profilePhoto") return d?.profilePhoto || d?.profileImage?.url || ""
+  if (key === "aadharPhoto") return docs.aadhar?.document || ""
+  if (key === "panPhoto") return docs.pan?.document || ""
+  if (key === "drivingLicensePhoto") return docs.drivingLicense?.document || ""
+  return ""
+}
+
 function formOf(d = {}) {
+  const docs = d?.documents || {}
   return {
     name: d?.name || "",
     phone: d?.phone || "",
+    email: d?.email || "",
+    address: d?.address || d?.location?.addressLine1 || "",
+    state: d?.state || d?.location?.state || "",
+    aadharNumber: docs.aadhar?.number || "",
+    panNumber: docs.pan?.number || "",
+    drivingLicenseNumber: docs.drivingLicense?.number || "",
+    bankAccountHolderName: d?.bankAccountHolderName || "",
+    bankAccountNumber: d?.bankAccountNumber || "",
+    bankIfscCode: d?.bankIfscCode || "",
+    bankName: d?.bankName || "",
+    upiId: d?.upiId || "",
     city: d?.city || "",
     payType: d?.payType || "gig",
     vehicleType: d?.vehicleType || d?.vehicle?.type || "",
