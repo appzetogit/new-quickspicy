@@ -1,5 +1,6 @@
 import { sendError, sendResponse } from '../../../../utils/response.js';
 import { getOrderInvoice, renderInvoiceHtml } from '../services/invoice.service.js';
+import { renderInvoicePdf } from '../services/invoicePdf.js';
 import { tipAfterDelivery } from '../services/orderTip.service.js';
 import * as orderService from '../services/order.service.js';
 import * as foodOrderPaymentService from '../services/foodOrderPayment.service.js';
@@ -560,6 +561,27 @@ export async function tipOrderAfterDeliveryController(req, res, next) {
             amount: req.body?.tipAmount ?? req.body?.amount,
         });
         return res.status(200).json({ success: true, message: 'Thanks — your tip has been added', data });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/**
+ * The bill as a PDF file, for "download invoice" and "share bill": the html
+ * page reached the customer as an .html file (QA #221, #222).
+ */
+export async function getOrderInvoicePdfController(req, res, next) {
+    try {
+        const invoice = await getOrderInvoice({
+            orderId: req.params.orderId,
+            userId: req.user?.userId,
+        });
+        const pdf = await renderInvoicePdf(invoice);
+        const name = `invoice-${String(invoice.orderId).replace(/[^\w-]/g, '')}.pdf`;
+        res.set('Content-Type', 'application/pdf');
+        res.set('Content-Disposition', `attachment; filename="${name}"`);
+        res.set('Cache-Control', 'private, no-store');
+        return res.status(200).send(pdf);
     } catch (error) {
         next(error);
     }

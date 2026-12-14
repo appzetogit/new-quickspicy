@@ -57,3 +57,16 @@ test('the admin switch and ceiling apply at checkout', { skip: !checkCheckoutTip
     assert.equal(checkCheckoutTip(Infinity, { tipsEnabled: true }).ok, false, '1e400 (Infinity) is refused');
     assert.equal(checkCheckoutTip(5000, { tipsEnabled: true, tipMaxAmount: null }).ok, false, 'a default ceiling applies when none is set');
 });
+
+test('a checkout address of only spaces is refused (QA #108)', () => {
+    const order = (address) => validateCreateOrderDto({
+        ...cart,
+        address: { street: '12 MG Road', city: 'Indore', state: 'MP', ...address },
+        pricing: { subtotal: 400, total: 443, couponCode: null },
+        paymentMethod: 'razorpay',
+    });
+    assert.throws(() => order({ street: '   ' }), /Street required/);
+    assert.throws(() => order({ city: '  ' }), /City required/);
+    assert.throws(() => order({ state: ' ' }), /State required/);
+    assert.equal(order({ street: '  12 MG Road ' }).address.street, '12 MG Road');
+});

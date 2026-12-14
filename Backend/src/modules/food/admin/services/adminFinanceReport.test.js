@@ -294,3 +294,17 @@ test('a time range narrows the order roll-up, not the restaurant list', async ()
     });
     assert.equal(explicit.restaurants.find((r) => r._id === restaurantId).totalOrder, 1);
 });
+
+test('the restaurant report leaves cancelled orders out of the counts and the tax', async () => {
+    const before = (await getRestaurantReport({ search: tag })).restaurants.find((r) => r._id === restaurantId);
+    await makeOrder({ orderStatus: 'cancelled_by_user', tax: 999 });
+    await makeOrder({ orderStatus: 'cancelled_by_restaurant', tax: 999 });
+    const after = (await getRestaurantReport({ search: tag })).restaurants.find((r) => r._id === restaurantId);
+    assert.equal(after.totalOrder, before.totalOrder);
+    assert.equal(after.totalVATTAX, before.totalVATTAX);
+
+    await makeOrder({ orderStatus: 'delivered', tax: 50 });
+    const delivered = (await getRestaurantReport({ search: tag })).restaurants.find((r) => r._id === restaurantId);
+    assert.equal(delivered.totalOrder, before.totalOrder + 1);
+    assert.equal(Number(delivered.totalVATTAX.slice(1)), Number(before.totalVATTAX.slice(1)) + 50);
+});

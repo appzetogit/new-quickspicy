@@ -178,3 +178,15 @@ test('the flat number stays on the bill even when the street contains the same d
     // A real repeat is still printed once.
     assert.equal(deliveryAddressLine({ house: 'Flat 4', street: 'Flat 4, MG Road', city: 'Pune' }), 'Flat 4, MG Road, Pune');
 });
+
+test('the bill downloads as a real PDF, many items and add-ons included (QA #221)', async () => {
+    const { renderInvoicePdf } = await import('./invoicePdf.js');
+    const items = Array.from({ length: 40 }, (_, i) => ({
+        name: `Dish ${i}`, variantName: i % 2 ? 'Half' : '', variantPrice: null, price: 10, quantity: 1, isVeg: true,
+        addons: [{ name: 'Extra cheese', price: 5, quantity: 1 }],
+    }));
+    const pdf = await renderInvoicePdf(buildInvoice({ order: order({ items, subtotal: 600, total: 676.1 }) }));
+    assert.ok(Buffer.isBuffer(pdf));
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+    assert.ok(pdf.length > 1500);
+});

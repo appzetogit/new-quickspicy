@@ -210,7 +210,12 @@ async function trend(where, range) {
                -- platformProfit is the real take; platformFee is the fallback
                -- for orders written before the split was recorded.
                COALESCE(SUM(COALESCE(NULLIF("platformProfit", 0), "platformFee"))
-                        FILTER (WHERE "orderStatus" = 'delivered'), 0) AS commission
+                        FILTER (WHERE "orderStatus" = 'delivered'), 0) AS commission,
+               -- The other dashboard cards, per bucket, for the day-by-day table.
+               COUNT(*) FILTER (WHERE "orderStatus" = 'delivered')::int AS delivered,
+               COALESCE(SUM("platformFee") FILTER (WHERE "orderStatus" = 'delivered'), 0) AS "platformFee",
+               COALESCE(SUM("deliveryFee") FILTER (WHERE "orderStatus" = 'delivered'), 0) AS "deliveryFee",
+               COALESCE(SUM("tax")         FILTER (WHERE "orderStatus" = 'delivered'), 0) AS gst
         FROM "food_orders"
         WHERE (
               "paymentMethod" IN ('cash', 'wallet')
@@ -242,6 +247,10 @@ async function trend(where, range) {
                 orders: num(row?.orders),
                 revenue: num(row?.revenue),
                 commission: num(row?.commission),
+                delivered: num(row?.delivered),
+                platformFee: num(row?.platformFee),
+                deliveryFee: num(row?.deliveryFee),
+                gst: num(row?.gst),
             };
         }),
     };

@@ -366,7 +366,12 @@ export async function getRestaurantReport(query = {}) {
         return parseTimeRange(query.time);
     })();
 
-    const orderWhere = { restaurantId: { in: restaurantIds }, ...REAL_ORDER_SQL };
+    // Cancelled orders earned the restaurant nothing and charged no tax.
+    const orderWhere = {
+        restaurantId: { in: restaurantIds },
+        ...REAL_ORDER_SQL,
+        orderStatus: { notIn: CANCELLED_STATUSES },
+    };
     if (createdAt) orderWhere.createdAt = createdAt;
 
     const [foodCounts, orderTotals] = await Promise.all([

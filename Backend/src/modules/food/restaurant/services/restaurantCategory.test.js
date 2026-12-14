@@ -300,3 +300,37 @@ test('an unknown category id is refused rather than silently dropped', async () 
         /Category not found/,
     );
 });
+
+test('a new or edited restaurant category alerts the admins (QA #226)', async () => {
+    const admin = await prisma.foodAdmin.create({ data: { email: `cat-alert-${Date.now()}@test.local`, password: 'x' } });
+    const alertsFor = async (id) => {
+        for (let i = 0; i < 40; i += 1) {
+            const rows = await prisma.foodNotification.findMany({ where: { ownerType: 'ADMIN', ownerId: admin.id } });
+            const mine = rows.filter((n) => n.metadata?.id === id);
+            if (mine.length) return mine;
+            await new Promise((r) => setTimeout(r, 50));
+        }
+        return [];
+    };
+    try {
+        const restaurant = await makeRestaurant();
+        const category = await createRestaurantCategory(restaurant.id, { name: `Alert Cat ${Date.now()}`, foodTypeScope: 'Both' });
+        created.categories.push(category.id);
+
+        const [first] = await alertsFor(category.id);
+        assert.ok(first, 'the admin is told about the new category');
+        assert.equal(first.title, 'New Category Approval Request');
+        assert.equal(first.link, '/admin/food/categories');
+
+        await updateRestaurantCategory(restaurant.id, category.id, { name: `${category.name} 2` });
+        let edited = [];
+        for (let i = 0; i < 40 && !edited.length; i += 1) {
+            edited = (await alertsFor(category.id)).filter((n) => n.title === 'Category Changed: Approval Needed');
+            if (!edited.length) await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.equal(edited.length, 1, 'an edit that needs approval again alerts the admin too');
+    } finally {
+        await prisma.foodNotification.deleteMany({ where: { ownerId: admin.id } });
+        await prisma.foodAdmin.delete({ where: { id: admin.id } });
+    }
+});

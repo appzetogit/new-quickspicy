@@ -15,6 +15,7 @@ import {
     tipOrderAfterDeliveryController,
     getOrderInvoiceController,
     getOrderInvoiceHtmlController,
+    getOrderInvoicePdfController,
 } from '../controllers/order.controller.js';
 
 const router = express.Router();
@@ -34,6 +35,7 @@ router.get('/:orderId/drop-otp', getOrderDropOtpUserController);
 // The customer's bill. Both before `/:orderId`, which would swallow them.
 router.get('/:orderId/invoice', getOrderInvoiceController);
 router.get('/:orderId/invoice.html', getOrderInvoiceHtmlController);
+router.get('/:orderId/invoice.pdf', getOrderInvoicePdfController);
 router.get('/:orderId/route', getOrderRouteUserController);
 router.get('/:orderId', getOrderByIdUserController);
 router.patch('/:orderId/cancel', cancelOrderController);

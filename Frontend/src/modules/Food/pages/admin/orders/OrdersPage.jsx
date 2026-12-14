@@ -73,6 +73,32 @@ const EMPTY_ORDER_FILTERS = {
   restaurantId: "",
 }
 
+/** One popup for new orders; a newer order replaces the text, it does not stack. */
+const NEW_ORDER_TOAST_ID = "admin-new-order"
+
+/**
+ * QA #218: the alert tone kept ringing but the popup was a toast that closed
+ * itself after a few seconds. It now stays until the admin taps it (which also
+ * stops the ring) or the order is accepted or cancelled.
+ */
+const showNewOrderPopup = (title, body) => {
+  toast.warning(title, {
+    id: NEW_ORDER_TOAST_ID,
+    description: body,
+    duration: Infinity,
+    closeButton: true,
+    onDismiss: () => {
+      try { window.dispatchEvent(new CustomEvent("qs-admin-order-alert-seen")) } catch { /* ignore */ }
+    },
+    action: {
+      label: "Seen",
+      onClick: () => {
+        try { window.dispatchEvent(new CustomEvent("qs-admin-order-alert-seen")) } catch { /* ignore */ }
+      },
+    },
+  })
+}
+
 export default function OrdersPage({ statusKey = "all" }) {
   const config = statusConfig[statusKey] || statusConfig["all"]
   const [orders, setOrders] = useState([])
@@ -278,6 +304,16 @@ export default function OrdersPage({ statusKey = "all" }) {
       }
     }, ALERT_LOOP_INTERVAL_MS)
   }, [playDefaultRing, stopAlertLoop])
+
+  // Tapping "Seen" or closing the new-order popup stops the ring.
+  useEffect(() => {
+    const onSeen = () => {
+      activeOrderAlertRef.current = null
+      stopAlertLoop()
+    }
+    window.addEventListener("qs-admin-order-alert-seen", onSeen)
+    return () => window.removeEventListener("qs-admin-order-alert-seen", onSeen)
+  }, [stopAlertLoop])
 
   const showBrowserNotification = useCallback(async (title, body, tag) => {
     if (typeof window === "undefined" || typeof Notification === "undefined") return
@@ -543,7 +579,7 @@ export default function OrdersPage({ statusKey = "all" }) {
                 `admin-order-poll-${Date.now()}`,
               )
             }
-            toast.info("New order received")
+            showNewOrderPopup("New order received", "A new order arrived")
             if (apiPageRef.current === 1) {
               setTotalOrdersCount(getTotalCountFromResponse(response) ?? nextOrders.length)
               setApiTotalPages(getTotalPagesFromResponse(response))
@@ -981,7 +1017,7 @@ export default function OrdersPage({ statusKey = "all" }) {
         activeOrderAlertRef.current = payload || { orderId: "socket-new-order" }
         playDefaultRing()
         startAlertLoop()
-        toast.info("New order received")
+        showNewOrderPopup("New order received", "A new order arrived")
         showBrowserNotification(
           "New order received",
           "A new order arrived",
@@ -1005,7 +1041,7 @@ export default function OrdersPage({ statusKey = "all" }) {
       activeOrderAlertRef.current = payload || { orderId }
       playDefaultRing()
       startAlertLoop()
-      toast.info(title, { description: body })
+      showNewOrderPopup(title, body)
       showBrowserNotification(title, body, `admin-order-${orderId}`)
       fetchOrdersRef.current({ silent: true, withRingCheck: false, force: true })
     }
@@ -1025,6 +1061,7 @@ export default function OrdersPage({ statusKey = "all" }) {
       if (!status || status === "created") return
       activeOrderAlertRef.current = null
       stopAlertLoop()
+      toast.dismiss(NEW_ORDER_TOAST_ID)
       fetchOrdersRef.current({ silent: true, withRingCheck: false, force: true })
     }
 

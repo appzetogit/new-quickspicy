@@ -252,3 +252,14 @@ test('the sidebar badges count real statuses', async () => {
     assert.equal(badges.foods, badges.foodApprovals + (badges.foods - badges.foodApprovals));
     assert.ok(Object.values(badges).every(Number.isInteger), 'no key is missing');
 });
+
+test('this month comes day by day, and the days add up to the cards (QA #212)', async () => {
+    const stats = await getDashboardStats({ zoneId, period: 'month' });
+    assert.equal(stats.trendGranularity, 'day');
+    assert.ok(stats.monthlyData.length >= 28);
+    const sum = (k) => Math.round(stats.monthlyData.reduce((s, d) => s + d[k], 0) * 100) / 100;
+    assert.equal(sum('platformFee'), stats.platformFee.total);
+    assert.equal(sum('deliveryFee'), stats.deliveryFee.total);
+    assert.equal(sum('gst'), stats.gst.total);
+    assert.ok(stats.monthlyData.every((d) => Number.isFinite(d.delivered)));
+});

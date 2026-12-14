@@ -222,3 +222,20 @@ test('reading a page does not scale with the table', async () => {
     assert.equal(wallet.orders.length, 10);
     assert.ok(grew < 8_000_000, `heap grew by ${Math.round(grew / 1024)}KB`);
 });
+
+test('restaurant gross is its own bill, not what the customer paid (QA #207)', async () => {
+    const orders = (await prisma.foodOrder.findMany({ where: { restaurantId } })).filter(isRestaurantEarnedOrder);
+    const own = (o) => Number(o.subtotal) - Number(o.priceMarkupAmount || 0) + Number(o.packagingFee) + Number(o.tax);
+    const expected = Math.round(orders.reduce((sum, o) => sum + own(o), 0) * 100) / 100;
+    const paid = orders.reduce((sum, o) => sum + Number(o.total), 0);
+
+    const result = await getRestaurantFinance(restaurantId, { ordersLimit: 100 });
+    const summary = result.invoiceSummary || result.wallet?.invoiceSummary;
+    assert.ok(summary, 'the finance response has an invoice summary');
+    assert.equal(Math.round(summary.gross * 100) / 100, expected);
+    assert.notEqual(expected, paid, 'the fixture has delivery and platform fees to leave out');
+
+    const row = result.wallet.orders[0];
+    const order = orders.find((o) => (o.orderId || o.order_id) === row.orderId);
+    assert.equal(row.totalAmount, own(order));
+});

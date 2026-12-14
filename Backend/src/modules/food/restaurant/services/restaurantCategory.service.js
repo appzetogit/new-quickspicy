@@ -1,6 +1,8 @@
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { notifyAdminsSafely } from '../../../../core/notifications/firebase.service.js';
+import { logger } from '../../../../utils/logger.js';
 import {
     APPROVED_CATEGORY_FILTER,
     assertCategoryNameFree,
@@ -235,7 +237,7 @@ export async function createRestaurantCategory(restaurantId, body = {}) {
         throw new ValidationError('Pure veg restaurants can only create veg categories');
     }
 
-    return prisma.foodCategory.create({
+    const created = await prisma.foodCategory.create({
         data: {
             name,
             image: typeof body.image === 'string' ? body.image.trim() : '',
@@ -253,7 +255,19 @@ export async function createRestaurantCategory(restaurantId, body = {}) {
             zoneId: isId(context.zoneId) ? context.zoneId : null,
         },
     });
+    notifyAdminsOfCategoryReview(created.id, name, false);
+    return created;
 }
+
+/** Tells the admins a restaurant category is waiting for approval. */
+const notifyAdminsOfCategoryReview = (id, name, edited) =>
+    void notifyAdminsSafely({
+        title: edited ? 'Category Changed: Approval Needed' : 'New Category Approval Request',
+        body: edited
+            ? `Restaurant has edited the category "${name}" and it needs approval again.`
+            : `Restaurant has submitted a new category "${name}" for approval.`,
+        data: { type: 'approval_request', subType: 'category', id },
+    }).catch((err) => logger.warn(`Category approval notification failed: ${err?.message || err}`));
 
 export async function updateRestaurantCategory(restaurantId, id, body = {}) {
     const context = await getRestaurantContext(restaurantId);
@@ -325,7 +339,9 @@ export async function updateRestaurantCategory(restaurantId, id, body = {}) {
         data.rejectedAt = null;
     }
 
-    return prisma.foodCategory.update({ where: { id: existing.id }, data });
+    const updated = await prisma.foodCategory.update({ where: { id: existing.id }, data });
+    if (data.approvalStatus === 'pending') notifyAdminsOfCategoryReview(updated.id, updated.name, true);
+    return updated;
 }
 
 export async function deleteRestaurantCategory(restaurantId, id) {

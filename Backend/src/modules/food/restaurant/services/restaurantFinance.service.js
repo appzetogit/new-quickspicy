@@ -100,8 +100,11 @@ async function earnedTotalsByRestaurant(restaurantIds, { from = null, to = null,
             SELECT o."restaurantId"                                AS "restaurantId",
                    COUNT(*)::int                                   AS "orderCount",
                    COALESCE(SUM(${RESTAURANT_SHARE}), 0)           AS "payout",
-                   COALESCE(SUM(COALESCE(t."total", o."total") - o."priceMarkupAmount"), 0) AS "gross",
-                   COALESCE(SUM(COALESCE(t."tax",   o."tax")),   0) AS "tax",
+                   -- The restaurant's own bill: its food at its prices, packing and
+                   -- food GST. Delivery fee, platform fee and tip are not its sales.
+                   -- Read off the order: the transaction's copies default to 0.
+                   COALESCE(SUM(o."subtotal" - o."priceMarkupAmount" + o."packagingFee" + o."tax"), 0) AS "gross",
+                   COALESCE(SUM(o."tax"), 0)                       AS "tax",
                    COALESCE(SUM(t."restaurantRefundDeduction"), 0) AS "refundDeductions"
             ${ORDERS_JOINED}
             ${earnedWindowSql(ids, from, to)}
@@ -263,8 +266,10 @@ async function earnedOrdersPage(restaurantId, { from = null, to = null }, pagina
             ? computeRestaurantOrderShare(money, relevantOffers, restaurantId)
             : 0;
 
-        const total = num(money.total) - markup;
-        const tax = num(money.tax);
+        // Same as the "gross" total: food at the restaurant's prices, packing
+        // and food GST, not the delivery or platform fee the customer paid.
+        const tax = num(order.tax);
+        const total = num(order.subtotal) - markup + num(order.packagingFee) + tax;
 
         return {
             orderId: order.orderId || order.order_id || `FOD-${order.id.slice(-6).toUpperCase()}`,

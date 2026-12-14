@@ -758,6 +758,7 @@ export const sendNotificationToOwners = async (targets = [], payload = {}) => {
 const ADMIN_LINKS = {
     'new_registration:restaurant': '/admin/food/restaurants/joining-request',
     'approval_request:addon': '/admin/food/addons',
+    'approval_request:category': '/admin/food/categories',
     'approval_request:food': '/admin/food/food-approval',
     'approval_request:bank_change': '/admin/food/bank-change-requests',
     'withdrawal_request:restaurant': '/admin/food/restaurant-withdraws',

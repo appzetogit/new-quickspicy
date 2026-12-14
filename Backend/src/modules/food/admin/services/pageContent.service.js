@@ -111,6 +111,11 @@ export const upsertLegalPage = async (key, payload, updatedBy, module = 'ALL') =
     const content = decodeHtmlEntities(String(payload?.content || '')).trim();
     const email = String(payload?.email || '').trim();
     const mobile = String(payload?.mobile || '').trim();
+    // A save with no text wiped the user app's privacy policy (QA #3): the app
+    // then showed nothing although admin thought it had saved the policy.
+    if (k !== 'support' && !hasLegalText({ legal: { content } })) {
+        throw new ValidationError('Write the page text before saving. An empty page would show nothing in the app.');
+    }
 
     // legal and about are alternatives on one row; writing one clears the other
     // so a page cannot answer as both.

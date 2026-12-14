@@ -260,23 +260,19 @@ export const getAdminCategories = async (query = {}) => {
         restaurantId: null,
     };
 
-    // Not by zone. With a location: every-zone categories, plus a zone's own
-    // ones when a restaurant the customer can order from (by distance) has a
-    // dish in them. The zone the app sends is ignored.
+    // Not by zone. With a location: only categories a restaurant the customer
+    // can order from (by distance) has a dish in. Every-zone categories used to
+    // be listed regardless, and tapping one with no dishes nearby showed an
+    // empty page (QA #112). The zone the app sends is ignored.
     const reach = await restaurantsInReach({ lat: query.lat, lng: query.lng, radiusKm: query.radiusKm });
     if (!reach.requiresLocation) {
-        where.OR = [
-            { zoneId: null },
-            {
-                foodItems: {
-                    some: {
-                        approvalStatus: 'approved',
-                        isAvailable: true,
-                        restaurantId: { in: [...reach.distanceById.keys()] },
-                    },
-                },
+        where.foodItems = {
+            some: {
+                approvalStatus: 'approved',
+                isAvailable: true,
+                restaurantId: { in: [...reach.distanceById.keys()] },
             },
-        ];
+        };
     }
 
     return prisma.foodCategory.findMany({

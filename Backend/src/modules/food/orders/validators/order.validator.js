@@ -43,10 +43,11 @@ const addressSchema = z.object({
     label: z.enum(['Home', 'Office', 'Other']).optional(),
     name: z.string().optional(),
     fullName: z.string().optional(),
-    street: z.string().min(1, 'Street required'),
+    // Trimmed: "   " passed as a street and was saved as an empty one (QA #108).
+    street: z.string().trim().min(1, 'Street required'),
     additionalDetails: z.string().optional(),
-    city: z.string().min(1, 'City required'),
-    state: z.string().min(1, 'State required'),
+    city: z.string().trim().min(1, 'City required'),
+    state: z.string().trim().min(1, 'State required'),
     zipCode: z.string().optional(),
     phone: z.string().optional(),
     location: z

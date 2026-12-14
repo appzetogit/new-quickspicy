@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { Link, useNavigate, useParams } from "react-router-dom"
 import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@food/components/ui/dialog"
@@ -1534,8 +1534,8 @@ export default function AddZone() {
                   </select>
                   <p className="mt-1 text-xs text-slate-500">
                     A city has many zones; this zone is one area of it. City missing?{" "}
-                    <a href="/admin/food/cities" target="_blank" rel="noreferrer" className="text-blue-700 underline">Add it in Cities</a>
-                    , then reload this list.
+                    <Link to="/admin/food/cities" className="text-blue-700 underline">Add it in Cities</Link>
+                    , then come back to add the zone.
                   </p>
                   {cityLoadError ? <p className="mt-1 text-xs text-red-600">{cityLoadError}</p> : null}
                 </div>

@@ -51,6 +51,87 @@ function formatDay(day) {
   })
 }
 
+/**
+ * The cards' figures day by day for the chosen period (QA #212). Money columns
+ * count delivered orders, as the cards do; "Orders" counts every order placed.
+ */
+function DailyBreakdown({ rows, rangeLabel }) {
+  const [showEmpty, setShowEmpty] = useState(false)
+  const visible = showEmpty ? rows : rows.filter((r) => r.orders > 0)
+  const total = rows.reduce(
+    (t, r) => ({
+      orders: t.orders + r.orders,
+      delivered: t.delivered + r.delivered,
+      revenue: t.revenue + r.revenue,
+      commission: t.commission + r.commission,
+      platformFee: t.platformFee + r.platformFee,
+      deliveryFee: t.deliveryFee + r.deliveryFee,
+      gst: t.gst + r.gst,
+    }),
+    { orders: 0, delivered: 0, revenue: 0, commission: 0, platformFee: 0, deliveryFee: 0, gst: 0 },
+  )
+  const cell = "px-3 py-2 text-right tabular-nums"
+  const money = (v) => formatCurrency(v)
+  return (
+    <Card className="border-neutral-200 bg-white">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-4">
+        <div>
+          <CardTitle className="text-lg text-neutral-900">Day by day</CardTitle>
+          <p className="text-sm text-neutral-500">The figures above for each day ({rangeLabel})</p>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-neutral-600">
+          <input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} />
+          Show days with no orders
+        </label>
+      </CardHeader>
+      <CardContent className="overflow-x-auto pt-2">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead>
+            <tr className="border-b border-neutral-200 text-xs uppercase tracking-wide text-neutral-500">
+              <th className="px-3 py-2 text-left">Date</th>
+              <th className={cell}>Orders</th>
+              <th className={cell}>Delivered</th>
+              <th className={cell}>Gross revenue</th>
+              <th className={cell}>Commission</th>
+              <th className={cell}>Platform fee</th>
+              <th className={cell}>Delivery fee</th>
+              <th className={cell}>GST</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.length === 0 ? (
+              <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-500">No orders in this period</td></tr>
+            ) : visible.map((r) => (
+              <tr key={r.key} className="border-b border-neutral-100">
+                <td className="px-3 py-2 text-left text-neutral-800">{r.month}</td>
+                <td className={cell}>{r.orders.toLocaleString("en-IN")}</td>
+                <td className={cell}>{r.delivered.toLocaleString("en-IN")}</td>
+                <td className={cell}>{money(r.revenue)}</td>
+                <td className={cell}>{money(r.commission)}</td>
+                <td className={cell}>{money(r.platformFee)}</td>
+                <td className={cell}>{money(r.deliveryFee)}</td>
+                <td className={cell}>{money(r.gst)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="font-semibold text-neutral-900">
+              <td className="px-3 py-2 text-left">Total</td>
+              <td className={cell}>{total.orders.toLocaleString("en-IN")}</td>
+              <td className={cell}>{total.delivered.toLocaleString("en-IN")}</td>
+              <td className={cell}>{money(total.revenue)}</td>
+              <td className={cell}>{money(total.commission)}</td>
+              <td className={cell}>{money(total.platformFee)}</td>
+              <td className={cell}>{money(total.deliveryFee)}</td>
+              <td className={cell}>{money(total.gst)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </CardContent>
+    </Card>
+  )
+}
+
 function formatCurrency(amount, options = {}) {
   const numericAmount = Number(amount || 0)
   const formattedAmount = numericAmount.toLocaleString("en-IN", options)
@@ -62,7 +143,8 @@ export default function AdminHome() {
   const navigate = useNavigate()
   const [selectedZone, setSelectedZone] = useState("all")
   // A preset period, or "custom" for the From - To pickers.
-  const [selectedPeriod, setSelectedPeriod] = useState("overall")
+  // This month by default, with the day-by-day table under the cards (QA #212).
+  const [selectedPeriod, setSelectedPeriod] = useState("month")
   const [customRange, setCustomRange] = useState({ from: "", to: "" })
   const [loadError, setLoadError] = useState("")
   const [isLoading, setIsLoading] = useState(true)
@@ -162,7 +244,12 @@ export default function AdminHome() {
       month: item.label || item.month,
       commission: item.commission || 0,
       revenue: item.revenue || 0,
-      orders: item.orders || 0
+      orders: item.orders || 0,
+      key: item.key || item.label || item.month,
+      delivered: item.delivered || 0,
+      platformFee: item.platformFee || 0,
+      deliveryFee: item.deliveryFee || 0,
+      gst: item.gst || 0,
     }))
   }
 
@@ -438,6 +525,10 @@ export default function AdminHome() {
               path="/admin/food/orders/delivered"
             />
           </div>
+
+          {dashboardData?.trendGranularity === "day" && monthlyData.length > 0 && (
+            <DailyBreakdown rows={monthlyData} rangeLabel={rangeLabel} />
+          )}
 
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="lg:col-span-2 min-w-0 border-neutral-200 bg-white">
