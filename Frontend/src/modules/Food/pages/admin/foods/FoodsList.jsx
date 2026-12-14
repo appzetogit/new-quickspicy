@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react"
-import { useSearchParams } from "react-router-dom"
-import { Search, Trash2, Loader2, Eye, Pencil, Plus, Save, ChevronDown, ChevronLeft, ChevronRight, FileUp, Download, X, Upload } from "lucide-react"
+import { useNavigate, useSearchParams } from "react-router-dom"
+import { Search, Trash2, Loader2, Eye, Pencil, Plus, Save, ChevronDown, ChevronLeft, ChevronRight, FileUp, Download, X, Upload, Camera } from "lucide-react"
 import { adminAPI, uploadAPI } from "@food/api"
 import FoodAddonPicker, { saveFoodAddons } from "@food/components/shared/FoodAddonPicker"
 import { toast } from "sonner"
@@ -81,6 +81,7 @@ export default function FoodsList() {
   // through one restaurant's menu meant re-picking it after each refresh, and
   // "the menu I am looking at" could not be sent to anyone.
   const [menuParams, setMenuParams] = useSearchParams()
+  const navigate = useNavigate()
   const selectedRestaurant = menuParams.get("restaurantId") || "all"
   const setSelectedRestaurant = useCallback(
     (next) => {
@@ -1016,6 +1017,14 @@ export default function FoodsList() {
               >
                 <Upload className="w-4 h-4" />
                 <span>Bulk Upload</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(`/admin/food/foods/menu-photos${selectedRestaurant && selectedRestaurant !== "all" ? `?restaurantId=${selectedRestaurant}` : ""}`)}
+                className="px-3 py-2 rounded-lg bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 inline-flex items-center gap-2"
+              >
+                <Camera className="w-4 h-4" />
+                <span>Upload Menu Photos</span>
               </button>
               {isRestaurantSelected && selectedDeleteCount > 0 && (
                 <button

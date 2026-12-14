@@ -26,6 +26,11 @@ import {
     downloadBulkMenuTemplateController,
     uploadAdminBulkMenuController,
 } from '../../restaurant/controllers/bulkUpload.controller.js';
+import {
+    scanAdminMenuPhotosController,
+    saveAdminMenuPhotosController,
+} from '../../restaurant/controllers/menuPhotoImport.controller.js';
+import { menuScanRateLimiter } from '../../../../middleware/rateLimit.js';
 import * as adminCityController from '../controllers/adminCity.controller.js';
 import * as bankChangeController from '../controllers/bankChange.controller.js';
 import * as profileChangeController from '../controllers/profileChange.controller.js';
@@ -503,6 +508,9 @@ router.delete('/addons/:id', addonsApprovalController.deleteRestaurantAddon);
 router.get('/foods', adminController.getFoods);
 router.get('/foods/bulk-upload/template', downloadBulkMenuTemplateController);
 router.post('/foods/bulk-upload', upload.single('file'), uploadAdminBulkMenuController);
+// Menu upload by photo: { restaurantId, photos[] } -> draft; { restaurantId, items } -> saved, live.
+router.post('/foods/menu-import/scan', menuScanRateLimiter, upload.array('photos', 6), scanAdminMenuPhotosController);
+router.post('/foods/menu-import/save', saveAdminMenuPhotosController);
 router.post('/foods/bulk-delete', adminController.bulkDeleteFoodItems);
 /**
  * Drops the cached customer-facing menus after any admin change to a dish.

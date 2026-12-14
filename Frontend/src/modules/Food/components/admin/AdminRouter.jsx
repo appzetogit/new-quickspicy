@@ -47,6 +47,7 @@ const SubscriptionHistory = lazy(() => import("@food/pages/admin/restaurant/Subs
 const RestaurantSettings = lazy(() => import("@food/pages/admin/restaurant/RestaurantSettings"));
 // Food Management
 const FoodsList = lazy(() => import("@food/pages/admin/foods/FoodsList"));
+const MenuPhotoImport = lazy(() => import("@food/pages/admin/foods/MenuPhotoImport"));
 const AddonsList = lazy(() => import("@food/pages/admin/addons/AddonsList"));
 // Promotions Management
 const Coupons = lazy(() => import("@food/pages/admin/Coupons"));
@@ -313,6 +314,7 @@ export default function AdminRouter() {
             <Route path="referral-settings" element={<ReferralSettings />} />
             <Route path="referrals" element={<Referrals />} />
             <Route path="foods" element={<FoodsList />} />
+            <Route path="foods/menu-photos" element={<MenuPhotoImport />} />
             <Route path="food/list" element={<FoodsList />} />
             <Route path="addons" element={<AddonsList />} />
 

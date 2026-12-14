@@ -81,6 +81,16 @@ const thirdPartyServices = [
     ]
   },
   {
+    id: "gemini",
+    name: "Google Gemini",
+    category: "AI Service",
+    description: "Reads menu photos into dishes (Foods, Upload menu photos, and the restaurant app). Create a key at aistudio.google.com. Leave the model empty to use Google's current Flash model.",
+    fields: [
+      { key: "apiKey", label: "API Key", type: "password" },
+      { key: "model", label: "Model (optional, e.g. gemini-2.5-flash)", type: "text" }
+    ]
+  },
+  {
     id: "aws_s3",
     name: "AWS S3",
     category: "Storage Service",

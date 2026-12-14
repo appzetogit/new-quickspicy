@@ -291,6 +291,19 @@ export async function processBulkMenuUpload(restaurantId, fileBuffer, options = 
         throw new ValidationError('No valid items found in the Excel sheet');
     }
 
+    return saveMenuRows(restaurant, items, { approvalStatus, parsingErrors });
+}
+
+/**
+ * Writes parsed menu rows: the Excel sheet's, and the dishes read off menu
+ * photos (menuPhotoImport.service.js), so both imports file, check and save a
+ * dish the same way. A row is { data: { category, name, description, price,
+ * foodType, isRecommended, prepTime, imageUrl, variants: [{ name, price }] },
+ * rowNumber }. A dish already on the menu (same name) is updated, not doubled.
+ *
+ * restaurant: { id, zoneId, pureVegRestaurant }.
+ */
+export async function saveMenuRows(restaurant, items, { approvalStatus = 'pending', parsingErrors = [] } = {}) {
     const results = { success: 0, failed: parsingErrors.length, details: [...parsingErrors] };
     const fail = (rowNumber, name, error) => {
         results.failed += 1;

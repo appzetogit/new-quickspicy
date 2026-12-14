@@ -862,6 +862,24 @@ export const adminAPI = {
     apiClient.post("/food/admin/foods/bulk-delete", body ?? {}, {
       contextModule: "admin",
     }),
+  /** Menu upload by photo: read photos into a draft (Gemini can take a minute). */
+  scanMenuPhotos: (restaurantId, photos = []) => {
+    const formData = new FormData();
+    formData.append("restaurantId", String(restaurantId));
+    photos.forEach((file) => formData.append("photos", file));
+    return apiClient.post("/food/admin/foods/menu-import/scan", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+      contextModule: "admin",
+      timeout: 180000,
+    });
+  },
+  /** Save the reviewed draft; an admin's dishes go live. */
+  saveMenuPhotos: (restaurantId, items = []) =>
+    apiClient.post(
+      "/food/admin/foods/menu-import/save",
+      { restaurantId: String(restaurantId), items },
+      { contextModule: "admin", timeout: 120000 },
+    ),
   /** Customers (admin) */
   getCustomers: (params = {}) =>
     apiClient.get("/food/admin/customers", { params, contextModule: "admin" }),

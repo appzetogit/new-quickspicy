@@ -83,6 +83,11 @@ import {
     downloadBulkMenuTemplateController,
     uploadBulkMenuController
 } from '../controllers/bulkUpload.controller.js';
+import {
+    scanRestaurantMenuPhotosController,
+    saveRestaurantMenuPhotosController,
+} from '../controllers/menuPhotoImport.controller.js';
+import { menuScanRateLimiter } from '../../../../middleware/rateLimit.js';
 import * as orderController from '../../orders/controllers/order.controller.js';
 import { authMiddleware, optionalAuth } from '../../../../core/auth/auth.middleware.js';
 import { sendError, sendResponse } from '../../../../utils/response.js';
@@ -355,6 +360,11 @@ router.put('/foods/:id/addons', authMiddleware, requireRestaurant, async (req, r
 // Bulk Menu Upload
 router.get('/bulk-upload/template', authMiddleware, requireRestaurant, downloadBulkMenuTemplateController);
 router.post('/bulk-upload', authMiddleware, requireRestaurant, upload.single('file'), uploadBulkMenuController);
+
+// Menu upload by photo: read the photos into a draft (field "photos", up to 6),
+// then save the reviewed draft ({ items }). Dishes wait for admin approval.
+router.post('/menu-import/scan', authMiddleware, requireRestaurant, menuScanRateLimiter, upload.array('photos', 6), scanRestaurantMenuPhotosController);
+router.post('/menu-import/save', authMiddleware, requireRestaurant, saveRestaurantMenuPhotosController);
 
 // Add-ons (restaurant dashboard) - approval handled by admin
 router.get('/addons', authMiddleware, requireRestaurant, listAddonsController);
