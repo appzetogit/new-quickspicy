@@ -1,5 +1,5 @@
 import { prisma } from '../../../../config/prisma.js';
-import { restaurantsInReach } from '../../shared/deliveryRadius.js';
+import { restaurantsInReach, outOfRangeMessage } from '../../shared/deliveryRadius.js';
 import { isId } from '../../../../utils/helpers.js';
 import { toRestaurant } from '../../restaurant/restaurant.mapper.js';
 import { restaurantIdsMatchingCuisine } from '../../shared/restaurantQuery.util.js';
@@ -54,13 +54,17 @@ export const searchUnified = async (query = {}, options = {}) => {
     // Search covers what the customer can order from, by distance -- never one
     // zone, which hid restaurants a few km away across a zone line. With no
     // location there is nothing to measure from.
-    const reach = await restaurantsInReach({ lat: userLat, lng: userLng, radiusKm });
+    // ?includeOutOfRange=true: the customer's zone's restaurants that cannot
+    // deliver to them are found too, after the rest, flagged isDeliverable: false.
+    const includeOutOfRange = String(query.includeOutOfRange || '') === 'true';
+    const reach = await restaurantsInReach({ lat: userLat, lng: userLng, radiusKm, includeOutOfRange });
+    const outOfRangeById = reach.outOfRangeById || new Map();
     const empty = (extra = {}) => ({
         success: true,
         data: { restaurants: [], total: 0, page: pageNumber, limit: limitNumber, ...extra },
     });
     if (reach.requiresLocation) return empty({ outOfService: false, requiresLocation: true });
-    const reachIds = [...reach.distanceById.keys()];
+    const reachIds = [...reach.distanceById.keys(), ...outOfRangeById.keys()];
     if (!reachIds.length) return empty();
     const categoryFiltered = isId(categoryId);
     // isVeg=true: Veg dishes only (Egg excluded). foodType=Veg|Egg|Non-Veg
@@ -222,20 +226,29 @@ export const searchUnified = async (query = {}, options = {}) => {
     // isOpenNow, openStatusReason and nextOpeningAt, as the list has them.
     const ranked = (await attachOutletTimingsToRestaurants(
         [...found.values()].map(({ nameSlug, ...restaurant }) => {
-            const km = reach.distanceById.get(restaurant.id) ?? null;
+            const out = outOfRangeById.get(restaurant.id);
+            const km = reach.distanceById.get(restaurant.id) ?? out?.distanceKm ?? null;
             return {
                 ...toRestaurant(restaurant),
                 slug: nameSlug || null,
                 distanceScore: km ?? 999,
                 distanceInKm: km,
                 distanceKm: km,
+                ...(includeOutOfRange ? {
+                    isDeliverable: !out,
+                    deliveryLimitKm: out?.limitKm ?? null,
+                    notDeliverableReason: out ? outOfRangeMessage({
+                        restaurantName: restaurant.restaurantName, distanceKm: out.distanceKm, limitKm: out.limitKm,
+                    }) : null,
+                } : {}),
             };
         }),
     ))
         .map((restaurant) => withOpenStatus(restaurant))
         // ?openOnly=true: only restaurants that can take an order right now.
         .filter((restaurant) => query.openOnly !== 'true' || restaurant.isOpenNow)
-        .sort((x, y) => openFirst(x, y) || x.distanceScore - y.distanceScore);
+        .sort((x, y) => Number(outOfRangeById.has(x.id)) - Number(outOfRangeById.has(y.id))
+            || openFirst(x, y) || x.distanceScore - y.distanceScore);
 
     const finalResult = {
         success: true,

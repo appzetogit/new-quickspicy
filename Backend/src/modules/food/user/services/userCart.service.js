@@ -7,6 +7,7 @@ import { calculateOrderPricing } from '../../orders/services/order-pricing.servi
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
 import { getFoodDisplayPrice, getFoodDisplayOtherPrice } from '../../admin/services/foodVariant.service.js';
 import { restaurantCards } from '../../search/services/dishSearch.service.js';
+import { deliverabilityOfRestaurant } from '../../shared/deliveryRadius.js';
 
 const toPositiveInt = (value, fallback = 1) => {
     const parsed = Number(value);
@@ -500,6 +501,12 @@ export async function addUserCartItem(userId, restaurantId, body = {}) {
     const uid = requireUserId(userId);
     const rid = requireRestaurantId(restaurantId);
     const quantity = toQuantity(body.quantity ?? 1);
+    // Newer apps send the delivery point: a restaurant that cannot deliver
+    // there is refused now rather than at payment. Without one, as before.
+    if (body.lat !== undefined && body.lng !== undefined) {
+        const reach = await deliverabilityOfRestaurant(rid, body.lat, body.lng);
+        if (reach && !reach.isDeliverable) throw new ValidationError(reach.notDeliverableReason);
+    }
     const line = await priceDishForCart(rid, body.itemId, body.variantId || '');
     return mutateCart(uid, rid, (items) => {
         const existing = items.find((item) => isSameLine(item, line.itemId, line.variantId));

@@ -1,6 +1,6 @@
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
-import { restaurantsInReach } from '../../shared/deliveryRadius.js';
+import { restaurantsInReach, outOfRangeMessage } from '../../shared/deliveryRadius.js';
 import { verticalFilterFromQuery } from '../../shared/verticals.js';
 import { languageFromQuery, pickText } from '../../shared/language.js';
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
@@ -38,9 +38,17 @@ const term = (value) => String(value ?? '').trim().slice(0, 80);
  * Returns { ids, distanceById } or { empty } / { requiresLocation }.
  */
 const reachableRestaurants = async (query) => {
-    const reach = await restaurantsInReach({ lat: query.lat, lng: query.lng, radiusKm: query.radiusKm });
+    // ?includeOutOfRange=true: the customer's zone's restaurants that cannot
+    // deliver to them come too, flagged and listed after the rest.
+    const includeOutOfRange = String(query.includeOutOfRange || '') === 'true';
+    const reach = await restaurantsInReach({
+        lat: query.lat, lng: query.lng, radiusKm: query.radiusKm, includeOutOfRange,
+    });
     if (reach.requiresLocation) return { requiresLocation: true };
-    let ids = [...reach.distanceById.keys()];
+    const outOfRangeById = includeOutOfRange ? (reach.outOfRangeById || new Map()) : null;
+    const distanceById = new Map(reach.distanceById);
+    for (const [id, out] of outOfRangeById || []) distanceById.set(id, out.distanceKm);
+    let ids = [...distanceById.keys()];
     if (!ids.length) return { empty: true };
 
     const pick = await verticalFilterFromQuery(query);
@@ -53,8 +61,26 @@ const reachableRestaurants = async (query) => {
         ids = rows.map((r) => r.id);
         if (!ids.length) return { empty: true };
     }
-    return { ids, distanceById: reach.distanceById };
+    return { ids, distanceById, outOfRangeById };
 };
+
+/**
+ * isDeliverable / deliveryLimitKm / notDeliverableReason for a card, only when
+ * the app asked for out-of-range restaurants (outOfRangeById is set).
+ */
+const reachFields = (id, name, outOfRangeById) => {
+    if (!outOfRangeById) return {};
+    const out = outOfRangeById.get(id);
+    return {
+        isDeliverable: !out,
+        deliveryLimitKm: out?.limitKm ?? null,
+        notDeliverableReason: out
+            ? outOfRangeMessage({ restaurantName: name, distanceKm: out.distanceKm, limitKm: out.limitKm })
+            : null,
+    };
+};
+/** Restaurants that deliver first; 0 when neither or both do. */
+const deliverableFirst = (a, b) => Number(a?.isDeliverable === false) - Number(b?.isDeliverable === false);
 
 const RESTAURANT_SELECT = {
     id: true, restaurantName: true, nameSlug: true, profileImage: true, rating: true, totalRatings: true,
@@ -63,7 +89,7 @@ const RESTAURANT_SELECT = {
 };
 
 /** Compact restaurant cards with open status, keyed by id. Shared with order-again. */
-export const restaurantCards = async (ids, distanceById) => {
+export const restaurantCards = async (ids, distanceById, outOfRangeById = null) => {
     const rows = await prisma.foodRestaurant.findMany({
         where: { id: { in: [...new Set(ids)] }, status: 'approved' },
         select: RESTAURANT_SELECT,
@@ -86,6 +112,7 @@ export const restaurantCards = async (ids, distanceById) => {
             closingSoon: s.closingSoon,
             closesInMinutes: s.closesInMinutes,
             nextOpeningAt: s.nextOpeningAt,
+            ...reachFields(r.id, r.restaurantName, outOfRangeById),
         }];
     }));
 };
@@ -148,7 +175,7 @@ export async function searchDishes(query = {}) {
 
     // The customer's price (admin price rules) before any price filter or sort.
     const priced = await applyAppPricing(raw);
-    const restaurants = await restaurantCards(priced.map((f) => f.restaurantId), reach.distanceById);
+    const restaurants = await restaurantCards(priced.map((f) => f.restaurantId), reach.distanceById, reach.outOfRangeById);
 
     const minPrice = toNumber(query.minPrice);
     const maxPrice = toNumber(query.maxPrice);
@@ -193,7 +220,8 @@ export async function searchDishes(query = {}) {
         b.relevance - a.relevance
         || (a.restaurant.distanceKm ?? Infinity) - (b.restaurant.distanceKm ?? Infinity));
     // Dishes from open restaurants always come before closed ones.
-    items.sort((a, b) => Number(b.restaurant.isOpenNow) - Number(a.restaurant.isOpenNow) || within(a, b));
+    items.sort((a, b) => deliverableFirst(a.restaurant, b.restaurant)
+        || Number(b.restaurant.isOpenNow) - Number(a.restaurant.isOpenNow) || within(a, b));
 
     const total = items.length;
     items = items.slice((page - 1) * limit, page * limit).map(({ relevance, ...rest }) => rest);
@@ -302,7 +330,10 @@ async function matchDishRestaurants(query, q, knownReach = null) {
     for (const row of await attachOutletTimingsToRestaurants(rows)) {
         const { nameSlug, ...rest } = row;
         const km = reach.distanceById.get(row.id) ?? null;
-        const card = withOpenStatus({ ...toRestaurant(rest), slug: nameSlug || null, distanceKm: km, distanceInKm: km });
+        const card = withOpenStatus({
+            ...toRestaurant(rest), slug: nameSlug || null, distanceKm: km, distanceInKm: km,
+            ...reachFields(row.id, row.restaurantName, reach.outOfRangeById),
+        });
         if (openOnly && !card.isOpenNow) continue;
         eligible.set(row.id, card);
     }
@@ -505,7 +536,7 @@ export async function searchDishRestaurants(query = {}) {
         : (a, b) => b.relevance - a.relevance
             || b.list.length - a.list.length
             || (a.card.distanceKm ?? Infinity) - (b.card.distanceKm ?? Infinity);
-    ranked.sort((a, b) => openFirst(a.card, b.card) || within(a, b));
+    ranked.sort((a, b) => deliverableFirst(a.card, b.card) || openFirst(a.card, b.card) || within(a, b));
 
     const total = ranked.length;
     const pageRows = ranked.slice((page - 1) * limit, page * limit);

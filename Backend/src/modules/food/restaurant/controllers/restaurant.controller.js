@@ -78,6 +78,13 @@ export const getApprovedRestaurantController = async (req, res, next) => {
         // Note block at the end of the menu: disclaimer, nutrition, taxes, packing, FSSAI.
         const { getMenuFooter } = await import('../services/menuFooter.service.js');
         restaurant.menuFooter = await getMenuFooter(restaurant);
+        // ?lat=&lng= (newer apps): whether it delivers there, so the page can
+        // show "outside delivery area" and turn off Add to cart.
+        if (req.query.lat !== undefined && req.query.lng !== undefined) {
+            const { deliverabilityOfRestaurant } = await import('../../shared/deliveryRadius.js');
+            const reach = await deliverabilityOfRestaurant(restaurant.id || restaurant._id, req.query.lat, req.query.lng);
+            if (reach) Object.assign(restaurant, reach);
+        }
         return sendResponse(res, 200, 'Restaurant fetched successfully', { restaurant });
     } catch (error) {
         next(error);

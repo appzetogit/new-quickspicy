@@ -2,6 +2,7 @@ import { prisma } from '../../../config/prisma.js';
 import { checkDeliveryRadius, serviceableRadiusKm } from '../orders/services/order-pricing.service.js';
 import { calculateDistanceKm } from './geo.utils.js';
 import { restaurantsNearPoint } from './restaurantQuery.util.js';
+import { findZoneForPoint } from './zone.service.js';
 
 /**
  * Who may see a restaurant, for every list a customer browses.
@@ -105,7 +106,7 @@ const UNCONFIGURED_REACH_KM = 100;
  * Returns { requiresLocation: true } without a usable point, else
  * { distanceById: Map(id -> km) }.
  */
-export async function restaurantsInReach({ lat, lng, radiusKm } = {}) {
+export async function restaurantsInReach({ lat, lng, radiusKm, includeOutOfRange = false } = {}) {
     const latitude = lat === undefined || lat === null || lat === '' ? NaN : Number(lat);
     const longitude = lng === undefined || lng === null || lng === '' ? NaN : Number(lng);
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
@@ -122,9 +123,10 @@ export async function restaurantsInReach({ lat, lng, radiusKm } = {}) {
     const near = await restaurantsNearPoint(
         latitude, longitude, Number.isFinite(boundKm) ? boundKm : UNCONFIGURED_REACH_KM,
     );
-    if (!near.length) return { requiresLocation: false, distanceById: new Map() };
-
     const distanceById = new Map();
+    const outOfRangeById = new Map();
+    if (!near.length && !includeOutOfRange) return { requiresLocation: false, distanceById, outOfRangeById };
+
     for (const row of near) {
         const { id, distanceInKm } = row;
         if (asked !== null && distanceInKm > asked) continue;
@@ -137,7 +139,90 @@ export async function restaurantsInReach({ lat, lng, radiusKm } = {}) {
         });
         if (withinRadius) distanceById.set(id, distanceInKm);
     }
-    return { requiresLocation: false, distanceById };
+    if (includeOutOfRange) {
+        await addZoneOutOfRange({ latitude, longitude, distanceById, outOfRangeById, serviceable, radius });
+    }
+    return { requiresLocation: false, distanceById, outOfRangeById };
+}
+
+/**
+ * The farthest this restaurant delivers: the tighter of its zone's fee bands
+ * and its own radius (else the platform's). Null means no limit.
+ */
+function deliveryLimitKm(restaurant, serviceable, radius) {
+    const bandKm = serviceable.forZone(restaurant?.zoneId || null);
+    const { limitKm } = checkDeliveryRadius({
+        distanceKm: null,
+        restaurantRadiusKm: restaurant?.deliveryRadiusKm,
+        platformRadiusKm: radius.platformRadiusKm,
+    });
+    const limits = [bandKm, limitKm].filter((v) => v !== null && Number.isFinite(Number(v))).map(Number);
+    return limits.length ? Math.min(...limits) : null;
+}
+
+/** "You're 7.2 km away; Biryani House delivers within 5 km." */
+export function outOfRangeMessage({ restaurantName, distanceKm, limitKm }) {
+    const name = restaurantName || 'This restaurant';
+    const limit = Number.isInteger(Number(limitKm)) ? Number(limitKm) : Number(limitKm).toFixed(1);
+    return `You're ${Number(distanceKm).toFixed(1)} km away; ${name} delivers within ${limit} km.`;
+}
+
+/**
+ * Restaurants of the customer's zone that cannot deliver to them, for apps
+ * that list them greyed out (?includeOutOfRange=true).
+ *
+ * Only the zone the point falls in: the rest of the platform stays hidden, as
+ * before. Restaurants with no coordinates are skipped (no distance to show),
+ * and so is one that is in range but was left out by the app's own radiusKm.
+ */
+async function addZoneOutOfRange({ latitude, longitude, distanceById, outOfRangeById, serviceable, radius }) {
+    const zone = await findZoneForPoint(latitude, longitude);
+    if (!zone) return;
+    const rows = await prisma.foodRestaurant.findMany({
+        where: { zoneId: zone.id, status: 'approved', latitude: { not: null }, longitude: { not: null } },
+        select: { id: true, zoneId: true, latitude: true, longitude: true, deliveryRadiusKm: true },
+    });
+    for (const row of rows) {
+        if (distanceById.has(row.id)) continue;
+        const distanceKm = calculateDistanceKm(
+            { latitude: Number(row.latitude), longitude: Number(row.longitude) },
+            { latitude, longitude },
+        );
+        const limitKm = deliveryLimitKm(row, serviceable, radius);
+        if (distanceKm === null || limitKm === null || distanceKm <= limitKm) continue;
+        outOfRangeById.set(row.id, { distanceKm, limitKm });
+    }
+}
+
+/**
+ * Whether one restaurant delivers to lat/lng, for its page and the cart.
+ *
+ * Same limits as the lists and checkout. Without a usable point, or for a
+ * restaurant with no coordinates, the answer is null: unknown, not "no".
+ *
+ * @returns {Promise<null | { isDeliverable: boolean, distanceKm: number, deliveryLimitKm: number|null, notDeliverableReason: string|null }>}
+ */
+export async function deliverabilityAt(restaurant, lat, lng) {
+    const latitude = lat === undefined || lat === null || lat === '' ? NaN : Number(lat);
+    const longitude = lng === undefined || lng === null || lng === '' ? NaN : Number(lng);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    if (restaurant?.latitude == null || restaurant?.longitude == null) return null;
+    const distanceKm = calculateDistanceKm(
+        { latitude: Number(restaurant.latitude), longitude: Number(restaurant.longitude) },
+        { latitude, longitude },
+    );
+    if (distanceKm === null) return null;
+    const [serviceable, radius] = await Promise.all([loadServiceableRadii(), loadRadiusSettings()]);
+    const limitKm = deliveryLimitKm(restaurant, serviceable, radius);
+    const isDeliverable = limitKm === null || distanceKm <= limitKm;
+    return {
+        isDeliverable,
+        distanceKm,
+        deliveryLimitKm: limitKm,
+        notDeliverableReason: isDeliverable ? null : outOfRangeMessage({
+            restaurantName: restaurant.restaurantName, distanceKm, limitKm,
+        }),
+    };
 }
 
 /**
@@ -159,4 +244,14 @@ export function withinDeliveryRadius(restaurant, lat, lng, platformRadiusKm) {
         restaurantRadiusKm: restaurant?.deliveryRadiusKm,
         platformRadiusKm,
     }).withinRadius;
+}
+
+/** deliverabilityAt for a restaurant id: null when unknown or not found. */
+export async function deliverabilityOfRestaurant(restaurantId, lat, lng) {
+    if (!restaurantId) return null;
+    const row = await prisma.foodRestaurant.findUnique({
+        where: { id: String(restaurantId) },
+        select: { restaurantName: true, latitude: true, longitude: true, zoneId: true, deliveryRadiusKm: true },
+    }).catch(() => null);
+    return row ? deliverabilityAt(row, lat, lng) : null;
 }

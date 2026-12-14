@@ -37,7 +37,7 @@ import {
 } from '../../orders/helpers/razorpay.helper.js';
 // One rule decides who a restaurant is visible to and who it will accept an
 // order from, so the feed reads it from the same place order pricing does.
-import { restaurantsInReach } from '../../shared/deliveryRadius.js';
+import { restaurantsInReach, outOfRangeMessage } from '../../shared/deliveryRadius.js';
 import {
     checkSchedule,
     describeConditions,
@@ -2029,20 +2029,39 @@ export const listApprovedRestaurants = async (query = {}) => {
     // found from the point) used to hide restaurants a few km away across a
     // zone line. Without a location there is nothing to measure from, and
     // listing every restaurant on the platform is not an answer.
-    const reach = await restaurantsInReach({ lat, lng, radiusKm });
+    // ?includeOutOfRange=true (newer apps): restaurants of the customer's zone
+    // that cannot deliver to them are listed too, after the ones that can, each
+    // flagged isDeliverable: false with the reason, so the app can grey them out.
+    // Older apps do not send it and get only what they can order from.
+    const includeOutOfRange = String(query.includeOutOfRange || '') === 'true';
+    const reach = await restaurantsInReach({ lat, lng, radiusKm, includeOutOfRange });
     if (reach.requiresLocation) {
         return { restaurants: [], total: 0, page, limit, outOfService: false, requiresLocation: true };
     }
 
     const { distanceById } = reach;
-    if (!distanceById.size) return { restaurants: [], total: 0, page, limit };
+    const outOfRangeById = reach.outOfRangeById || new Map();
+    if (!distanceById.size && !outOfRangeById.size) return { restaurants: [], total: 0, page, limit };
+    const distanceOf = (id) => distanceById.get(id) ?? outOfRangeById.get(id)?.distanceKm ?? null;
+    const deliverabilityOf = (r) => {
+        if (!includeOutOfRange) return {};
+        const out = outOfRangeById.get(r.id);
+        if (!out) return { isDeliverable: true, deliveryLimitKm: null, notDeliverableReason: null };
+        return {
+            isDeliverable: false,
+            deliveryLimitKm: out.limitKm,
+            notDeliverableReason: outOfRangeMessage({
+                restaurantName: r.restaurantName, distanceKm: out.distanceKm, limitKm: out.limitKm,
+            }),
+        };
+    };
 
     // ponytail: the reachable set is fetched whole and paginated in memory,
     // because ordering by distance and by rating together cannot be pushed
     // down. Bounded by the delivery bands and a 2,000-row cap; if one area
     // ever holds more than that, this wants a materialised distance column.
     const inRange = await prisma.foodRestaurant.findMany({
-        where: { ...where, id: { in: [...distanceById.keys()] } },
+        where: { ...where, id: { in: [...distanceById.keys(), ...outOfRangeById.keys()] } },
         select: PUBLIC_CARD_SELECT,
     });
     if (!inRange.length) return { restaurants: [], total: 0, page, limit };
@@ -2050,15 +2069,16 @@ export const listApprovedRestaurants = async (query = {}) => {
     // Open status first: every list puts restaurants that can take an order now
     // ahead of the closed ones, never mixed.
     const withStatus = (await attachOutletTimingsToRestaurants(
-        inRange.map((r) => ({ ...toPublicCard(r), distanceInKm: distanceById.get(r.id) ?? null })),
+        inRange.map((r) => ({ ...toPublicCard(r), distanceInKm: distanceOf(r.id) })),
     )).map((r) => withOpenStatus(r));
     // ?openOnly=true: leave out restaurants that cannot take an order right now
     // (closed by their hours or switched offline). By default they are listed
     // last, after the open ones.
     const cards = query.openOnly === 'true' ? withStatus.filter((r) => r.isOpenNow) : withStatus;
 
-    const byDistance = (a, b) =>
-        (distanceById.get(a.id) ?? Infinity) - (distanceById.get(b.id) ?? Infinity);
+    const byDistance = (a, b) => (distanceOf(a.id) ?? Infinity) - (distanceOf(b.id) ?? Infinity);
+    // Restaurants that deliver here always come before the ones that cannot.
+    const deliverableFirst = (a, b) => Number(outOfRangeById.has(a.id)) - Number(outOfRangeById.has(b.id));
 
     // "Top restaurants" (sortBy=rating): rating x orders delivered in the last
     // 30 days, so a well-rated kitchen nobody orders from does not lead, and a
@@ -2080,7 +2100,7 @@ export const listApprovedRestaurants = async (query = {}) => {
     };
     // Nearest first unless another order was asked for.
     const within = sorters[sortBy] || byDistance;
-    const sorted = cards.sort((a, b) => openFirst(a, b) || within(a, b));
+    const sorted = cards.sort((a, b) => deliverableFirst(a, b) || openFirst(a, b) || within(a, b));
 
     const pageRows = sorted.slice(skip, skip + limit);
     const withRecommended = await attachRecommendedItems(pageRows);
@@ -2093,8 +2113,9 @@ export const listApprovedRestaurants = async (query = {}) => {
             // distanceKm is the name the apps read; distanceInKm stays for older builds.
             return {
                 ...card,
-                distanceKm: card.distanceInKm ?? distanceById.get(r.id) ?? null,
+                distanceKm: card.distanceInKm ?? distanceOf(r.id),
                 outletCount: outletCounts.get(r.id) || 0,
+                ...deliverabilityOf(r),
             };
         }),
         total: sorted.length,
