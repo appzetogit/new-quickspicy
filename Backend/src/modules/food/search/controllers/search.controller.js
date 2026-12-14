@@ -9,7 +9,7 @@ export const searchController = async (req, res, next) => {
         // A zoneId the app sends is ignored: search goes by distance.
         const {
             q, lat, lng, radiusKm, categoryId, minRating, maxDeliveryTime, isVeg, page, limit,
-            verticalId, vertical, openOnly, foodType,
+            verticalId, vertical, openOnly, foodType, includeOutOfRange,
         } = req.query;
 
         const results = await searchUnified({
@@ -28,6 +28,8 @@ export const searchController = async (req, res, next) => {
             vertical,
             // Hide restaurants that are closed or offline right now.
             openOnly,
+            // Also the customer's zone's restaurants that cannot deliver, flagged.
+            includeOutOfRange,
             page: parseInt(page, 10) || 1,
             limit: parseInt(limit, 10) || 20,
         });
