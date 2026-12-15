@@ -672,6 +672,8 @@ model UserAddress {
   state             String
   zipCode           String       @default("")
   phone             String       @default("")
+  /// Who receives orders here, when not the account holder; phone is theirs.
+  contactName       String?      @db.VarChar(60)
 
   /// Read lat/lng; the geography column is trigger-maintained for GIST queries.
   latitude  Float?

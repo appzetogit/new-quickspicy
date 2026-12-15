@@ -27,6 +27,8 @@ const createAddressSchema = z.object({
     state: z.string().trim().min(1, 'State is required').max(100),
     zipCode: z.string().max(20).optional().or(z.literal('')).transform((s) => String(s || '').trim()),
     phone: z.string().max(20).optional().or(z.literal('')).transform((s) => String(s || '').trim()),
+    // Who receives orders here, when not the account holder; phone is theirs.
+    contactName: z.string().trim().max(60, "Receiver's name can be at most 60 characters").nullable().optional(),
     latitude: z.number().finite().min(-90).max(90),
     longitude: coordSchema
 });

@@ -150,6 +150,29 @@ test('deleting every address leaves none, and does not throw', async () => {
     assert.equal(after.addresses.length, 0);
 });
 
+test('a receiver saved with an address is kept, replaced and cleared', async () => {
+    const place = { label: 'work', street: '5 Receiver Road' };
+    const dto = (over) => validateCreateAddressDto(address({ ...place, ...over }));
+
+    const { address: saved } = await addAddress(userId, dto({ contactName: ' Rahul ', phone: '9123456789' }));
+    assert.equal(saved.contactName, 'Rahul');
+
+    // The same place again for someone else: their name and number, one row.
+    const { address: again } = await addAddress(userId, dto({ contactName: 'Asha', phone: '9123456780' }));
+    assert.deepEqual([again.id, again.contactName, again.phone], [saved.id, 'Asha', '9123456780']);
+
+    // An older app sends no contactName and must not disturb the receiver.
+    await addAddress(userId, dto({ phone: '9000000000' }));
+    const kept = (await listAddresses(userId)).addresses.find((a) => a.id === saved.id);
+    assert.deepEqual([kept.contactName, kept.phone], ['Asha', '9123456780']);
+
+    const { address: own } = await updateAddress(userId, saved.id, validateUpdateAddressDto({ contactName: null }));
+    assert.equal(own.contactName, null);
+    assert.throws(() => dto({ contactName: 'x'.repeat(61) }), /at most 60/);
+
+    await deleteAddress(userId, saved.id);
+});
+
 test('a street or city of only spaces is refused', () => {
     const base = { street: '12 MG Road', city: 'Pune', state: 'MH', latitude: 18.5, longitude: 73.8 };
     assert.throws(() => validateCreateAddressDto({ ...base, street: '   ' }), /Street is required/);

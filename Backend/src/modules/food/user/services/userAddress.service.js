@@ -110,9 +110,17 @@ export const addAddress = async (userId, dto) => {
     if (duplicate) {
         // The same place saved again under a new name keeps the new name.
         const name = toCustomLabel(dto);
-        if (name && name !== duplicate.customLabel) {
-            const renamed = await prisma.userAddress.update({ where: { id: duplicate.id }, data: { customLabel: name } });
-            return { address: normalizeDeliveryAddress(renamed) };
+        const data = {};
+        if (name && name !== duplicate.customLabel) data.customLabel = name;
+        // And for a new receiver: their name and number replace the old ones
+        // together. An app that does not send contactName changes neither.
+        if (dto.contactName !== undefined) {
+            data.contactName = dto.contactName || null;
+            if (dto.phone !== undefined) data.phone = dto.phone || '';
+        }
+        if (Object.keys(data).length) {
+            const updated = await prisma.userAddress.update({ where: { id: duplicate.id }, data });
+            return { address: normalizeDeliveryAddress(updated) };
         }
         return { address: normalizeDeliveryAddress(duplicate) };
     }
@@ -128,6 +136,7 @@ export const addAddress = async (userId, dto) => {
             state: dto.state,
             zipCode: dto.zipCode || '',
             phone: dto.phone || '',
+            contactName: dto.contactName || null,
             ...coords(dto),
             // The first address a customer saves becomes their default.
             isDefault: existingDefault === 0,
@@ -161,6 +170,7 @@ export const updateAddress = async (userId, addressId, dto) => {
     if (dto.state !== undefined) data.state = dto.state;
     if (dto.zipCode !== undefined) data.zipCode = dto.zipCode || '';
     if (dto.phone !== undefined) data.phone = dto.phone || '';
+    if (dto.contactName !== undefined) data.contactName = dto.contactName || null;
     Object.assign(data, coords(dto));
 
     const address = await prisma.userAddress.update({ where: { id: existing.id }, data });
