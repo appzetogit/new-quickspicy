@@ -34,6 +34,13 @@ const resolveStoredDeliveryFeeGst = (deliveryFee, deliveryFeeGst) => {
     return toNonNegativeNumber(deliveryFeeGst, 0);
 };
 
+/** A line's add-ons as the apps send them: ids or names, repeated when picked twice. */
+const normalizeCartAddons = (addons) =>
+    (Array.isArray(addons) ? addons : [])
+        .map((a) => String((a && typeof a === 'object' ? a.addonId ?? a.id ?? a.name : a) ?? '').trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, 50);
+
 const normalizeCartItems = (items = []) => {
     if (!Array.isArray(items)) return [];
 
@@ -43,6 +50,8 @@ const normalizeCartItems = (items = []) => {
             const quantity = toPositiveInt(item.quantity, 1);
             const price = toNonNegativeNumber(item.price ?? item.variantPrice, 0);
             const variantPrice = toNonNegativeNumber(item.variantPrice ?? item.price, price);
+            const addons = normalizeCartAddons(item.addons);
+            const notes = typeof item.notes === 'string' ? item.notes.trim().slice(0, 500) : '';
 
             return {
                 lineItemId: String(item.lineItemId || item.id || ''),
@@ -60,6 +69,9 @@ const normalizeCartItems = (items = []) => {
                 image: String(item.image || item.imageUrl || ''),
                 foodType: String(item.foodType || ''),
                 isVeg: item.isVeg === true || String(item.foodType || '').toLowerCase() === 'veg',
+                // Kept only when there are any, so a plain line stays as it was.
+                ...(addons.length ? { addons } : {}),
+                ...(notes ? { notes } : {}),
             };
         })
         .filter((item) => item.name && item.quantity > 0);
@@ -113,6 +125,7 @@ const mapCartItemsForPricing = (items = []) =>
         variantName: item.variantName || undefined,
         variantPrice: item.variantPrice || item.price,
         name: item.name,
+        addons: item.addons,
     }));
 
 async function enrichStoredCartPricing(cart, storedPricing) {
@@ -509,7 +522,8 @@ export async function addUserCartItem(userId, restaurantId, body = {}) {
     }
     const line = await priceDishForCart(rid, body.itemId, body.variantId || '');
     return mutateCart(uid, rid, (items) => {
-        const existing = items.find((item) => isSameLine(item, line.itemId, line.variantId));
+        // A line with add-ons is a different choice: a plain dish never merges into it.
+        const existing = items.find((item) => isSameLine(item, line.itemId, line.variantId) && !item.addons);
         if (!existing) return [...items, { ...line, quantity }];
         return items.map((item) => (item === existing
             // Today's price, not the one from when it was first added.

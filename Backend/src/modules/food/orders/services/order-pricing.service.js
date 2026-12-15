@@ -669,8 +669,6 @@ async function resolveDeliveryAddress(userId, dto) {
     where: { userId: String(userId) },
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
   });
-  if (addresses.length === 0) return dto.deliveryAddress;
-
   const wantedId = String(dto.deliveryAddressId || '').trim();
   if (wantedId) {
     // A specific address was asked for (any saved one, e.g. a receiver's for
@@ -680,6 +678,7 @@ async function resolveDeliveryAddress(userId, dto) {
     if (!chosen) throw new ValidationError('That delivery address was not found. Please choose it again.');
     return chosen;
   }
+  // No saved address at all: a cart that is simply not ready to be measured.
   return addresses[0] || dto.deliveryAddress;
 }
 
@@ -933,7 +932,8 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
 
       const previousPrice = Number(rawItem?.price);
       const nextPrice = Number(resolved.price);
-      if (!Number.isFinite(previousPrice) || previousPrice === nextPrice) return null;
+      // Under half a paisa is adding-up noise (0.1 + 0.2), not a price change.
+      if (!Number.isFinite(previousPrice) || Math.abs(previousPrice - nextPrice) < 0.005) return null;
 
       return {
         itemId,

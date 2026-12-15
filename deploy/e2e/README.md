@@ -2,7 +2,7 @@
 
 Drives the backend the way the apps do: customers order, restaurants accept,
 riders get live offers over Socket.IO and deliver, admins assign and cancel.
-67 scenarios: ordering, coupons, dispatch, cohorts, delivery, money, failures,
+106 scenarios: ordering, add-ons, coupons, dispatch, cohorts, delivery, money, failures,
 a 50-order load test and a money/state reconciliation.
 
 It runs against a **private copy** of the backend on the server, never against
@@ -33,9 +33,9 @@ pm2 stop e2e-api e2e-socket e2e-scheduler e2e-worker e2e-redis   # free the memo
 ```
 
 `runall.sh` resets the database (`reset.sh`), seeds it (`seed.mjs`), runs
-`suite1.mjs`, `suite2.mjs`, `load.mjs` and `recon.mjs`, and collects every
+`suite1.mjs`, `suite2.mjs`, `suite3.mjs`, `load.mjs` and `recon.mjs`, and collects every
 result in `results.json`. Each script can also be run on its own;
-`load.mjs`, `recon.mjs` and `seed.mjs` need the copy's `.env` loaded
+`suite3.mjs`, `load.mjs`, `recon.mjs` and `seed.mjs` need the copy's `.env` loaded
 (`cd /opt/nq-e2e/Backend && set -a && . ./.env && set +a`) and refuse to
 touch any database but `nq_e2e`.
 

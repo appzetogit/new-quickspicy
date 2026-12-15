@@ -49,7 +49,7 @@ module.exports = { apps: [
   { ...c, name: 'e2e-api', script: 'server.js', env: { PORT: 5200, SOCKET_PORT: 5201, SERVER_BACKGROUND_JOBS_ENABLED: 'false', SERVER_QUEUE_BOOTSTRAP_ENABLED: 'false' } },
   { ...c, name: 'e2e-socket', script: 'socket-server.js', env: { SOCKET_PORT: 5201 } },
   { ...c, name: 'e2e-scheduler', script: 'scripts/run-scheduled-jobs.js' },
-  { ...c, name: 'e2e-worker', script: 'src/queues/workers/order.worker.js' },
+  { ...c, name: 'e2e-worker', script: 'src/queues/workers/index.js' },
 ] }
 EOF
 pm2 start "$E2E/e2e.config.cjs" >/dev/null

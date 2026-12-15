@@ -107,12 +107,15 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
   );
 
   const attachableById = new Map();
+  // Several dishes can each have their own "Extra cheese" at its own price.
   const attachableByName = new Map();
   for (const doc of restaurantAddons) {
     const published = doc?.published;
     if (!published?.name) continue;
     const entry = {
       addonId: doc.id,
+      isAvailable: doc.isAvailable !== false,
+      foodIds: (doc.foodIds || []).map(String),
       name: String(published.name).trim(),
       price: Number(published.price) || 0,
       priceByVariant: new Map(
@@ -120,7 +123,8 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
       ),
     };
     attachableById.set(entry.addonId, entry);
-    attachableByName.set(entry.name.toLowerCase(), entry);
+    const nameKey = entry.name.toLowerCase();
+    attachableByName.set(nameKey, [...(attachableByName.get(nameKey) || []), entry]);
   }
 
   /**
@@ -130,9 +134,12 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
    * apps send names while a corrected client sends ids — matching both means
    * live orders are billed correctly today without waiting on an app release.
    * Anything unrecognised is ignored rather than guessed at: charging for an
-   * add-on we cannot identify is worse than omitting it.
+   * add-on we cannot identify is worse than omitting it. One we do know but
+   * that is switched off, or is not for this dish, is refused by name: billing
+   * it sells what the kitchen does not have, and dropping it silently changes
+   * the order the customer confirmed.
    */
-  const resolveAttachedAddons = (raw, variantId = '') => {
+  const resolveAttachedAddons = (raw, foodDoc, variantId = '') => {
     if (!Array.isArray(raw) || raw.length === 0) return [];
     const out = [];
     for (const entry of raw) {
@@ -140,11 +147,18 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
         (entry && typeof entry === 'object' ? entry.addonId ?? entry.id ?? entry.name : entry) ?? '',
       ).trim();
       if (!key) continue;
-      const match = attachableById.get(key) || attachableByName.get(key.toLowerCase());
+      const fits = (a) => a.foodIds.length === 0 || a.foodIds.includes(String(foodDoc.id));
+      const named = (attachableByName.get(key.toLowerCase()) || []).filter(fits);
+      const match = attachableById.get(key) || named.find((a) => a.isAvailable) || named[0];
       if (!match) continue;
+      if (!match.isAvailable || !fits(match)) {
+        throw new ValidationError(
+          `"${match.name}" is not available with ${foodDoc.name} right now. Please remove it and add the dish again.`,
+        );
+      }
       // The price is decided here, never taken from the client: the variant's
       // own price when the restaurant set one, else the add-on's price.
-      const { priceByVariant, ...addon } = match;
+      const { priceByVariant, isAvailable: _on, foodIds: _for, ...addon } = match;
       const forVariant = variantId ? priceByVariant?.get(String(variantId)) : undefined;
       const basePrice = forVariant === undefined ? addon.price : forVariant;
       out.push({ ...addon, price: appAddonPrice(basePrice), basePrice });
@@ -178,7 +192,7 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
         otherPrice: appOther > appPrice ? appOther : 0,
         variantPrice: appPrice,
       };
-      const addons = resolveAttachedAddons(rawItem?.addons, pricing.variantId);
+      const addons = resolveAttachedAddons(rawItem?.addons, foodDoc, pricing.variantId);
       const addonsTotal = addons.reduce((sum, a) => sum + a.price, 0);
       const addonsBaseTotal = addons.reduce((sum, a) => sum + a.basePrice, 0);
 

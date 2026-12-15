@@ -40,6 +40,7 @@ import {
 import { restaurantsInReach, outOfRangeMessage } from '../../shared/deliveryRadius.js';
 import {
     checkSchedule,
+    normalizeDiscountType,
     describeConditions,
     describeDiscount,
     offerLifecycle,
@@ -232,7 +233,9 @@ const formatRestaurantOfferSummary = (offer) => {
     const minOrderValue = Number(offer.minOrderValue) || 0;
 
     let summary = '';
-    if (discountType === 'flat-price') {
+    // Prisma's spelling is flat_price: compared with 'flat-price', a ₹75 coupon
+    // was advertised on the card as "75% OFF".
+    if (normalizeDiscountType(discountType) === 'flat_price') {
         summary = `Flat ₹${discountValue} OFF`;
     } else {
         summary = `${discountValue}% OFF`;
@@ -269,6 +272,9 @@ const attachPublicOffersToRestaurants = async (restaurants = []) => {
     const offers = await prisma.foodOffer.findMany({
         where: {
             ...activeOfferFilter,
+            // Cards are the same for everyone: a coupon issued to named
+            // customers is not advertised on them.
+            customerScope: { not: 'specific' },
             AND: [
                 ...activeOfferFilter.AND,
                 {
@@ -287,9 +293,10 @@ const attachPublicOffersToRestaurants = async (restaurants = []) => {
             minOrderValue: true, maxDiscount: true,
             restaurantScope: true, restaurantId: true, restaurantIds: true,
             zoneIds: true, cityIds: true,
+            activeDays: true, activeFromTime: true, activeToTime: true,
         },
         orderBy: { createdAt: 'desc' },
-    });
+    }).then((rows) => rows.filter((o) => checkSchedule(o).ok)); // as the offers list: not outside its days and hours
 
     // Zone/city-limited offers only show on cards of restaurants in that area.
     const zoneOfRestaurant = new Map();
