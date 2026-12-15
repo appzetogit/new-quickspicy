@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { Plus, X } from "lucide-react"
 import { adminAPI, restaurantAPI } from "@food/api"
 
 /**
@@ -13,6 +14,10 @@ import { adminAPI, restaurantAPI } from "@food/api"
  * Whole-menu add-ons (no dishes picked) already apply to every dish, so they
  * show ticked and locked. An add-on whose only dish is this one cannot be
  * unticked here (it would become whole-menu); that is edited from Add-ons.
+ *
+ * Quick add (only where the parent passes onNewAddonsChange): new add-ons typed
+ * on the form. They are created by saveNewAddons() once the dish is saved,
+ * never before: an add-on with no dish would show on the whole menu.
  */
 
 const apiFor = (scope) => (scope === "restaurant" ? restaurantAPI : adminAPI)
@@ -39,7 +44,77 @@ export async function saveFoodAddons(scope, foodId, addonIds) {
   return apiFor(scope).setFoodAddons(foodId, addonIds)
 }
 
-export default function FoodAddonPicker({ scope = "admin", foodId, restaurantId, value, onChange, disabled = false }) {
+const blankAddon = (a) => !String(a.name).trim() && String(a.price).trim() === ""
+
+/** What is wrong with the typed add-ons, or "". Rows left blank are ignored. */
+export function newAddonsProblem(newAddons = [], { pureVeg = false } = {}) {
+  const names = new Set()
+  for (const a of newAddons) {
+    if (blankAddon(a)) continue
+    const name = String(a.name).trim()
+    if (!name) return "Enter a name for the new add-on"
+    const price = Number(a.price)
+    if (String(a.price).trim() === "" || !Number.isFinite(price) || price < 0) return `Enter a price for "${name}" (0 if free)`
+    if (pureVeg && a.foodType === "non-veg") return `"${name}" must be Veg: this is a pure veg restaurant`
+    if (names.has(name.toLowerCase())) return `The add-on "${name}" is entered twice`
+    names.add(name.toLowerCase())
+  }
+  return ""
+}
+
+/** Create the typed add-ons (approved) on this dish only. Returns the failures: [{ name, error }]. */
+export async function saveNewAddons(restaurantId, foodId, newAddons = []) {
+  const failed = []
+  for (const a of newAddons) {
+    if (blankAddon(a)) continue
+    const name = String(a.name).trim()
+    try {
+      await adminAPI.createRestaurantAddon({ restaurantId, name, price: Number(a.price), foodType: a.foodType, foodIds: [foodId] })
+    } catch (err) {
+      failed.push({ name, error: err?.response?.data?.message || "could not be saved" })
+    }
+  }
+  return failed
+}
+
+function NewAddonRows({ rows, onChange, existingNames, pureVeg, disabled }) {
+  const update = (i, patch) => onChange(rows.map((r, n) => (n === i ? { ...r, ...patch } : r)))
+  const field = "rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+  return (
+    <div className="mt-2 space-y-2">
+      {rows.map((row, i) => {
+        const taken = existingNames.has(String(row.name).trim().toLowerCase())
+        return (
+          <div key={row.key}>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={`${field} min-w-[8rem] flex-1`} placeholder="Add-on name" aria-label="New add-on name" maxLength={120} autoFocus disabled={disabled} value={row.name} onChange={(e) => update(i, { name: e.target.value })} />
+              <input className={`${field} w-24`} type="number" min="0" step="0.01" placeholder="Price ₹" aria-label="New add-on price" disabled={disabled} value={row.price} onChange={(e) => update(i, { price: e.target.value })} />
+              <select className={field} aria-label="New add-on type" disabled={disabled} value={row.foodType} onChange={(e) => update(i, { foodType: e.target.value })}>
+                <option value="veg">Veg</option>
+                {pureVeg && row.foodType !== "non-veg" ? null : <option value="non-veg">Non-Veg</option>}
+              </select>
+              <button type="button" disabled={disabled} onClick={() => onChange(rows.filter((_, n) => n !== i))} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-600" aria-label={`Remove new add-on ${row.name}`.trim()}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {taken && <p className="mt-1 text-xs text-amber-700">This restaurant already has this add-on. Tick it above instead.</p>}
+          </div>
+        )
+      })}
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange([...rows, { key: `${Date.now()}-${rows.length}`, name: "", price: "", foodType: "veg" }])}
+        className="inline-flex items-center gap-1 rounded-lg border border-dashed border-orange-400 px-3 py-1.5 text-sm font-medium text-orange-700 hover:bg-orange-50 disabled:opacity-50"
+      >
+        <Plus className="h-4 w-4" /> Quick add add-on
+      </button>
+      {rows.length > 0 && <p className="text-xs text-slate-500">Created when you save, for this item only.</p>}
+    </div>
+  )
+}
+
+export default function FoodAddonPicker({ scope = "admin", foodId, restaurantId, value, onChange, disabled = false, newAddons = [], onNewAddonsChange, pureVeg = false }) {
   const [options, setOptions] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
@@ -109,11 +184,26 @@ export default function FoodAddonPicker({ scope = "admin", foodId, restaurantId,
   }
   if (loading) return <p className="text-xs text-slate-500">Loading add-ons…</p>
   if (error) return <p className="text-xs text-red-600">{error}</p>
+  const quickAdd = onNewAddonsChange ? (
+    <NewAddonRows
+      rows={newAddons}
+      onChange={onNewAddonsChange}
+      existingNames={new Set(options.map((o) => String(o.name).trim().toLowerCase()))}
+      pureVeg={pureVeg}
+      disabled={disabled}
+    />
+  ) : null
   if (!options.length) {
-    return <p className="text-xs text-slate-500">This restaurant has no approved add-ons yet.</p>
+    return (
+      <>
+        <p className="text-xs text-slate-500">This restaurant has no approved add-ons yet.</p>
+        {quickAdd}
+      </>
+    )
   }
 
   return (
+    <>
     <div className="flex flex-wrap gap-2">
       {options.map((option) => {
         const checked = option.appliesToWholeMenu || selected.has(option.id)
@@ -150,5 +240,7 @@ export default function FoodAddonPicker({ scope = "admin", foodId, restaurantId,
         )
       })}
     </div>
+    {quickAdd}
+    </>
   )
 }

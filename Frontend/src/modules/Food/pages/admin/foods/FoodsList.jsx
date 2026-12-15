@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useCallback } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { Search, Trash2, Loader2, Eye, Pencil, Plus, Save, ChevronDown, ChevronLeft, ChevronRight, X, Upload } from "lucide-react"
 import { adminAPI, uploadAPI } from "@food/api"
-import FoodAddonPicker, { saveFoodAddons } from "@food/components/shared/FoodAddonPicker"
+import FoodAddonPicker, { newAddonsProblem, saveFoodAddons, saveNewAddons } from "@food/components/shared/FoodAddonPicker"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@food/components/ui/dialog"
 import { Popover, PopoverContent, PopoverTrigger } from "@food/components/ui/popover"
@@ -115,6 +115,7 @@ export default function FoodsList() {
   // only when the admin changed them.
   const [foodAddonIds, setFoodAddonIds] = useState([])
   const [foodAddonsTouched, setFoodAddonsTouched] = useState(false)
+  const [newAddons, setNewAddons] = useState([]) // typed on the form, created after the dish
   const handleFoodAddonsChange = useCallback((ids, meta = {}) => {
     setFoodAddonIds(Array.isArray(ids) ? ids : [])
     if (!meta.initial) setFoodAddonsTouched(true)
@@ -478,6 +479,7 @@ export default function FoodsList() {
     setFoodVideo(null)
     setFoodAddonIds([])
     setFoodAddonsTouched(false)
+    setNewAddons([])
     setCategorySearch("")
     setCategoryPopoverOpen(false)
     setShowFoodFormModal(true)
@@ -525,6 +527,7 @@ export default function FoodsList() {
     )
     setFoodAddonIds([])
     setFoodAddonsTouched(false)
+    setNewAddons([])
     setCategorySearch("")
     setCategoryPopoverOpen(false)
     setShowFoodFormModal(true)
@@ -654,6 +657,12 @@ export default function FoodsList() {
       return
     }
 
+    const addonProblem = newAddonsProblem(newAddons, { pureVeg: selectedRestaurantIsPureVeg })
+    if (addonProblem) {
+      toast.error(addonProblem)
+      return
+    }
+
     try {
       setSubmittingFood(true)
 
@@ -759,6 +768,10 @@ export default function FoodsList() {
         } catch (addonError) {
           toast.error(addonError?.response?.data?.message || "Food saved, but the add-ons could not be saved")
         }
+      }
+      if (savedFoodId && newAddons.length) {
+        const failed = await saveNewAddons(foodForm.restaurantId, savedFoodId, newAddons)
+        failed.forEach((f) => toast.error(`Food saved, but not the add-on "${f.name}": ${f.error}`, { duration: 10000 }))
       }
       toast.success(foodFormMode === "edit" ? "Food updated successfully" : "Food added successfully")
       setShowFoodFormModal(false)
@@ -1488,6 +1501,9 @@ export default function FoodsList() {
                   restaurantId={foodForm.restaurantId}
                   value={foodAddonIds}
                   onChange={handleFoodAddonsChange}
+                  newAddons={newAddons}
+                  onNewAddonsChange={setNewAddons}
+                  pureVeg={selectedRestaurantIsPureVeg}
                 />
                 <p className="mt-1 text-xs text-slate-500">Approved add-ons of this restaurant shown on this item.</p>
               </div>
