@@ -1952,6 +1952,10 @@ model FoodItem {
   /// because the user app, admin list, share previews and push payloads all read it.
   image    String   @default("")
   images   String[]
+  /// Where a photo found by the menu import came from: { image, source,
+  /// pageUrl, credit, licence, addedAt }. Only about the photo named in
+  /// `image`: once the dish has another photo, this no longer applies.
+  imageCredit Json?
   /// One short MP4/WebM clip of the dish, shown with the gallery. "" = none.
   videoUrl String   @default("")
 

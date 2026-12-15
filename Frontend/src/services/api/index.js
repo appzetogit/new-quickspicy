@@ -873,11 +873,18 @@ export const adminAPI = {
       timeout: 180000,
     });
   },
-  /** Save the reviewed draft; an admin's dishes go live. */
-  saveMenuPhotos: (restaurantId, items = []) =>
+  /** Real photos for up to 4 dishes of the draft; exclude = source pages already seen. */
+  findDishPhotos: (restaurantId, dishes = [], exclude = []) =>
+    apiClient.post(
+      "/food/admin/foods/menu-import/photos",
+      { restaurantId: String(restaurantId), dishes, exclude },
+      { contextModule: "admin", timeout: 180000 },
+    ),
+  /** Save the reviewed draft; an admin's dishes and add-ons go live. */
+  saveMenuPhotos: (restaurantId, items = [], addons = []) =>
     apiClient.post(
       "/food/admin/foods/menu-import/save",
-      { restaurantId: String(restaurantId), items },
+      { restaurantId: String(restaurantId), items, addons },
       { contextModule: "admin", timeout: 120000 },
     ),
   /** Customers (admin) */

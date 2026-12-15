@@ -351,3 +351,16 @@ export const menuScanRateLimiter = createLimiter({
     message: 'Too many menu scans in the last hour. Please try again later.',
     keyGenerator: userOrIpRateLimitKey,
 });
+
+/**
+ * Dish photo searches: paid too (Serper and Gemini). Each call is up to four
+ * dishes, so this is about 800 dishes an hour per admin.
+ */
+export const dishPhotoRateLimiter = createLimiter({
+    name: 'dish-photos',
+    prefix: 'rl:dish-photos',
+    windowMs: 60 * 60 * 1000,
+    max: 200,
+    message: 'Too many photo searches in the last hour. Please try again later.',
+    keyGenerator: userOrIpRateLimitKey,
+});

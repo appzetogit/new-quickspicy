@@ -411,9 +411,10 @@ export async function saveMenuRows(restaurant, items, { approvalStatus = 'pendin
     // same dish twice updates one row instead of creating two.
     const existing = await prisma.foodItem.findMany({
         where: { restaurantId: restaurant.id, name: { in: prepared.map((p) => p.data.name) } },
-        select: { id: true, name: true },
+        select: { id: true, name: true, images: true },
     });
     const idByName = new Map(existing.map((f) => [f.name, f.id]));
+    const hasGallery = new Set(existing.filter((f) => f.images?.length).map((f) => f.name));
 
     const now = new Date();
     const approvalStamps = approvalStatus === 'pending'
@@ -430,6 +431,9 @@ export async function saveMenuRows(restaurant, items, { approvalStatus = 'pendin
                 ? Math.min(...data.variants.map((v) => v.price))
                 : data.price,
             ...(image ? { image } : {}),
+            // The main photo is also the first of the gallery.
+            ...(image && !hasGallery.has(data.name) ? { images: [image] } : {}),
+            ...(image && data.imageCredit ? { imageCredit: data.imageCredit } : {}),
             foodType: toFoodTypeColumn(foodType),
             isRecommended: data.isRecommended,
             preparationTime: data.prepTime,

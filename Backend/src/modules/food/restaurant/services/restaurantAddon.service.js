@@ -295,6 +295,111 @@ export async function createRestaurantAddon(restaurantId, body = {}) {
     return serializeAddon(addon);
 }
 
+const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+const lower = (v) => oneLine(v).toLowerCase();
+const lowerSet = (v) => new Set((Array.isArray(v) ? v : []).map(lower).filter(Boolean));
+
+/**
+ * Add-ons read off a menu photo and reviewed (menuPhotoImport.service.js).
+ *
+ * Each says where it goes: allDishes, or sections and dishes by name, matched
+ * against this restaurant's menu. One that matches nothing is refused, because
+ * an add-on with no dishes is offered on EVERY dish.
+ *
+ * The same name on the same dishes is never doubled or repriced here: at the
+ * same price it is extended to the new dishes, at another price the reviewer is
+ * told. The caller sends the admins one message for the whole import.
+ */
+export async function importRestaurantAddons(restaurant, list, { approvalStatus = 'pending' } = {}) {
+    const results = { success: 0, failed: 0, details: [] };
+    if (!list.length) return results;
+    const rid = assertRestaurantId(restaurant.id);
+
+    const [foods, current] = await Promise.all([
+        prisma.foodItem.findMany({ where: { restaurantId: rid }, select: { id: true, name: true, categoryName: true } }),
+        prisma.foodAddon.findMany({ where: live({ restaurantId: rid }), select: { id: true, draft: true, foodIds: true } }),
+    ]);
+    const groupSize = new Map();
+    for (const a of list) {
+        const g = lower(a?.group);
+        if (g) groupSize.set(g, (groupSize.get(g) || 0) + 1);
+    }
+
+    for (const [index, raw] of list.entries()) {
+        const name = oneLine(raw?.name).slice(0, 200);
+        try {
+            if (!name) throw new ValidationError('Add-on name is required');
+            const price = toMenuPrice(raw?.price, 'Price', { allowZero: true });
+            const foodType = normalizeAddonFoodType(raw?.foodType);
+            if (restaurant.pureVegRestaurant === true && foodType === 'non-veg') {
+                throw new ValidationError('Pure veg restaurants can only add veg add-ons');
+            }
+
+            let foodIds = [];
+            if (raw?.allDishes !== true) {
+                const dishes = lowerSet(raw?.dishes);
+                const sections = lowerSet(raw?.sections);
+                foodIds = foods
+                    .filter((f) => dishes.has(lower(f.name)) || sections.has(lower(f.categoryName)))
+                    .map((f) => f.id);
+                if (!foodIds.length) throw new ValidationError('Choose the dishes this goes with; none of those named are on the menu');
+            }
+
+            const same = current.filter((a) => lower(a.draft?.name) === lower(name)
+                && (!a.foodIds.length || !foodIds.length || a.foodIds.some((id) => foodIds.includes(id))));
+            const otherPrice = same.find((a) => Number(a.draft?.price) !== price);
+            if (otherPrice) {
+                throw new ValidationError(`Already an add-on on these dishes at ₹${Number(otherPrice.draft?.price) || 0}. Change its price in Add-ons`);
+            }
+            if (same.length) {
+                const existing = same[0];
+                // Already on every dish stays that way; otherwise it gains the new ones.
+                const merged = existing.foodIds.length && foodIds.length
+                    ? [...new Set([...existing.foodIds, ...foodIds])]
+                    : [];
+                if (merged.length !== existing.foodIds.length) {
+                    await prisma.foodAddon.update({ where: { id: existing.id }, data: { foodIds: merged } });
+                    existing.foodIds = merged;
+                }
+                results.success += 1;
+                continue;
+            }
+
+            const group = oneLine(raw?.group).slice(0, 120);
+            const required = Boolean(group) && raw?.required === true;
+            const asked = Math.min(20, Math.max(0, Math.trunc(Number(raw?.maxSelect)) || 0));
+            // No limit printed: a required choice is one, extras may all be picked.
+            const maxSelect = !group ? 1 : asked || (required ? 1 : Math.min(20, groupSize.get(lower(group)) || 1));
+            const draft = { name, description: '', foodType, price, image: '', images: [] };
+            const now = new Date();
+            const addon = await prisma.foodAddon.create({
+                data: {
+                    restaurantId: rid,
+                    draft,
+                    foodIds,
+                    groupName: group,
+                    groupMinSelect: required ? 1 : 0,
+                    groupMaxSelect: maxSelect,
+                    requestedAt: now,
+                    approvalStatus,
+                    ...(approvalStatus === 'approved' ? { published: draft, approvedAt: now } : {}),
+                },
+                select: { id: true, draft: true, foodIds: true },
+            });
+            current.push(addon);
+            results.success += 1;
+        } catch (error) {
+            const known = error instanceof ValidationError;
+            if (!known) logger.error(`Menu import add-on "${name}" failed: ${error?.message || error}`);
+            results.failed += 1;
+            results.details.push({ index, item: name || 'Unknown add-on', error: known ? error.message : 'Could not be saved' });
+        }
+    }
+
+    if (results.success) await invalidatePublicAddonCache();
+    return results;
+}
+
 export async function updateRestaurantAddon(restaurantId, addonId, updateDto = {}) {
     const rid = assertRestaurantId(restaurantId);
     if (!isId(addonId)) throw new ValidationError('Invalid add-on id');

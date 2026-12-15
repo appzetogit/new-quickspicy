@@ -144,7 +144,7 @@ test('a model Google has retired falls back to the current one', async () => {
     );
     const draft = await scanMenuPhotos(restaurantId, [photo()]);
     assert.equal(calls.length, 2);
-    assert.match(calls[1].url, /gemini-2\.5-flash/);
+    assert.match(calls[1].url, /gemini-flash-latest/);
     assert.equal(draft.items[0].name, 'Tea');
 });
 

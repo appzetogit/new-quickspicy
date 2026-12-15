@@ -84,10 +84,28 @@ const thirdPartyServices = [
     id: "gemini",
     name: "Google Gemini",
     category: "AI Service",
-    description: "Reads menu photos into dishes (Foods, Upload menu photos, and the restaurant app). Create a key at aistudio.google.com. Leave the model empty to use Google's current Flash model.",
+    description: "Reads menu photos into dishes (Foods, Upload menu photos, and the restaurant app). Create a key at aistudio.google.com. It also checks the dish photos found online. Leave the model empty to use gemini-3.5-flash-lite.",
     fields: [
       { key: "apiKey", label: "API Key", type: "password" },
-      { key: "model", label: "Model (optional, e.g. gemini-2.5-flash)", type: "text" }
+      { key: "model", label: "Model (optional, e.g. gemini-3.5-flash-lite)", type: "text" }
+    ]
+  },
+  {
+    id: "pexels",
+    name: "Pexels",
+    category: "Photo Search",
+    description: "Finds dish photos for menus uploaded by photo. Pexels photos are free for commercial use. Searched first. Create a key at pexels.com/api.",
+    fields: [
+      { key: "apiKey", label: "API Key", type: "password" }
+    ]
+  },
+  {
+    id: "serper",
+    name: "Serper (Google Images)",
+    category: "Photo Search",
+    description: "Searches Google Images for dishes Pexels has no good photo of, with Google's Creative Commons filter on. Each Google photo needs your OK before it is used. Create a key at serper.dev.",
+    fields: [
+      { key: "apiKey", label: "API Key", type: "password" }
     ]
   },
   {
