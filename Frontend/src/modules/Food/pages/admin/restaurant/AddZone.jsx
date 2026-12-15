@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus } from "lucide-react"
+import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus, Ruler } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@food/components/ui/dialog"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
 import { ZONE_PALETTE, normalizeHex, zoneColor } from "@food/utils/zoneColors"
+import { zoneMeasureText } from "@food/utils/zoneMeasure"
 import { pointWellInsideZone, segmentCrossesZone, shapeCrossesItself, zonesOverlap } from "@food/utils/zoneGeometry"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -417,11 +418,13 @@ export default function AddZone() {
       }
 
       // Add info window on click
+      const size = zoneMeasureText(zone.coordinates, zone.unit)
       const infoWindow = new google.maps.InfoWindow({
         content: `
           <div style="padding: 8px;">
             <strong>${zone.name || zone.zoneName || 'Unnamed Zone'}</strong><br/>
             <small>${zone.parentZone?.name ? `Small zone in ${zone.parentZone.name}` : (zone.smallZoneCount ? `Main zone, ${zone.smallZoneCount} small zone(s)` : `Country: ${zone.country || 'N/A'}`)}</small>
+            ${size ? `<br/><small>Area: <strong>${size.area}</strong> &nbsp; Perimeter: <strong>${size.perimeter}</strong></small>` : ''}
           </div>
         `
       })
@@ -500,11 +503,15 @@ export default function AddZone() {
     if (coordinatesRef.current.length < 3) return alert("Draw at least 3 points for this zone first")
     if (hexDraft.trim() && !normalizeHex(hexDraft)) return alert("Zone colour must be a HEX code like #FF6B00")
     draftKeyRef.current += 1
-    const key = `d${draftKeyRef.current}`
-    setDrafts((prev) => [
-      ...prev,
-      { key, name: formData.zoneName.trim(), color: drawColor, coordinates: coordinatesRef.current.map((c) => ({ ...c })) },
-    ])
+    // Copied now: React may run the update below after the form is cleared,
+    // which put the zone in the list with no boundary.
+    const draft = {
+      key: `d${draftKeyRef.current}`,
+      name: formData.zoneName.trim(),
+      color: drawColor,
+      coordinates: coordinatesRef.current.map((c) => ({ ...c })),
+    }
+    setDrafts((prev) => [...prev, draft])
     // A fixed zone's old error moves with it only if the server says so again.
     setDraftErrors((prev) => {
       const { current, ...rest } = prev
@@ -1227,6 +1234,8 @@ export default function AddZone() {
   }
 
   // The shape on the form can't be saved while it overlaps or crosses itself.
+  // Of the shape as drawn so far, closed back to its first point.
+  const measure = zoneMeasureText(coordinates, formData.unit)
   const shapeBlock = !isDrawing && coordinates.length >= 3 ? shapeProblem(coordinates) : ""
 
   const handleSubmit = async (e) => {
@@ -1673,7 +1682,7 @@ export default function AddZone() {
                           <div className="flex items-center gap-2">
                             <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300" style={{ backgroundColor: d.color }} />
                             <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{d.name}</span>
-                            <span className="text-xs text-slate-500">{d.coordinates.length} pts</span>
+                            <span className="text-xs text-slate-500">{zoneMeasureText(d.coordinates, formData.unit)?.area}</span>
                             <button type="button" onClick={() => editDraft(d.key)} className="text-xs font-medium text-blue-700 hover:underline">
                               Edit
                             </button>
@@ -1705,6 +1714,14 @@ export default function AddZone() {
                       <p className="mt-1 text-sm font-semibold text-slate-900">
                         {isDrawing ? "Drawing" : coordinates.length >= 3 ? "Editable" : "Idle"}
                       </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <p className="text-[11px] font-medium text-slate-500">Area</p>
+                      <p className="mt-1 text-sm font-semibold text-slate-900">{measure?.area || "-"}</p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <p className="text-[11px] font-medium text-slate-500">Perimeter</p>
+                      <p className="mt-1 text-sm font-semibold text-slate-900">{measure?.perimeter || "-"}</p>
                     </div>
                   </div>
                   <p className={`mt-4 text-sm font-medium ${isDrawing || coordinates.length < 3 || overlapNotice ? "text-amber-700" : "text-emerald-700"}`}>
@@ -1817,6 +1834,16 @@ export default function AddZone() {
 
                   <div className="relative flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 min-h-[520px] xl:min-h-0">
                     <div ref={mapRef} className="absolute inset-0 h-full w-full" />
+
+                    {measure && !mapLoading && (
+                      <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[45%] rounded-lg bg-white px-3 py-2 shadow-md">
+                        <p className="truncate text-sm font-semibold text-slate-900">{formData.zoneName.trim() || "New zone"}</p>
+                        <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-600">
+                          <span className="inline-flex items-center gap-1" title="Area"><Shapes className="h-3.5 w-3.5" aria-label="Area" /> {measure.area}</span>
+                          <span className="inline-flex items-center gap-1" title="Perimeter"><Ruler className="h-3.5 w-3.5" aria-label="Perimeter" /> {measure.perimeter}</span>
+                        </p>
+                      </div>
+                    )}
 
                     {mapLoading && (
                       <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-slate-100">

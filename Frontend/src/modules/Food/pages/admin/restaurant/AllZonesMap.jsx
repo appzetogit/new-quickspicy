@@ -5,6 +5,7 @@ import { adminAPI } from "@food/api"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { zoneColor } from "@food/utils/zoneColors"
+import { zoneMeasureText } from "@food/utils/zoneMeasure"
 import { PlaceAutocomplete } from "@food/utils/placesNew"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -222,6 +223,7 @@ export default function AllZonesMap() {
       zonesPolygonsRef.current.push(polygon)
 
       // Add info window on click
+      const size = zoneMeasureText(zone.coordinates, zone.unit)
       const infoWindow = new google.maps.InfoWindow({
         content: `
           <div style="padding: 12px; min-width: 200px;">
@@ -237,6 +239,12 @@ export default function AllZonesMap() {
               </div>
               <div style="margin-bottom: 4px;">
                 <strong>Points:</strong> ${zone.coordinates.length}
+              </div>
+              <div style="margin-bottom: 4px;">
+                <strong>Area:</strong> ${size?.area || 'N/A'}
+              </div>
+              <div style="margin-bottom: 4px;">
+                <strong>Perimeter:</strong> ${size?.perimeter || 'N/A'}
               </div>
               <div>
                 <strong>Status:</strong> 

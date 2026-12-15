@@ -5,6 +5,7 @@ import { adminAPI } from "@food/api"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { zoneColor } from "@food/utils/zoneColors"
+import { zoneMeasureText } from "@food/utils/zoneMeasure"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -24,7 +25,8 @@ export default function ViewZone() {
 
   // Memoize zone dependencies to keep dependency array stable
 const zoneId = useMemo(() => zone?._id || null, [zone?._id])
-const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.coordinates?.length])
+const measure = useMemo(() => zoneMeasureText(zone?.coordinates, zone?.unit), [zone])
+  const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.coordinates?.length])
 
   useEffect(() => {
     fetchZone()
@@ -405,6 +407,20 @@ const coordinatesLength = useMemo(() => zone?.coordinates?.length || 0, [zone?.c
                   <div>
                     <label className="block text-sm font-semibold text-slate-700 mb-1">Points</label>
                     <p className="text-sm text-slate-900">{zone.coordinates.length}</p>
+                  </div>
+                )}
+
+                {measure && (
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">Area</label>
+                    <p className="text-sm text-slate-900">{measure.area}</p>
+                  </div>
+                )}
+
+                {measure && (
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">Perimeter</label>
+                    <p className="text-sm text-slate-900">{measure.perimeter}</p>
                   </div>
                 )}
               </div>
