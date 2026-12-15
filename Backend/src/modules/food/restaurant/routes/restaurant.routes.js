@@ -363,7 +363,7 @@ router.post('/bulk-upload', authMiddleware, requireRestaurant, upload.single('fi
 
 // Menu upload by photo: read the photos into a draft (field "photos", up to 6),
 // then save the reviewed draft ({ items }). Dishes wait for admin approval.
-router.post('/menu-import/scan', authMiddleware, requireRestaurant, menuScanRateLimiter, upload.array('photos', 6), scanRestaurantMenuPhotosController);
+router.post('/menu-import/scan', authMiddleware, requireRestaurant, menuScanRateLimiter, upload.array('photos', 10), scanRestaurantMenuPhotosController);
 router.post('/menu-import/save', authMiddleware, requireRestaurant, saveRestaurantMenuPhotosController);
 
 // Add-ons (restaurant dashboard) - approval handled by admin

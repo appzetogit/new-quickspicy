@@ -31,7 +31,7 @@ export const ADMIN_SUBMENU_CATALOG = Object.freeze({
     food_management: [
         entry(P('food-approval'), 'Food Approval'),
         entry(P('foods'), 'Restaurant Foods List'),
-        entry(P('foods/menu-photos'), 'Upload Menu Photos'),
+        entry(P('foods/menu-photos'), 'Bulk Menu Upload'),
         entry(P('addons'), 'Restaurant Addons List'),
         entry(P('categories'), 'Categories'),
     ],
@@ -194,7 +194,7 @@ export const ADMIN_SUBMENU_API_RULES = Object.freeze([
     rule('/dispatch/settings', 'order_management', 'dispatch/settings'),
     rule('/dispatch/queue', 'order_management', 'dispatch/assign'),
 
-    // Foods: menu upload by photo is its own page.
+    // Foods: bulk menu upload is its own page.
     rule('/foods/menu-import', 'food_management', 'foods/menu-photos'),
 
     // Restaurants.

@@ -86,8 +86,8 @@ test('photos are checked before anything is sent', async () => {
     __setThirdPartyForTests({ gemini: { enabled: true, apiKey: 'test-key' } });
     fakeGemini(geminiReply({ items: [] }));
     await assert.rejects(() => scanMenuPhotos(restaurantId, []), /at least one photo/);
-    await assert.rejects(() => scanMenuPhotos(restaurantId, [photo('menu.pdf', 'application/pdf')]), /not a photo/);
-    await assert.rejects(() => scanMenuPhotos(restaurantId, Array.from({ length: 7 }, (_, i) => photo(`m${i}.jpg`))), /Up to 6/);
+    await assert.rejects(() => scanMenuPhotos(restaurantId, [photo('menu.pdf', 'application/pdf')]), /not a PDF/);
+    await assert.rejects(() => scanMenuPhotos(restaurantId, Array.from({ length: 11 }, (_, i) => photo(`m${i}.jpg`))), /Up to 10/);
     await assert.rejects(() => scanMenuPhotos('not-an-id', [photo()]), /Choose a restaurant/);
     assert.equal(calls.length, 0);
 });

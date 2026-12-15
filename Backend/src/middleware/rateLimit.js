@@ -340,14 +340,14 @@ export const getRateLimitSummary = () => ({
 
 /**
  * Menu photo scans (admin and restaurant). Each one is a paid Google Gemini
- * call, so a stuck button or a script cannot run up the bill: 30 an hour per
- * signed-in user.
+ * call, so a stuck button or a script cannot run up the bill. A menu is read a page
+ * or two per call (a 40-page PDF is 20), so 120 an hour per signed-in user.
  */
 export const menuScanRateLimiter = createLimiter({
     name: 'menu-scan',
     prefix: 'rl:menu-scan',
     windowMs: 60 * 60 * 1000,
-    max: 30,
+    max: 120,
     message: 'Too many menu scans in the last hour. Please try again later.',
     keyGenerator: userOrIpRateLimitKey,
 });

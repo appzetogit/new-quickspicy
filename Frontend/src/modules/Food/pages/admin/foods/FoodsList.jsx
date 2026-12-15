@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { Search, Trash2, Loader2, Eye, Pencil, Plus, Save, ChevronDown, ChevronLeft, ChevronRight, FileUp, Download, X, Upload, Camera } from "lucide-react"
+import { Search, Trash2, Loader2, Eye, Pencil, Plus, Save, ChevronDown, ChevronLeft, ChevronRight, X, Upload } from "lucide-react"
 import { adminAPI, uploadAPI } from "@food/api"
 import FoodAddonPicker, { saveFoodAddons } from "@food/components/shared/FoodAddonPicker"
 import { toast } from "sonner"
@@ -200,12 +200,6 @@ export default function FoodsList() {
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("")
   const [imageVersion, setImageVersion] = useState(Date.now())
   const [restaurantFilterSearch, setRestaurantFilterSearch] = useState("")
-  const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false)
-  const [bulkUploadFile, setBulkUploadFile] = useState(null)
-  const [bulkUploadResults, setBulkUploadResults] = useState(null)
-  const [isBulkUploading, setIsBulkUploading] = useState(false)
-  const [bulkUploadRestaurantId, setBulkUploadRestaurantId] = useState("")
-  const [bulkUploadRestaurantSearch, setBulkUploadRestaurantSearch] = useState("")
   const [selectedFoodIds, setSelectedFoodIds] = useState(() => new Set())
   const [selectAllForRestaurant, setSelectAllForRestaurant] = useState(false)
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
@@ -447,14 +441,6 @@ export default function FoodsList() {
       restaurant.name.toLowerCase().includes(query)
     )
   }, [restaurantOptions, restaurantFilterSearch])
-
-  const filteredBulkUploadRestaurants = useMemo(() => {
-    const query = bulkUploadRestaurantSearch.trim().toLowerCase()
-    if (!query) return restaurantOptions
-    return restaurantOptions.filter((restaurant) =>
-      restaurant.name.toLowerCase().includes(query)
-    )
-  }, [restaurantOptions, bulkUploadRestaurantSearch])
 
   const isRestaurantSelected = selectedRestaurant !== "all"
   const pageFoodIds = useMemo(() => foods.map((food) => food.id), [foods])
@@ -813,75 +799,10 @@ export default function FoodsList() {
     }
   }
 
-  const openBulkUploadModal = () => {
+  // Photos, a PDF or the Excel template: read, reviewed, then imported.
+  const openBulkUpload = () => {
     if (!ensureActionAccess("create")) return
-    setBulkUploadRestaurantId(selectedRestaurant !== "all" ? selectedRestaurant : "")
-    setBulkUploadRestaurantSearch("")
-    setBulkUploadFile(null)
-    setBulkUploadResults(null)
-    setIsBulkUploadModalOpen(true)
-  }
-
-  const handleDownloadBulkTemplate = async () => {
-    try {
-      const response = await adminAPI.bulkUploadTemplate()
-      const url = window.URL.createObjectURL(new Blob([response.data]))
-      const link = document.createElement("a")
-      link.href = url
-      link.setAttribute("download", "Bulk_Menu_Template.xlsx")
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      toast.success("Template downloaded successfully")
-    } catch (error) {
-      debugError("Error downloading template:", error)
-      toast.error("Failed to download template")
-    }
-  }
-
-  const handleBulkUpload = async () => {
-    if (!bulkUploadRestaurantId) {
-      toast.error("Please select a restaurant first")
-      return
-    }
-    if (!bulkUploadFile) {
-      toast.error("Please select an Excel file first")
-      return
-    }
-
-    try {
-      setIsBulkUploading(true)
-      const response = await adminAPI.bulkUploadFoods(bulkUploadRestaurantId, bulkUploadFile)
-      if (response.data?.success) {
-        const results = response.data.data || {}
-        const normalizedErrors = Array.isArray(results.errors)
-          ? results.errors
-          : Array.isArray(results.details)
-            ? results.details
-            : []
-        const normalizedResults = { ...results, errors: normalizedErrors }
-        setBulkUploadResults(normalizedResults)
-        toast.info(`Processed ${(normalizedResults.success || 0) + (normalizedResults.failed || 0)} items`)
-        if (normalizedResults.success > 0) {
-          await fetchAllFoods()
-        }
-      }
-    } catch (error) {
-      debugError("Error uploading menu:", error)
-      toast.error(error?.response?.data?.message || "Bulk upload failed")
-    } finally {
-      setIsBulkUploading(false)
-    }
-  }
-
-  const onBulkFileChange = (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error("File size exceeds 10MB limit")
-      return
-    }
-    setBulkUploadFile(file)
+    navigate(`/admin/food/foods/menu-photos${selectedRestaurant !== "all" ? `?restaurantId=${selectedRestaurant}` : ""}`)
   }
 
   const toggleFoodSelection = (foodId) => {
@@ -1012,19 +933,11 @@ export default function FoodsList() {
               </button>
               <button
                 type="button"
-                onClick={openBulkUploadModal}
+                onClick={openBulkUpload}
                 className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 inline-flex items-center gap-2"
               >
                 <Upload className="w-4 h-4" />
                 <span>Bulk Upload</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate(`/admin/food/foods/menu-photos${selectedRestaurant && selectedRestaurant !== "all" ? `?restaurantId=${selectedRestaurant}` : ""}`)}
-                className="px-3 py-2 rounded-lg bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 inline-flex items-center gap-2"
-              >
-                <Camera className="w-4 h-4" />
-                <span>Upload Menu Photos</span>
               </button>
               {isRestaurantSelected && selectedDeleteCount > 0 && (
                 <button
@@ -1843,137 +1756,6 @@ export default function FoodsList() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isBulkUploadModalOpen} onOpenChange={(open) => {
-        if (!isBulkUploading) setIsBulkUploadModalOpen(open)
-      }}>
-        <DialogContent className="max-w-xl p-0 overflow-hidden">
-          <DialogHeader className="px-6 py-4 border-b border-slate-200 bg-slate-50">
-            <DialogTitle className="text-lg font-semibold text-slate-900">Bulk Menu Upload</DialogTitle>
-          </DialogHeader>
-          <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
-            {!bulkUploadResults ? (
-              <>
-                <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-start gap-4">
-                  <div className="bg-blue-100 p-2 rounded-lg shrink-0">
-                    <Download className="w-5 h-5 text-blue-600" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-semibold text-slate-900">Step 1: Download Template</p>
-                    <p className="text-xs text-slate-600 mt-1">Use the Excel template to add menu items in bulk.</p>
-                    <button
-                      type="button"
-                      onClick={handleDownloadBulkTemplate}
-                      className="mt-3 px-3 py-2 rounded-lg bg-white border border-blue-200 text-blue-700 text-sm font-medium hover:bg-blue-100"
-                    >
-                      Download Template
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-900">Step 2: Select Restaurant</label>
-                  <input
-                    type="text"
-                    placeholder="Search restaurant..."
-                    value={bulkUploadRestaurantSearch}
-                    onChange={(e) => setBulkUploadRestaurantSearch(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
-                  />
-                  <select
-                    value={bulkUploadRestaurantId}
-                    onChange={(e) => setBulkUploadRestaurantId(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
-                  >
-                    <option value="">Choose a restaurant</option>
-                    {filteredBulkUploadRestaurants.map((restaurant) => (
-                      <option key={restaurant.id} value={restaurant.id}>
-                        {restaurant.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-900">Step 3: Upload Excel File</label>
-                  <label
-                    className={`flex flex-col items-center justify-center w-full h-36 border-2 border-dashed rounded-xl cursor-pointer transition-colors ${
-                      bulkUploadFile ? "border-emerald-400 bg-emerald-50" : "border-slate-300 hover:border-emerald-400 hover:bg-emerald-50/30"
-                    }`}
-                  >
-                    <FileUp className={`w-8 h-8 mb-2 ${bulkUploadFile ? "text-emerald-500" : "text-slate-400"}`} />
-                    <span className="text-sm text-slate-600 px-4 text-center">
-                      {bulkUploadFile ? bulkUploadFile.name : "Click to select Excel file (.xlsx)"}
-                    </span>
-                    <input type="file" accept=".xlsx,.xls" onChange={onBulkFileChange} className="hidden" />
-                  </label>
-                </div>
-
-                <div className="flex justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsBulkUploadModalOpen(false)}
-                    disabled={isBulkUploading}
-                    className="px-4 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleBulkUpload}
-                    disabled={!bulkUploadRestaurantId || !bulkUploadFile || isBulkUploading}
-                    className="px-4 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-60 inline-flex items-center gap-2"
-                  >
-                    {isBulkUploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                    <span>{isBulkUploading ? "Uploading..." : "Start Bulk Upload"}</span>
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="space-y-5">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-4 text-center">
-                    <div className="text-2xl font-bold text-emerald-700">{bulkUploadResults.success || 0}</div>
-                    <div className="text-sm text-emerald-600">Successful</div>
-                  </div>
-                  <div className="rounded-xl bg-rose-50 border border-rose-100 p-4 text-center">
-                    <div className="text-2xl font-bold text-rose-700">{bulkUploadResults.failed || 0}</div>
-                    <div className="text-sm text-rose-600">Failed</div>
-                  </div>
-                </div>
-
-                {bulkUploadResults.errors?.length > 0 && (
-                  <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-sm font-semibold text-slate-700">
-                      Errors
-                    </div>
-                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
-                      {bulkUploadResults.errors.map((err, idx) => (
-                        <div key={`${err.row}-${idx}`} className="px-4 py-2 text-sm text-slate-700">
-                          <span className="font-medium">Row {err.row}:</span> {err.item ? `${err.item} - ` : ""}{err.error}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsBulkUploadModalOpen(false)
-                      setBulkUploadFile(null)
-                      setBulkUploadResults(null)
-                    }}
-                    className="px-4 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

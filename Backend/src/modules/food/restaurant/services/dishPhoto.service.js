@@ -106,6 +106,13 @@ export function __setPhotoDownloadForTests(fn) {
     download = fn || downloadImage;
 }
 
+/** Copies a picture an Excel sheet links to into our storage. Same address checks. */
+export async function storePhotoFromUrl(url, folder) {
+    const link = String(url).startsWith('//') ? `https:${url}` : String(url);
+    const jpeg = await sharp(await download(link)).rotate().jpeg({ quality: 92 }).toBuffer();
+    return (await saveImageBuffer(jpeg, folder, { mimeType: 'image/jpeg', originalname: 'dish.jpg' })).url;
+}
+
 // ── Searching ───────────────────────────────────────────────────────────────
 
 const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);

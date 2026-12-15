@@ -140,12 +140,16 @@ export async function generateBulkMenuTemplate() {
 }
 
 /**
- * Processes the uploaded bulk menu Excel file.
+ * Reads the template into rows, saving nothing: { items, parsingErrors,
+ * truncated }. Shared by the direct upload below and the reviewed import.
  */
-export async function processBulkMenuUpload(restaurantId, fileBuffer, options = {}) {
-    const approvalStatus = options.approvalStatus === 'approved' ? 'approved' : 'pending';
+export async function parseMenuSheet(fileBuffer) {
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(fileBuffer);
+    try {
+        await workbook.xlsx.load(fileBuffer);
+    } catch {
+        throw new ValidationError('This file could not be opened. Save it as an .xlsx file from the template and try again');
+    }
     const sheet = workbook.getWorksheet(1);
     if (!sheet) throw new ValidationError('Invalid Excel file: worksheet missing');
 
@@ -188,17 +192,11 @@ export async function processBulkMenuUpload(restaurantId, fileBuffer, options = 
             `Uploaded Excel is missing required column(s): ${missingHeaders.join(', ')}`,
         );
     }
-    if (!isId(restaurantId)) throw new ValidationError('Invalid restaurant id');
-    const restaurant = await prisma.foodRestaurant.findUnique({
-        where: { id: String(restaurantId) },
-        select: { id: true, zoneId: true, pureVegRestaurant: true },
-    });
-    if (!restaurant) throw new ValidationError('Restaurant not found');
-
     const items = [];
     const parsingErrors = [];
     const maxItems = 500;
     let rowCount = 0;
+    let truncated = false;
 
     const getNumericValue = (cell) => {
         if (!cell || cell.value === null || cell.value === undefined) return 0;
@@ -233,7 +231,10 @@ export async function processBulkMenuUpload(restaurantId, fileBuffer, options = 
 
     sheet.eachRow((row, rowNumber) => {
         if (rowNumber === 1) return; // Skip Header
-        if (rowCount >= maxItems) return;
+        if (rowCount >= maxItems) {
+            if (getTextValue(row.getCell(2))) truncated = true;
+            return;
+        }
 
         try {
             const data = {
@@ -291,6 +292,21 @@ export async function processBulkMenuUpload(restaurantId, fileBuffer, options = 
         throw new ValidationError('No valid items found in the Excel sheet');
     }
 
+    return { items, parsingErrors, truncated };
+}
+
+/**
+ * Processes the uploaded bulk menu Excel file.
+ */
+export async function processBulkMenuUpload(restaurantId, fileBuffer, options = {}) {
+    const approvalStatus = options.approvalStatus === 'approved' ? 'approved' : 'pending';
+    const { items, parsingErrors } = await parseMenuSheet(fileBuffer);
+    if (!isId(restaurantId)) throw new ValidationError('Invalid restaurant id');
+    const restaurant = await prisma.foodRestaurant.findUnique({
+        where: { id: String(restaurantId) },
+        select: { id: true, zoneId: true, pureVegRestaurant: true },
+    });
+    if (!restaurant) throw new ValidationError('Restaurant not found');
     return saveMenuRows(restaurant, items, { approvalStatus, parsingErrors });
 }
 

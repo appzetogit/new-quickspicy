@@ -849,28 +849,36 @@ export const adminAPI = {
       responseType: "blob",
       contextModule: "admin",
     }),
-  bulkUploadFoods: (restaurantId, file) => {
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("restaurantId", String(restaurantId));
-    return apiClient.post("/food/admin/foods/bulk-upload", formData, {
-      headers: { "Content-Type": "multipart/form-data" },
-      contextModule: "admin",
-    });
-  },
   bulkDeleteFoods: (body) =>
     apiClient.post("/food/admin/foods/bulk-delete", body ?? {}, {
       contextModule: "admin",
     }),
-  /** Menu upload by photo: read photos into a draft (Gemini can take a minute). */
-  scanMenuPhotos: (restaurantId, photos = []) => {
+  /**
+   * Bulk menu upload: read photos, or pages of one PDF, into a draft (Gemini
+   * can take a minute). options: fromPage, toPage, previousSection.
+   */
+  scanMenuPhotos: (restaurantId, photos = [], options = {}) => {
     const formData = new FormData();
     formData.append("restaurantId", String(restaurantId));
     photos.forEach((file) => formData.append("photos", file));
+    Object.entries(options).forEach(([key, value]) => {
+      if (value) formData.append(key, String(value));
+    });
     return apiClient.post("/food/admin/foods/menu-import/scan", formData, {
       headers: { "Content-Type": "multipart/form-data" },
       contextModule: "admin",
       timeout: 180000,
+    });
+  },
+  /** The Excel template, into the same draft. Nothing is saved. */
+  scanMenuSheet: (restaurantId, file) => {
+    const formData = new FormData();
+    formData.append("restaurantId", String(restaurantId));
+    formData.append("file", file);
+    return apiClient.post("/food/admin/foods/menu-import/sheet", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+      contextModule: "admin",
+      timeout: 60000,
     });
   },
   /** Real photos for up to 4 dishes of the draft; exclude = source pages already seen. */

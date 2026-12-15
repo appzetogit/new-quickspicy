@@ -1,5 +1,5 @@
 import { sendResponse } from '../../../../utils/response.js';
-import { scanMenuPhotos, saveMenuPhotoItems } from '../services/menuPhotoImport.service.js';
+import { scanMenuPhotos, scanMenuSheet, saveMenuPhotoItems } from '../services/menuPhotoImport.service.js';
 import { findDishPhotos, photoSources } from '../services/dishPhoto.service.js';
 
 /**
@@ -9,7 +9,7 @@ import { findDishPhotos, photoSources } from '../services/dishPhoto.service.js';
 
 export const scanRestaurantMenuPhotosController = async (req, res, next) => {
     try {
-        const data = await scanMenuPhotos(req.user?.userId, req.files);
+        const data = await scanMenuPhotos(req.user?.userId, req.files, { fromPage: req.body?.fromPage, toPage: req.body?.toPage, previousSection: req.body?.previousSection });
         return sendResponse(res, 200, `Read ${data.items.length} dish${data.items.length === 1 ? '' : 'es'} from the menu`, data);
     } catch (error) {
         next(error);
@@ -27,10 +27,22 @@ export const saveRestaurantMenuPhotosController = async (req, res, next) => {
 
 export const scanAdminMenuPhotosController = async (req, res, next) => {
     try {
-        const data = await scanMenuPhotos(req.body?.restaurantId, req.files);
+        const data = await scanMenuPhotos(req.body?.restaurantId, req.files, { fromPage: req.body?.fromPage, toPage: req.body?.toPage, previousSection: req.body?.previousSection });
         const sources = await photoSources();
         data.photoSearch = Boolean(sources.pexels || sources.serper);
         return sendResponse(res, 200, `Read ${data.items.length} dish${data.items.length === 1 ? '' : 'es'} from the menu`, data);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/** The Excel template, into the same draft as a photo. Nothing is saved. */
+export const scanAdminMenuSheetController = async (req, res, next) => {
+    try {
+        const data = await scanMenuSheet(req.body?.restaurantId, req.file);
+        const sources = await photoSources();
+        data.photoSearch = Boolean(sources.pexels || sources.serper);
+        return sendResponse(res, 200, `Read ${data.items.length} dish${data.items.length === 1 ? '' : 'es'} from the sheet`, data);
     } catch (error) {
         next(error);
     }
@@ -48,7 +60,7 @@ export const findAdminDishPhotosController = async (req, res, next) => {
 
 export const saveAdminMenuPhotosController = async (req, res, next) => {
     try {
-        const results = await saveMenuPhotoItems(req.body?.restaurantId, req.body?.items, { approvalStatus: 'approved', addons: req.body?.addons });
+        const results = await saveMenuPhotoItems(req.body?.restaurantId, req.body?.items, { approvalStatus: 'approved', addons: req.body?.addons, sheetImages: true });
         return sendResponse(res, 200, 'Menu saved', results);
     } catch (error) {
         next(error);

@@ -21,7 +21,7 @@ export const adminSidebarMenu = [
         icon: "Utensils",
         subItems: [
           { label: "Restaurant Foods List", path: "/admin/food/foods" },
-          { label: "Upload Menu Photos", path: "/admin/food/foods/menu-photos" },
+          { label: "Bulk Menu Upload", path: "/admin/food/foods/menu-photos" },
           { label: "Restaurant Addons List", path: "/admin/food/addons" },
         ],
       },
