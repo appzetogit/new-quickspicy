@@ -1,6 +1,7 @@
 import { prisma } from '../../../../config/prisma.js';
 import { getRedisClient } from '../../../../config/redis.js';
 import { findZoneForPoint } from '../../shared/zone.service.js';
+import { zoneForCustomer } from '../../shared/deliveryRadius.js';
 import { getServiceStatus } from '../../admin/services/businessSettings.service.js';
 
 const ACTIVE_ZONES_CACHE_KEY = 'zones:active:list:v1';
@@ -59,7 +60,13 @@ const toPublicZone = (zone) => ({
     createdAt: zone.createdAt,
 });
 
-/** GET /zones/detect?lat=..&lng=.. */
+/**
+ * GET /zones/detect?lat=..&lng=..
+ *
+ * For customers: in service means inside a zone, or within the delivery radius
+ * of a restaurant in one (matchedBy says which). ?exact=true asks only whether
+ * the point is inside a zone, for placing a restaurant on the map.
+ */
 export const detectZonePublicController = async (req, res, next) => {
     try {
         const lat = toFinite(req.query.lat);
@@ -76,7 +83,8 @@ export const detectZonePublicController = async (req, res, next) => {
         // and walk each ring edge-by-edge in Node, which also meant the answer
         // depended on zone insertion order when two zones overlapped —
         // findZoneForPoint returns the tightest match instead.
-        const match = await findZoneForPoint(lat, lng);
+        const exact = String(req.query.exact || '') === 'true';
+        const match = exact ? await findZoneForPoint(lat, lng) : await zoneForCustomer(lat, lng);
         const zone = match
             ? await prisma.foodZone.findUnique({ where: { id: match.id } })
             : null;
@@ -98,7 +106,9 @@ export const detectZonePublicController = async (req, res, next) => {
                 // zoneId is the tightest zone (a small zone when inside one);
                 // mainZoneId is the main zone the customer is in.
                 data: {
-                    status: 'IN_SERVICE', zoneId: zone.id, mainZoneId: zone.parentZoneId || zone.id, zone, ...pauseFields,
+                    status: 'IN_SERVICE', zoneId: zone.id, mainZoneId: zone.parentZoneId || zone.id, zone,
+                    matchedBy: match.byRadius ? 'delivery_radius' : 'zone',
+                    ...pauseFields,
                 },
             }
             : {
@@ -154,7 +164,7 @@ export const serviceStatusPublicController = async (req, res, next) => {
             const lat = toFinite(req.query.lat);
             const lng = toFinite(req.query.lng);
             if (lat !== null && lng !== null) {
-                zoneId = (await findZoneForPoint(lat, lng))?.id || null;
+                zoneId = (await zoneForCustomer(lat, lng))?.id || null;
             }
         }
         const status = await getServiceStatus(zoneId ? [zoneId] : []);

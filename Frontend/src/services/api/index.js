@@ -3251,10 +3251,10 @@ export const userAPI = {
 };
 export const locationAPI = createStubAPI();
 export const zoneAPI = {
-  /** Public: detect active service zone for a lat/lng point. */
-  detectZone: (lat, lng) =>
+  /** Public: the customer's service zone at a point. { exact: true }: only if the point is inside a zone (placing a restaurant). */
+  detectZone: (lat, lng, { exact = false } = {}) =>
     apiClient.get("/food/zones/detect", {
-      params: { lat, lng },
+      params: { lat, lng, ...(exact ? { exact: true } : {}) },
     }),
   /** Public: list active zones (for onboarding dropdowns). */
   getPublicZones: (params = {}, config = {}) =>

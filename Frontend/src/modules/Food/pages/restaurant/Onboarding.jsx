@@ -857,7 +857,7 @@ function RestaurantOnboardingForm() {
         message: "Detecting service zone for this location...",
         zoneName: "",
       })
-      const res = await zoneAPI.detectZone(latitude, longitude)
+      const res = await zoneAPI.detectZone(latitude, longitude, { exact: true })
       const payload = res?.data?.data
       const isInService = payload?.status === "IN_SERVICE" && !!payload?.zoneId
       const detectedZoneId = String(payload?.zoneId || "")

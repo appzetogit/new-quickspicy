@@ -6,7 +6,7 @@ import {
     restaurantLink,
     slugifyRestaurantName,
 } from '../../shared/restaurantSlug.js';
-import { findZoneForPoint } from '../../shared/zone.service.js';
+import { zoneForCustomer } from '../../shared/deliveryRadius.js';
 import { attachOutletTimingsToRestaurants } from '../../restaurant/services/outletTimings.service.js';
 import { withOpenStatus } from '../../restaurant/helpers/restaurantAvailability.helper.js';
 import { withMainZones } from '../../shared/zoneHierarchy.js';
@@ -154,7 +154,7 @@ export const withoutOfflineRestaurants = async (banners = []) => {
 
 /**
  * The zone a public banner request is for: the zoneId the app sent, else the
- * zone the lat/lng falls in. Null when the location is in no zone; undefined
+ * customer's zone at that lat/lng. Null when the location is in no zone; undefined
  * when the request said nothing about where the customer is.
  */
 export const resolveBannerZoneId = async ({ zoneId, lat, lng } = {}) => {
@@ -165,7 +165,7 @@ export const resolveBannerZoneId = async ({ zoneId, lat, lng } = {}) => {
     const latitude = Number(lat);
     const longitude = Number(lng);
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-    const zone = await findZoneForPoint(latitude, longitude);
+    const zone = await zoneForCustomer(latitude, longitude);
     return zone?.id ? withMainZones([zone.id]) : null;
 };
 

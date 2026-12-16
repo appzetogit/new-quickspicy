@@ -37,7 +37,7 @@ import {
 } from '../../orders/helpers/razorpay.helper.js';
 // One rule decides who a restaurant is visible to and who it will accept an
 // order from, so the feed reads it from the same place order pricing does.
-import { restaurantsInReach, outOfRangeMessage } from '../../shared/deliveryRadius.js';
+import { restaurantsInReach, outOfRangeMessage, zoneForCustomer } from '../../shared/deliveryRadius.js';
 import {
     checkSchedule,
     normalizeDiscountType,
@@ -2316,7 +2316,7 @@ export const listPublicOffers = async (query = {}) => {
         }
         if (!listZoneId && isId(query.zoneId)) listZoneId = String(query.zoneId);
         if (!listZoneId && query.lat != null && query.lng != null) {
-            listZoneId = (await findZoneForPoint(query.lat, query.lng).catch(() => null))?.id || null;
+            listZoneId = (await zoneForCustomer(query.lat, query.lng).catch(() => null))?.id || null;
         }
     }
     const listCityId = listZoneId ? (await cityIdsOfZones([listZoneId])).get(listZoneId) || null : null;

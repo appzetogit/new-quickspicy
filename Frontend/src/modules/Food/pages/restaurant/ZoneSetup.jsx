@@ -217,7 +217,7 @@ export default function ZoneSetup() {
     }
 
     try {
-      const response = await zoneAPI.detectZone(lat, lng)
+      const response = await zoneAPI.detectZone(lat, lng, { exact: true })
       const payload = response?.data?.data
       const isInService = payload?.status === "IN_SERVICE" && !!payload?.zoneId
       if (isInService) {

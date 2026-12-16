@@ -160,6 +160,47 @@ function deliveryLimitKm(restaurant, serviceable, radius) {
     return limits.length ? Math.min(...limits) : null;
 }
 
+/**
+ * The zone a customer at this point belongs to: the zone they stand in, else
+ * the zone of the nearest restaurant whose delivery radius reaches them.
+ *
+ * The apps show no restaurants at all to a customer in no zone, so someone just
+ * past a zone's edge saw nothing while restaurants round the corner delivered
+ * to them. The delivery radius decides now, however small the zone is drawn.
+ *
+ * Only a restaurant with a real limit (its own radius, the platform's or the
+ * fee bands) counts: with none set, "reaches" would be true a city away.
+ *
+ * For customers only. Where a restaurant or a rider belongs is still
+ * findZoneForPoint: inside the boundary or not.
+ *
+ * @returns {Promise<{ id: string, name: string, zoneName: string|null, byRadius: boolean } | null>}
+ */
+export async function zoneForCustomer(lat, lng) {
+    const inside = await findZoneForPoint(lat, lng);
+    if (inside) return { ...inside, byRadius: false };
+
+    const [serviceable, radius] = await Promise.all([loadServiceableRadii(), loadRadiusSettings()]);
+    const boundKm = Math.min(serviceable.widestKm ?? Infinity, radius.outerBoundKm ?? Infinity);
+    // Nearest first.
+    const near = await restaurantsNearPoint(lat, lng, Number.isFinite(boundKm) ? boundKm : UNCONFIGURED_REACH_KM);
+    const zoneIds = [...new Set(near
+        .filter((row) => {
+            const limitKm = deliveryLimitKm(row, serviceable, radius);
+            return row.zoneId && limitKm !== null && row.distanceInKm <= limitKm;
+        })
+        .map((row) => row.zoneId))];
+    if (!zoneIds.length) return null;
+
+    const zones = await prisma.foodZone.findMany({
+        where: { id: { in: zoneIds }, isActive: true },
+        select: { id: true, name: true, zoneName: true },
+    });
+    const byId = new Map(zones.map((z) => [z.id, z]));
+    const zone = zoneIds.map((id) => byId.get(id)).find(Boolean);
+    return zone ? { ...zone, byRadius: true } : null;
+}
+
 /** "You're 7.2 km away; Biryani House delivers within 5 km." */
 export function outOfRangeMessage({ restaurantName, distanceKm, limitKm }) {
     const name = restaurantName || 'This restaurant';
@@ -171,12 +212,12 @@ export function outOfRangeMessage({ restaurantName, distanceKm, limitKm }) {
  * Restaurants of the customer's zone that cannot deliver to them, for apps
  * that list them greyed out (?includeOutOfRange=true).
  *
- * Only the zone the point falls in: the rest of the platform stays hidden, as
- * before. Restaurants with no coordinates are skipped (no distance to show),
+ * Only the customer's own zone (zoneForCustomer): the rest of the platform
+ * stays hidden, as before. Restaurants with no coordinates are skipped (no distance to show),
  * and so is one that is in range but was left out by the app's own radiusKm.
  */
 async function addZoneOutOfRange({ latitude, longitude, distanceById, outOfRangeById, serviceable, radius }) {
-    const zone = await findZoneForPoint(latitude, longitude);
+    const zone = await zoneForCustomer(latitude, longitude);
     if (!zone) return;
     const rows = await prisma.foodRestaurant.findMany({
         where: { zoneId: zone.id, status: 'approved', latitude: { not: null }, longitude: { not: null } },

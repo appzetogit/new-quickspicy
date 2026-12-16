@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { prisma } from '../../../config/prisma.js';
 import { testPatch } from '../../../utils/testGeo.js';
 import { uniquePhone } from '../../../utils/testIds.js';
-import { deliverabilityOfRestaurant, outOfRangeMessage } from './deliveryRadius.js';
+import { deliverabilityOfRestaurant, outOfRangeMessage, zoneForCustomer } from './deliveryRadius.js';
+import { detectZonePublicController, serviceStatusPublicController } from '../landing/controllers/zonePublic.controller.js';
+import { resolveBannerZoneId } from '../landing/services/bannerRestaurant.service.js';
 import { listApprovedRestaurants } from '../restaurant/services/restaurant.service.js';
 import { searchUnified } from '../search/services/search.service.js';
 import { searchDishRestaurants } from '../search/services/dishSearch.service.js';
@@ -109,10 +111,55 @@ test('with the flag, the zone\'s out-of-range restaurants come after, flagged wi
     assert.ok(lastIn < firstOut, 'deliverable first');
 });
 
-test('a customer outside every zone sees only what delivers, even with the flag', async () => {
+const ask = async (controller, query) => {
+    let body;
+    const res = { status: () => res, json: (b) => { body = b; return res; } };
+    await controller({ query }, res, (err) => { throw err; });
+    return body.data;
+};
+
+test('a customer no restaurant reaches is out of service and sees nothing', async () => {
     const outside = { lat: AREA.lat + 0.25, lng: AREA.lng };
+    assert.equal(await zoneForCustomer(outside.lat, outside.lng), null);
+    assert.equal((await ask(detectZonePublicController, outside)).status, 'OUT_OF_SERVICE');
     const { restaurants } = await listApprovedRestaurants({ ...outside, includeOutOfRange: 'true', limit: 1000 });
-    assert.ok(mine(restaurants).every((r) => r.isDeliverable === true));
+    assert.deepEqual(mine(restaurants), []);
+});
+
+test('a customer outside the zone but inside a delivery radius is served, however small the zone', async () => {
+    const full = made.zone.coordinates;
+    // Shrink the zone to a few streets around the near restaurant.
+    const d = 0.002;
+    await prisma.foodZone.update({
+        where: { id: made.zone.id },
+        data: {
+            coordinates: [[-d, -d], [-d, d], [d, d], [d, -d]].map(([a, b]) => ({ latitude: AREA.lat + a, longitude: AREA.lng + b })),
+        },
+    });
+    try {
+        const inService = await ask(detectZonePublicController, customer);
+        assert.deepEqual(
+            [inService.status, inService.zoneId, inService.matchedBy],
+            ['IN_SERVICE', made.zone.id, 'delivery_radius'],
+        );
+        assert.equal((await ask(serviceStatusPublicController, customer)).zoneId, made.zone.id);
+        assert.ok((await resolveBannerZoneId(customer)).includes(made.zone.id));
+
+        // All of that zone's restaurants, the ones too far away flagged.
+        const { restaurants } = await listApprovedRestaurants({ ...customer, includeOutOfRange: 'true', limit: 1000 });
+        const flags = new Map(mine(restaurants).map((r) => [r.id, r.isDeliverable]));
+        assert.deepEqual([flags.get(near.id), flags.get(ownRadius.id), flags.get(pastBands.id)], [true, false, false]);
+
+        // Placing a restaurant still needs a point inside the boundary.
+        assert.equal((await ask(detectZonePublicController, { ...customer, exact: 'true' })).status, 'OUT_OF_SERVICE');
+
+        // A switched-off zone serves nobody.
+        await prisma.foodZone.update({ where: { id: made.zone.id }, data: { isActive: false } });
+        assert.equal(await zoneForCustomer(customer.lat, customer.lng), null);
+    } finally {
+        await prisma.foodZone.update({ where: { id: made.zone.id }, data: { coordinates: full, isActive: true } });
+    }
+    assert.equal((await ask(detectZonePublicController, customer)).matchedBy, 'zone');
 });
 
 test('the restaurant page answers for one restaurant', async () => {
