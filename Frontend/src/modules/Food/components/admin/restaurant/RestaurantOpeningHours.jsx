@@ -18,7 +18,7 @@ import { Loader2, Plus, Trash2 } from "lucide-react"
 // simply not found, and saving one would reset every day to the defaults.
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 const label = (d) => d
-const MAX_SLOTS = 4
+const MAX_SLOTS = 3 // the server keeps no more than this
 
 const emptyDay = () => ({ isOpen: true, slots: [{ openingTime: "09:00", closingTime: "22:00" }] })
 

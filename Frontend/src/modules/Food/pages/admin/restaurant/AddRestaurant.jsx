@@ -9,6 +9,7 @@ import { Button } from "@food/components/ui/button"
 import { adminAPI, uploadAPI, zoneAPI } from "@food/api"
 import { toast } from "sonner"
 import CuisinePicker from "@food/components/admin/restaurant/CuisinePicker"
+import TimeSlots, { timeSlotsProblem } from "@food/components/admin/restaurant/TimeSlots"
 import LocationPinMap from "@food/components/admin/restaurant/LocationPinMap"
 import { PlaceAutocomplete } from "@food/utils/placesNew"
 import { HighlightBadgeMultiSelect } from "@food/components/admin/restaurant/HighlightBadges"
@@ -34,14 +35,8 @@ const sanitizeGst = (value = "") => value.toUpperCase().replace(/[^A-Z0-9]/g, ""
 const normalizeName = (value = "") => value.replace(/\s+/g, " ").trimStart()
 const hasLetters = (value = "") => /[A-Za-z]/.test(value)
 const getTodayLocalYMD = () => new Date().toISOString().split("T")[0]
-const timeStringToMinutes = (value = "") => {
-  const raw = String(value || "").trim()
-  if (!/^\d{2}:\d{2}$/.test(raw)) return null
-  const [hours, minutes] = raw.split(":").map(Number)
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null
-  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null
-  return hours * 60 + minutes
-}
+// The first slot is openingTime/closingTime, so a draft saved before slots still opens.
+const slotsOf = (step2) => [{ open: step2.openingTime || "", close: step2.closingTime || "" }, ...(step2.extraSlots || [])]
 const getStoredFileLabel = (value) => {
   if (!value) return ""
   if (value instanceof File) return value.name
@@ -195,6 +190,7 @@ export default function AddRestaurant() {
     estimatedDeliveryTime: "",
     openingTime: "",
     closingTime: "",
+    extraSlots: [], // [{ open, close }], after the first
     openDays: [],
     highlightBadges: [],
     packagingCharge: "",
@@ -519,15 +515,8 @@ export default function AddRestaurant() {
     if (!step2.profileImage) errors.push("Restaurant profile image is required")
     if (!step2.cuisines || step2.cuisines.length === 0) errors.push("Please select at least one cuisine")
     if (!step2.estimatedDeliveryTime?.trim()) errors.push("Estimated delivery time is required")
-    if (!step2.openingTime?.trim()) errors.push("Opening time is required")
-    if (!step2.closingTime?.trim()) errors.push("Closing time is required")
-    const openingMinutes = timeStringToMinutes(step2.openingTime)
-    const closingMinutes = timeStringToMinutes(step2.closingTime)
-    if (openingMinutes !== null && closingMinutes !== null) {
-      if (openingMinutes === closingMinutes) {
-        errors.push("Opening time and closing time cannot be same")
-      }
-    }
+    const slotProblem = timeSlotsProblem(slotsOf(step2))
+    if (slotProblem) errors.push(slotProblem)
     if (!step2.openDays || step2.openDays.length === 0) errors.push("Please select at least one open day")
     const radius = String(step2.deliveryRadiusKm ?? "").trim()
     if (radius !== "" && !(Number(radius) > 0)) {
@@ -689,6 +678,7 @@ export default function AddRestaurant() {
         estimatedDeliveryTime: step2.estimatedDeliveryTime,
         openingTime: step2.openingTime,
         closingTime: step2.closingTime,
+        timeSlots: slotsOf(step2),
         openDays: step2.openDays,
         // Every tag, in order (an old draft may still hold a single one).
         highlightBadges: Array.isArray(step2.highlightBadges)
@@ -1372,56 +1362,10 @@ export default function AddRestaurant() {
           </p>
         </div>
 
-        <div className="space-y-3">
-          <Label className="text-xs text-gray-700">Outlet timings*</Label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <Label className="text-xs text-gray-700 mb-1 block">Opening time</Label>
-              <Input
-                type="time"
-                value={step2.openingTime || ""}
-                onChange={(e) => {
-                  const nextOpening = e.target.value
-                  const closingMinutes = timeStringToMinutes(step2.closingTime)
-                  const openingMinutes = timeStringToMinutes(nextOpening)
-                  if (openingMinutes !== null && closingMinutes !== null) {
-                    if (openingMinutes === closingMinutes) {
-                      toast.error("Opening time and closing time cannot be same")
-                    }
-                  }
-                  setStep2({ ...step2, openingTime: nextOpening })
-                }}
-                autoComplete="off"
-                className="bg-white text-sm"
-              />
-            </div>
-            <div>
-              <Label className="text-xs text-gray-700 mb-1 block">Closing time</Label>
-              <Input
-                type="time"
-                value={step2.closingTime || ""}
-                onChange={(e) => {
-                  const nextClosing = e.target.value
-                  const openingMinutes = timeStringToMinutes(step2.openingTime)
-                  const closingMinutes = timeStringToMinutes(nextClosing)
-                  if (openingMinutes !== null && closingMinutes !== null) {
-                    if (openingMinutes === closingMinutes) {
-                      toast.error("Opening time and closing time cannot be same")
-                    }
-                  }
-                  setStep2({ ...step2, closingTime: nextClosing })
-                }}
-                autoComplete="off"
-                className="bg-white text-sm"
-              />
-              {timeStringToMinutes(step2.closingTime) !== null &&
-              timeStringToMinutes(step2.openingTime) !== null &&
-              timeStringToMinutes(step2.closingTime) < timeStringToMinutes(step2.openingTime) && (
-                <p className="mt-1 text-xs text-slate-500">Closes the next day (open past midnight).</p>
-              )}
-            </div>
-          </div>
-        </div>
+        <TimeSlots
+          slots={slotsOf(step2)}
+          onChange={([first, ...extraSlots]) => setStep2((prev) => ({ ...prev, openingTime: first.open, closingTime: first.close, extraSlots }))}
+        />
 
         <div>
           <Label className="text-xs text-gray-700">Estimated delivery time*</Label>

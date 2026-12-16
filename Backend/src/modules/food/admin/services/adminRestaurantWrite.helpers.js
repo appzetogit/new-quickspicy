@@ -1,4 +1,5 @@
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { MAX_SLOTS_PER_DAY, slotsOverlap } from '../../restaurant/helpers/daySlots.helper.js';
 
 /**
  * Shared parsing for the admin restaurant write paths.
@@ -78,6 +79,31 @@ export const validateOpeningClosingTimes = (openingTime, closingTime) => {
     // A closing time earlier than the opening time is the next day: 4 PM to
     // 2 AM is a late-night restaurant, not a mistake. The open-now check in
     // restaurantAvailability.helper.js already handles windows past midnight.
+};
+
+/**
+ * The opening hours given for a new restaurant, as windows in opening order:
+ * `timeSlots` ([{ open, close }], e.g. lunch and dinner) or the single pair.
+ */
+export const readTimeSlots = (body = {}) => {
+    if (!Array.isArray(body.timeSlots) || !body.timeSlots.length) {
+        const open = normalizeRestaurantTime(body.openingTime) || '09:00';
+        const close = normalizeRestaurantTime(body.closingTime) || '22:00';
+        validateOpeningClosingTimes(open, close);
+        return [{ open, close }];
+    }
+    if (body.timeSlots.length > MAX_SLOTS_PER_DAY) {
+        throw new ValidationError(`A day can have up to ${MAX_SLOTS_PER_DAY} time slots`);
+    }
+    const slots = body.timeSlots.map((slot) => {
+        const open = normalizeRestaurantTime(slot?.open);
+        const close = normalizeRestaurantTime(slot?.close);
+        if (!open || !close) throw new ValidationError('Every time slot needs an opening and a closing time');
+        validateOpeningClosingTimes(open, close);
+        return { open, close };
+    });
+    if (slotsOverlap(slots)) throw new ValidationError('Time slots cannot overlap');
+    return slots.sort((a, b) => timeToMinutes(a.open) - timeToMinutes(b.open));
 };
 
 export const normalizeDayName = (value) => {

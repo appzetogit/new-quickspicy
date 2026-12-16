@@ -87,6 +87,18 @@ export const isWithinAnySlot = (slots, nowMinutes) => {
     });
 };
 
+/** Do two of a day's windows overlap? Touching (3 PM to 3 PM) is fine; one past midnight counts into the morning. */
+export const slotsOverlap = (slots) => {
+    const ranges = slots.map(({ open, close }) => {
+        const from = parseTimeToMinutes(open);
+        const to = parseTimeToMinutes(close);
+        return [from, to > from ? to : to + 1440];
+    });
+    return ranges.some(([a1, a2], i) =>
+        ranges.slice(i + 1).some(([b1, b2]) =>
+            [-1440, 0, 1440].some((shift) => a1 < b2 + shift && b1 + shift < a2)));
+};
+
 /**
  * Put a day into the stored shape.
  *

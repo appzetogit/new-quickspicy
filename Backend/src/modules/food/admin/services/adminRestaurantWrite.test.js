@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { prisma } from '../../../../config/prisma.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
+import { getOutletScheduleStatus } from '../../restaurant/helpers/restaurantAvailability.helper.js';
+import { attachOutletTimingsToRestaurants } from '../../restaurant/services/outletTimings.service.js';
 import { createRestaurantByAdmin, updateRestaurantById } from './adminRestaurantWrite.service.js';
 
 /**
@@ -56,6 +58,48 @@ test('an admin-created restaurant is approved and open', async () => {
     assert.ok(timings, 'timings exist from the start');
     assert.equal(timings.timings.length, 7);
     assert.ok(timings.timings.every((t) => t.openingTime === '10:00' || !t.isOpen));
+});
+
+test('a restaurant can be created with lunch and dinner hours', async () => {
+    const r = await track(baseBody({
+        openDays: ['Mon', 'Tue'],
+        // Out of order, and dinner runs past midnight.
+        timeSlots: [{ open: '19:00', close: '01:00' }, { open: '11:00', close: '15:00' }],
+    }));
+    const both = [{ open: '11:00', close: '15:00' }, { open: '19:00', close: '01:00' }];
+    assert.deepEqual([r.openingTime, r.closingTime], ['11:00', '15:00']);
+
+    const read = async () => (await prisma.foodRestaurantOutletTimings.findUnique({ where: { restaurantId: r.id } })).timings;
+    const monday = (await read()).find((t) => t.day === 'Monday');
+    assert.deepEqual(monday.slots, both);
+    assert.equal(monday.openingTime, '11:00');
+    const sunday = (await read()).find((t) => t.day === 'Sunday');
+    assert.deepEqual([sunday.isOpen, sunday.slots], [false, []]);
+
+    // What ordering reads: shut in the afternoon, open for dinner and after midnight.
+    const [withHours] = await attachOutletTimingsToRestaurants([{ ...r, isAcceptingOrders: true }]);
+    const openAt = (ist) => getOutletScheduleStatus(withHours, new Date(`${ist}:00+05:30`)).isOpen;
+    assert.deepEqual(
+        ['2026-12-14T12:00', '2026-12-14T17:00', '2026-12-14T20:00', '2026-12-15T00:30', '2026-12-16T12:00'].map(openAt),
+        [true, false, true, true, false],
+    );
+
+    // Saving something else on the edit page leaves the slots alone.
+    await updateRestaurantById(r.id, { ownerName: 'New Name', openingTime: '11:00', closingTime: '15:00' });
+    assert.deepEqual((await read()).find((t) => t.day === 'Monday').slots, both);
+});
+
+test('time slots that make no sense are refused', async () => {
+    const tryWith = (...pairs) => () =>
+        createRestaurantByAdmin(baseBody({ timeSlots: pairs.map(([open, close]) => ({ open, close })) }));
+    await assert.rejects(tryWith(['11:00', '15:00'], ['14:00', '22:00']), /overlap/);
+    await assert.rejects(tryWith(['01:00', '10:00'], ['19:00', '02:00']), /overlap/);
+    await assert.rejects(tryWith(['11:00', '15:00'], ['19:00', '']), /needs an opening and a closing/);
+    await assert.rejects(tryWith(['11:00', '15:00'], ['19:00', '19:00']), /cannot be same/);
+    await assert.rejects(tryWith(['06:00', '07:00'], ['08:00', '09:00'], ['10:00', '11:00'], ['12:00', '13:00']), /up to 3/);
+    // Back to back is allowed.
+    const r = await track(baseBody({ timeSlots: [{ open: '11:00', close: '15:00' }, { open: '15:00', close: '22:00' }] }));
+    assert.equal(r.openingTime, '11:00');
 });
 
 test('opening hours default when not supplied', async () => {

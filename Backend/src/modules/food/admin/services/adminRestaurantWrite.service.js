@@ -12,6 +12,7 @@ import {
     toDeliveryRadiusKm,
     toFreeDeliveryAbove,
     toPackagingCharge,
+    readTimeSlots,
     validateOpeningClosingTimes,
 } from './adminRestaurantWrite.helpers.js';
 import { resolveBadgeWrite } from './highlightBadge.service.js';
@@ -126,7 +127,7 @@ const ZONE_DETAIL = {
  *
  * A day the restaurant has already closed stays closed — only the hours move.
  */
-const syncOutletTimings = async (tx, restaurant) => {
+const syncOutletTimings = async (tx, restaurant, slots) => {
     const openingTime = normalizeRestaurantTime(restaurant?.openingTime) || '09:00';
     const closingTime = normalizeRestaurantTime(restaurant?.closingTime) || '22:00';
 
@@ -149,6 +150,7 @@ const syncOutletTimings = async (tx, restaurant) => {
             isOpen,
             openingTime: isOpen ? openingTime : '',
             closingTime: isOpen ? closingTime : '',
+            ...(slots ? { slots: isOpen ? slots : [] } : {}),
         };
     });
 
@@ -365,9 +367,9 @@ export async function createRestaurantByAdmin(body = {}) {
         throw new ValidationError('Owner phone or primary contact number is required');
     }
 
-    const openingTime = normalizeRestaurantTime(body.openingTime) || '09:00';
-    const closingTime = normalizeRestaurantTime(body.closingTime) || '22:00';
-    validateOpeningClosingTimes(openingTime, closingTime);
+    // The restaurant row keeps the first window; the timings row has them all.
+    const timeSlots = readTimeSlots(body);
+    const { open: openingTime, close: closingTime } = timeSlots[0];
 
     let zoneId = null;
     if (body.zoneId !== undefined) {
@@ -494,7 +496,7 @@ export async function createRestaurantByAdmin(body = {}) {
         // Seeded in the same transaction: a restaurant with no timings row
         // reads as closed every day, so an approved outlet could never take an
         // order.
-        await syncOutletTimings(tx, row);
+        await syncOutletTimings(tx, row, timeSlots);
         return row;
     });
 

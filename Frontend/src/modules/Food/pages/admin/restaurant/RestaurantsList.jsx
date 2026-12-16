@@ -2061,6 +2061,8 @@ export default function RestaurantsList() {
                         isOpen,
                         openingTime: isOpen ? dayData.openingTime || "" : "",
                         closingTime: isOpen ? dayData.closingTime || "" : "",
+                        // Every window of the day (lunch and dinner), not only the first.
+                        windows: isOpen && Array.isArray(dayData.slots) ? dayData.slots : [],
                       }
                     })
                     .filter(Boolean)
@@ -2262,7 +2264,9 @@ export default function RestaurantsList() {
                                   <span className="text-slate-600 font-medium">{slot.day}</span>
                                   <span className="text-slate-900">
                                     {slot.isOpen
-                                      ? `${formatTime12Hour(slot.openingTime)} – ${formatTime12Hour(slot.closingTime)}`
+                                      ? (slot.windows.length ? slot.windows : [{ open: slot.openingTime, close: slot.closingTime }])
+                                        .map((w) => `${formatTime12Hour(w.open)} – ${formatTime12Hour(w.close)}`)
+                                        .join(", ")
                                       : "Closed"}
                                   </span>
                                 </div>
