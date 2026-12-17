@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, Download, FileSpreadsheet, FileText, Loader2, Pencil, Search } from "lucide-react"
+import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, Download, FileSpreadsheet, FileText, FileType, Loader2, Pencil, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { adminAPI, uploadAPI } from "@food/api"
 import AddonsTable from "./menuImport/AddonsTable"
@@ -32,8 +32,15 @@ const ADDON_BATCH = 100
 const KINDS = [
   { id: "image", label: "Photos", icon: Camera, accept: "image/*,.heic,.heif", maxMb: 10 },
   { id: "pdf", label: "PDF", icon: FileText, accept: ".pdf,application/pdf", maxMb: 14 },
+  { id: "word", label: "Word", icon: FileType, accept: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document", maxMb: 14 },
   { id: "excel", label: "Excel", icon: FileSpreadsheet, accept: ".xlsx", maxMb: 10 },
 ]
+/** The one file a PDF, Word or Excel upload takes: its name test and what to say otherwise. */
+const ONE_FILE = {
+  pdf: [/\.pdf$/i, "Choose a PDF file"],
+  word: [/\.docx$/i, "Choose a Word file (.docx)"],
+  excel: [/\.xlsx$/i, "Choose an .xlsx file, made from the template"],
+}
 const TYPE_TAG = { Veg: "bg-emerald-50 text-emerald-700", Egg: "bg-amber-50 text-amber-700", "Non-Veg": "bg-red-50 text-red-700" }
 
 const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase()
@@ -219,7 +226,9 @@ export default function MenuPhotoImport() {
     }
     const file = picked[0]
     if (!file) return
-    if (!(kind === "pdf" ? /\.pdf$/i : /\.xlsx$/i).test(file.name)) return toast.error(kind === "pdf" ? "Choose a PDF file" : "Choose an .xlsx file, made from the template")
+    if (kind === "word" && /\.doc$/i.test(file.name)) return toast.error("Old .doc files cannot be read. Open it in Word and save as .docx or PDF")
+    const [pattern, wrongFile] = ONE_FILE[kind]
+    if (!pattern.test(file.name)) return toast.error(wrongFile)
     if (file.size > maxMb * 1024 * 1024) return toast.error(`The file is over ${maxMb} MB`)
     setFiles([{ file, url: "" }])
   }
@@ -430,6 +439,16 @@ export default function MenuPhotoImport() {
   const toCheck = chosen.filter((it) => it.photo?.needsLicenceCheck).length
   const editItem = items.find((it) => it.key === editing)
 
+  /** Takes a dish out of this import; add-ons placed on it by name let go of it. */
+  const removeItem = (it) => {
+    setDraft((d) => ({
+      ...d,
+      items: d.items.filter((x) => x.key !== it.key),
+      addons: d.items.some((x) => x.key !== it.key && x.name === it.name) ? d.addons : d.addons.map((a) => ({ ...a, dishes: a.dishes.filter((n) => n !== it.name) })),
+    }))
+    if (editing === it.key) setEditing(null)
+  }
+
   const tickShown = (include) => {
     const keys = new Set(shown.map((it) => it.key))
     setDraft((d) => ({ ...d, items: d.items.map((it) => (keys.has(it.key) ? { ...it, include } : it)) }))
@@ -558,7 +577,7 @@ export default function MenuPhotoImport() {
         </button>
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Bulk menu upload</h1>
-          <p className="text-sm text-slate-500">Photos, a PDF or an Excel sheet are read into dishes. Check them, then import.</p>
+          <p className="text-sm text-slate-500">Photos, a PDF, a Word file or an Excel sheet are read into dishes. Check them, then import.</p>
         </div>
       </div>
 
@@ -616,7 +635,7 @@ export default function MenuPhotoImport() {
               {(kind === "image" ? files.length < MAX_PHOTOS : !files.length) && (
                 <label className="flex h-32 w-56 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 px-3 text-center text-xs text-slate-500 focus-within:border-violet-500 hover:border-violet-400 hover:text-violet-600">
                   <kindInfo.icon className="h-5 w-5" />
-                  {kind === "image" ? "Add photos of the menu" : kind === "pdf" ? "Choose the menu PDF" : "Choose the filled template (.xlsx)"}
+                  {{ image: "Add photos of the menu", pdf: "Choose the menu PDF", word: "Choose the menu Word file (.docx)", excel: "Choose the filled template (.xlsx)" }[kind]}
                   <input type="file" accept={kindInfo.accept} multiple={kind === "image"} className="sr-only" onChange={(e) => { void addFiles(e.target.files); e.target.value = "" }} />
                 </label>
               )}
@@ -628,7 +647,7 @@ export default function MenuPhotoImport() {
               </p>
             ) : (
               <p className="text-xs text-slate-500">
-                {kind === "image" ? `Up to ${MAX_PHOTOS} photos, straight on and in good light. They are` : "One PDF, up to 40 pages and 14 MB. It is"} sent to Google Gemini to be read and not kept.
+                {{ image: `Up to ${MAX_PHOTOS} photos, straight on and in good light. They are`, pdf: "One PDF, up to 40 pages and 14 MB. It is", word: "One Word file (.docx), up to 14 MB. Its text, or its pictures if it is only pictures, is" }[kind]} sent to Google Gemini to be read and not kept.
               </p>
             )}
           </div>
@@ -643,7 +662,7 @@ export default function MenuPhotoImport() {
       {step === "reading" && (
         <ProgressScreen
           title="Extracting menu items... hold tight"
-          detail={kind === "excel" ? "Reading the sheet" : `${progress.done} of ${plural(progress.total, pageWord)} read, ${plural(progress.found, "dish")} found`}
+          detail={kind === "excel" ? "Reading the sheet" : kind === "word" ? "Reading the Word file" : `${progress.done} of ${plural(progress.total, pageWord)} read, ${plural(progress.found, "dish")} found`}
           done={progress.done}
           total={progress.total}
           onStop={cancelReading}
@@ -759,9 +778,14 @@ export default function MenuPhotoImport() {
                     {it.existingFoodId && <p className="text-[11px] text-blue-600">Already on the menu: importing updates it</p>}
                     {bad && <p className="text-[11px] font-medium text-red-700">{bad}</p>}
                     {(it.issues || []).filter((x) => x !== "No price read" && !x.startsWith("Pure veg")).map((issue) => <p key={issue} className="text-[11px] text-amber-700">{issue}</p>)}
-                    <button type="button" onClick={() => setEditing(it.key)} className="flex items-center gap-1 text-xs font-medium text-violet-700 hover:underline" aria-label={`Edit ${it.name}`}>
-                      <Pencil className="h-3 w-3" /> Edit
-                    </button>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button type="button" onClick={() => removeItem(it)} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${it.name} from this import`} title="Remove from this import">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button type="button" onClick={() => setEditing(it.key)} className="flex items-center gap-1 rounded bg-violet-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-violet-700" aria-label={`Edit ${it.name}`}>
+                        <Pencil className="h-3 w-3" /> Edit
+                      </button>
+                    </div>
                   </div>
                 </article>
               )
