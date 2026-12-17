@@ -10,6 +10,7 @@ import { storePhotoFromUrl } from './dishPhoto.service.js';
 import { countPdfPages } from './menuPdf.util.js';
 import { isDocx, isOldWord, readDocx } from './menuDocx.util.js';
 import { importRestaurantAddons } from './restaurantAddon.service.js';
+import { normalizeFoodVideo } from '../../admin/services/foodImages.util.js';
 
 /**
  * Menu upload by photo (client list #48).
@@ -523,11 +524,54 @@ const imageCreditOf = (raw, image) => {
     };
 };
 
+/** A struck-through "unit price", when one was sent; one not above the price is none. */
+const unitPrice = (other, price) => {
+    if (other === undefined || other === null || other === '') return {};
+    const value = Number(other);
+    return { otherPrice: Number.isFinite(value) && value > (Number(price) || 0) ? value : 0 };
+};
+
+/**
+ * What the admin's Edit dish sets beyond the dish row: its own commission rate,
+ * and the restaurant's add-ons it is on (exactly these, as on the food form).
+ * The dish is saved by then, so a problem here is a warning, not a failure.
+ */
+async function applyDishExtras(restaurantId, saved = [], extras = new Map()) {
+    const warnings = [];
+    for (const { row, id } of saved) {
+        const extra = extras.get(row);
+        if (!extra) continue;
+        if (extra.commission) {
+            try {
+                const { upsertItemCommission } = await import('../../admin/services/adminCommission.service.js');
+                await upsertItemCommission(restaurantId, id, {
+                    commissionType: extra.commission.commissionType,
+                    commissionValue: extra.commission.commissionValue,
+                });
+            } catch (error) {
+                warnings.push(`${extra.name}: saved, but not its commission (${error.message})`);
+            }
+        }
+        if (extra.addonIds) {
+            try {
+                const { setFoodAddons } = await import('../../shared/foodAddonMapping.service.js');
+                await setFoodAddons(id, extra.addonIds, { restaurantId });
+            } catch (error) {
+                warnings.push(`${extra.name}: saved, but not its add-ons (${error.message})`);
+            }
+        }
+    }
+    return warnings;
+}
+
 /**
  * Step 2: save the reviewed dishes. An admin's go live; a restaurant's wait
  * for approval like any dish it adds.
+ *
+ * admin: also takes each dish's commission and add-on ids (addonIds), which
+ * only the admin's Edit dish sets.
  */
-export async function saveMenuPhotoItems(restaurantId, items, { approvalStatus = 'pending', addons = [], sheetImages = false } = {}) {
+export async function saveMenuPhotoItems(restaurantId, items, { approvalStatus = 'pending', addons = [], sheetImages = false, admin = false } = {}) {
     const restaurant = await loadRestaurant(restaurantId);
     const list = Array.isArray(items) ? items : [];
     const addonList = Array.isArray(addons) ? addons : [];
@@ -537,6 +581,7 @@ export async function saveMenuPhotoItems(restaurantId, items, { approvalStatus =
 
     const parsingErrors = [];
     const rows = [];
+    const extras = new Map(); // row -> what applyDishExtras sets once the dish is saved
     const toFetch = []; // pictures an Excel sheet links to
     list.forEach((raw, index) => {
         const rowNumber = index + 1;
@@ -547,9 +592,28 @@ export async function saveMenuPhotoItems(restaurantId, items, { approvalStatus =
             return;
         }
         const variants = (Array.isArray(raw?.variants) ? raw.variants : [])
-            .map((v) => ({ name: clean(v?.name, 60), price: Number(v?.price) }))
+            .map((v) => ({ name: clean(v?.name, 60), price: Number(v?.price), ...unitPrice(v?.otherPrice, v?.price) }))
             .filter((v) => v.name);
         const imageUrl = reviewedImage(raw);
+        let videoUrl;
+        try {
+            videoUrl = normalizeFoodVideo(raw) || undefined;
+        } catch (error) {
+            parsingErrors.push({ row: rowNumber, item: name, error: error.message });
+            return;
+        }
+        // Picked in Edit dish: uploads of ours only.
+        const moreImages = (Array.isArray(raw?.moreImages) ? raw.moreImages : [])
+            .slice(0, 10)
+            .map((url) => reviewedImage({ imageUrl: url }))
+            .filter(Boolean);
+        if (admin && (raw?.commission || Array.isArray(raw?.addonIds))) {
+            extras.set(rowNumber, {
+                name,
+                commission: raw.commission || undefined,
+                addonIds: Array.isArray(raw.addonIds) ? raw.addonIds : undefined,
+            });
+        }
         if (sheetImages && !imageUrl && raw?.sheetImageUrl) toFetch.push({ rowNumber, name, url: clean(raw.sheetImageUrl, 2000) });
         rows.push({
             rowNumber,
@@ -565,6 +629,11 @@ export async function saveMenuPhotoItems(restaurantId, items, { approvalStatus =
                 imageUrl,
                 imageCredit: imageCreditOf(raw, imageUrl),
                 variants,
+                // Each left out unless Edit dish set it: a dish on the menu keeps its own.
+                ...unitPrice(raw?.otherPrice, raw?.price),
+                isAvailable: typeof raw?.isAvailable === 'boolean' ? raw.isAvailable : undefined,
+                videoUrl,
+                moreImages,
             },
         });
     });
@@ -587,6 +656,7 @@ export async function saveMenuPhotoItems(restaurantId, items, { approvalStatus =
         parsingErrors,
     });
     results.photosFailed = photosFailed;
+    results.warnings = await applyDishExtras(restaurant.id, results.saved, extras);
     // After the dishes, so an add-on can go on one saved just now.
     results.addons = await importRestaurantAddons(restaurant, addonList, {
         approvalStatus: approvalStatus === 'approved' ? 'approved' : 'pending',

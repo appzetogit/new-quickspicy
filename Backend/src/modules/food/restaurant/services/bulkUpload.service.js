@@ -13,6 +13,7 @@ import { syncFoodVariants } from '../../admin/services/foodVariant.service.js';
 import { toMenuPrice } from '../validators/restaurant.validator.js';
 import { isHostedUploadUrl, saveImageFromUrl } from '../../../../services/storage.service.js';
 import { logger } from '../../../../utils/logger.js';
+import { MAX_FOOD_IMAGES } from '../../admin/services/foodImages.util.js';
 
 const PREP_TIME_OPTIONS = [
     '5-10 mins', '10-15 mins', '15-20 mins', '20-25 mins', 
@@ -316,8 +317,12 @@ export async function processBulkMenuUpload(restaurantId, fileBuffer, options = 
  * dish the same way. A row is { data: { category, name, description, price,
  * foodType, isRecommended, prepTime, imageUrl, variants: [{ name, price }] },
  * rowNumber }. A dish already on the menu (same name) is updated, not doubled.
+ * Optional, from the import's Edit dish: otherPrice (and on each variant),
+ * isAvailable, videoUrl and moreImages; left out, the dish keeps its own.
  *
  * restaurant: { id, zoneId, pureVegRestaurant }.
+ *
+ * results.saved lists { row, id } of every dish saved.
  */
 export async function saveMenuRows(restaurant, items, { approvalStatus = 'pending', parsingErrors = [] } = {}) {
     const results = { success: 0, failed: parsingErrors.length, details: [...parsingErrors] };
@@ -427,10 +432,12 @@ export async function saveMenuRows(restaurant, items, { approvalStatus = 'pendin
     // same dish twice updates one row instead of creating two.
     const existing = await prisma.foodItem.findMany({
         where: { restaurantId: restaurant.id, name: { in: prepared.map((p) => p.data.name) } },
-        select: { id: true, name: true, images: true },
+        select: { id: true, name: true, image: true, images: true },
     });
     const idByName = new Map(existing.map((f) => [f.name, f.id]));
+    const existingByName = new Map(existing.map((f) => [f.name, f]));
     const hasGallery = new Set(existing.filter((f) => f.images?.length).map((f) => f.name));
+    results.saved = [];
 
     const now = new Date();
     const approvalStamps = approvalStatus === 'pending'
@@ -449,7 +456,11 @@ export async function saveMenuRows(restaurant, items, { approvalStatus = 'pendin
             ...(image ? { image } : {}),
             // The main photo is also the first of the gallery.
             ...(image && !hasGallery.has(data.name) ? { images: [image] } : {}),
+            ...galleryWithMore(image, data.moreImages, existingByName.get(data.name)),
             ...(image && data.imageCredit ? { imageCredit: data.imageCredit } : {}),
+            ...strikePrice(data),
+            ...(typeof data.isAvailable === 'boolean' ? { isAvailable: data.isAvailable } : {}),
+            ...(data.videoUrl ? { videoUrl: data.videoUrl } : {}),
             foodType: toFoodTypeColumn(foodType),
             isRecommended: data.isRecommended,
             preparationTime: data.prepTime,
@@ -475,6 +486,7 @@ export async function saveMenuRows(restaurant, items, { approvalStatus = 'pendin
             });
 
             idByName.set(data.name, id);
+            results.saved.push({ row: rowNumber, id });
             // Counted from what actually landed. The old code derived this by
             // subtracting failures from the row count, so a bulk write that blew
             // up still reported every row as a success.
@@ -487,4 +499,32 @@ export async function saveMenuRows(restaurant, items, { approvalStatus = 'pendin
     if (results.success > 0) await dropMenuCache(restaurant.id);
 
     return results;
+}
+
+/**
+ * Extra photos picked for a dish in the import's Edit dish. They go behind the
+ * main photo and after the photos a dish already on the menu has; the first is
+ * the main photo when there is no other. Nothing when no extras were picked.
+ */
+function galleryWithMore(image, more, current) {
+    if (!Array.isArray(more) || !more.length) return {};
+    const kept = current?.images?.length ? current.images : current?.image ? [current.image] : [];
+    const images = [...new Set([image, ...kept, ...more].filter(Boolean))].slice(0, MAX_FOOD_IMAGES);
+    return { images, image: images[0] || '' };
+}
+
+/**
+ * The struck-through "unit price", only when it was given; one not above the
+ * selling price is dropped, as the food form refuses it. A dish with sizes
+ * shows the lowest of its sizes' unit prices.
+ */
+function strikePrice(data) {
+    if (data.variants.length) {
+        if (!data.variants.some((v) => v.otherPrice !== undefined)) return {};
+        const prices = data.variants.map((v) => Number(v.otherPrice) || 0).filter((p) => p > 0);
+        return { otherPrice: prices.length ? Math.min(...prices) : 0 };
+    }
+    if (data.otherPrice === undefined) return {};
+    const other = Number(data.otherPrice) || 0;
+    return { otherPrice: other > data.price ? other : 0 };
 }

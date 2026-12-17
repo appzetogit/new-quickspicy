@@ -169,3 +169,60 @@ test('a picture linked in the sheet is copied for an admin; a broken link does n
     const after = await dish('Linked Dal');
     assert.deepEqual([after.price, after.isRecommended, after.preparationTime, after.image].map(String), ['130', 'true', '20-25 mins', linked.image]);
 });
+
+test("Edit dish's fields are saved: unit price, availability, more photos, video, commission and add-ons", async () => {
+    const other = await prisma.foodItem.create({ data: { restaurantId, name: `Other ${uniqueTag('F')}`, price: 50 } });
+    const addon = await prisma.foodAddon.create({
+        data: { restaurantId, draft: { name: 'Extra Ghee', price: 15 }, published: { name: 'Extra Ghee', price: 15 }, approvalStatus: 'approved', foodIds: [other.id] },
+    });
+    const pic = (n) => `https://api.example.com/uploads/foods/${n}.jpg`;
+    const row = { category: section, foodType: 'Veg' };
+    const items = [
+        {
+            ...row, name: 'Edited Dosa', price: 80, otherPrice: 100, isAvailable: false,
+            imageUrl: pic('main'), moreImages: [pic('two'), 'https://elsewhere.com/x.jpg', pic('three')],
+            videoUrl: 'https://api.example.com/uploads/foods/videos/dosa.mp4',
+            commission: { commissionType: 'percentage', commissionValue: 12 },
+            addonIds: [addon.id],
+        },
+        { ...row, name: 'Sized Dosa', variants: [{ name: 'Half', price: 60, otherPrice: 70 }, { name: 'Full', price: 100, otherPrice: 90 }] },
+        { ...row, name: 'Cheap Unit Dosa', price: 80, otherPrice: 60 },
+        { ...row, name: 'Bad Video Dosa', price: 80, videoUrl: 'javascript:alert(1)' },
+    ];
+    try {
+        const r = await saveMenuPhotoItems(restaurantId, items, { approvalStatus: 'approved', admin: true });
+        assert.equal(r.success, 3);
+        assert.deepEqual(r.details.map((d) => d.item), ['Bad Video Dosa']);
+        assert.deepEqual(r.warnings, []);
+
+        const edited = await prisma.foodItem.findFirst({ where: { restaurantId, name: 'Edited Dosa' }, include: { commissionRule: true } });
+        assert.deepEqual(
+            [String(edited.otherPrice), edited.isAvailable, edited.image, edited.images, edited.videoUrl],
+            ['100', false, pic('main'), [pic('main'), pic('two'), pic('three')], 'https://api.example.com/uploads/foods/videos/dosa.mp4'],
+        );
+        assert.deepEqual([edited.commissionRule?.commissionType, Number(edited.commissionRule?.commissionValue)], ['percentage', 12]);
+        const after = await prisma.foodAddon.findUnique({ where: { id: addon.id } });
+        assert.deepEqual([...after.foodIds].sort(), [other.id, edited.id].sort());
+
+        // A size's unit price only counts when above it; the dish shows the lowest.
+        const sized = await prisma.foodItem.findFirst({ where: { restaurantId, name: 'Sized Dosa' }, include: { variants: { orderBy: { sortOrder: 'asc' } } } });
+        assert.deepEqual(sized.variants.map((v) => String(v.otherPrice)), ['70', '0']);
+        assert.equal(String(sized.otherPrice), '70');
+        assert.equal(String((await dish('Cheap Unit Dosa')).otherPrice), '0');
+
+        // A restaurant's import cannot set a commission or add-ons; left out, a field stays.
+        await saveMenuPhotoItems(restaurantId, [{ ...row, name: 'Edited Dosa', price: 90, commission: { commissionType: 'amount', commissionValue: 1 }, addonIds: [] }]);
+        const again = await prisma.foodItem.findFirst({ where: { restaurantId, name: 'Edited Dosa' }, include: { commissionRule: true } });
+        assert.deepEqual([String(again.otherPrice), again.isAvailable, again.images.length, again.videoUrl !== ''], ['100', false, 3, true]);
+        assert.equal(again.commissionRule?.commissionType, 'percentage');
+        assert.equal((await prisma.foodAddon.findUnique({ where: { id: addon.id } })).foodIds.length, 2);
+
+        // A bad add-on id is a warning: the dish is saved all the same.
+        const bad = await saveMenuPhotoItems(restaurantId, [{ ...row, name: 'Edited Dosa', price: 90, addonIds: ['nope'] }], { approvalStatus: 'approved', admin: true });
+        assert.equal(bad.success, 1);
+        assert.match(bad.warnings[0], /Edited Dosa: saved, but not its add-ons/);
+    } finally {
+        await prisma.foodItemCommission.deleteMany({ where: { restaurantId } });
+        await prisma.foodAddon.deleteMany({ where: { id: addon.id } });
+    }
+});

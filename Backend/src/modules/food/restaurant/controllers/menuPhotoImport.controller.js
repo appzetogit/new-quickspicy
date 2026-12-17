@@ -60,7 +60,7 @@ export const findAdminDishPhotosController = async (req, res, next) => {
 
 export const saveAdminMenuPhotosController = async (req, res, next) => {
     try {
-        const results = await saveMenuPhotoItems(req.body?.restaurantId, req.body?.items, { approvalStatus: 'approved', addons: req.body?.addons, sheetImages: true });
+        const results = await saveMenuPhotoItems(req.body?.restaurantId, req.body?.items, { approvalStatus: 'approved', addons: req.body?.addons, sheetImages: true, admin: true });
         return sendResponse(res, 200, 'Menu saved', results);
     } catch (error) {
         next(error);

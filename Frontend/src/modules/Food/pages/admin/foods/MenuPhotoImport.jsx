@@ -454,18 +454,38 @@ export default function MenuPhotoImport() {
     setDraft((d) => ({ ...d, items: d.items.map((it) => (keys.has(it.key) ? { ...it, include } : it)) }))
   }
 
-  const saveEdit = (patch) => {
+  /** menuAddonKeys: the menu's add-ons ticked for this dish; newAddons: ones typed in for it. */
+  const saveEdit = (patch, { menuAddonKeys, newAddons = [] } = {}) => {
     const before = editItem
     setDraft((d) => {
       const nextItems = d.items.map((it) => (it.key === before.key ? { ...it, ...patch, existingCategory: same(it.category, patch.category) ? it.existingCategory : true } : it))
       // An add-on placed by the old name or section follows the dish.
       const sectionGone = before.category !== patch.category && !nextItems.some((it) => it.category === before.category)
-      const addons = d.addons.map((a) => ({
+      const addons = d.addons.map((a) => {
+        let dishes = a.dishes.map((n) => (n === before.name ? patch.name : n))
+        if (menuAddonKeys && !a.allDishes && !a.sections.includes(before.category)) {
+          const on = menuAddonKeys.has(a.key)
+          dishes = on ? [...new Set([...dishes, patch.name])] : dishes.filter((n) => n !== patch.name)
+          if (on && !a.include) a = { ...a, include: true }
+        }
+        return {
+          ...a,
+          dishes,
+          sections: sectionGone ? [...new Set(a.sections.map((s) => (s === before.category ? patch.category : s)))] : a.sections,
+        }
+      })
+      const typed = newAddons.map((a, i) => ({
         ...a,
-        dishes: a.dishes.map((n) => (n === before.name ? patch.name : n)),
-        sections: sectionGone ? [...new Set(a.sections.map((s) => (s === before.category ? patch.category : s)))] : a.sections,
+        key: `addon-${d.nextKey + i}`,
+        group: "",
+        required: false,
+        maxSelect: 0,
+        sections: [],
+        dishes: [patch.name],
+        allDishes: false,
+        include: true,
       }))
-      return { ...d, items: nextItems, addons }
+      return { ...d, items: nextItems, addons: [...addons, ...typed], nextKey: d.nextKey + typed.length + 1 }
     })
     if (categoryFilter && categoryFilter === before.category && patch.category !== before.category) setCategoryFilter("")
     setEditing(null)
@@ -521,12 +541,21 @@ export default function MenuPhotoImport() {
           imageUrl: photoToSave(it)?.url || "",
           imageCredit: photoToSave(it),
           sheetImageUrl: photoToSave(it) ? "" : it.sheetImageUrl,
+          // From Edit dish; left out when not set there, so a dish on the menu keeps its own.
+          ...(it.variants.length ? {} : it.otherPrice ? { otherPrice: Number(it.otherPrice) } : {}),
+          ...(it.variants.some((v) => v.otherPrice) ? { variants: it.variants.map((v) => ({ name: v.name, price: Number(v.price) || 0, otherPrice: Number(v.otherPrice) || 0 })) } : {}),
+          ...(typeof it.isAvailable === "boolean" ? { isAvailable: it.isAvailable } : {}),
+          ...(it.videoUrl ? { videoUrl: it.videoUrl } : {}),
+          ...(it.morePhotos?.length ? { moreImages: it.morePhotos.filter((p) => !p.needsLicenceCheck).map((p) => p.url) } : {}),
+          ...(it.commission ? { commission: it.commission } : {}),
+          ...(it.addonIds ? { addonIds: it.addonIds } : {}),
         })), [])
         // A row is the dish's place in the batch, from 1.
         const failedRows = new Set((data.details || []).map((d) => d.row))
         batch.forEach((it, n) => { if (!failedRows.has(n + 1)) saved.add(it.key) })
         details.push(...(data.details || []))
         photosFailed.push(...(data.photosFailed || []))
+        ;(data.warnings || []).forEach((w) => toast.warning(w, { duration: 10000 }))
         advance(batch.length)
       }
       // After the dishes, so an add-on can go on one imported just now.
@@ -824,7 +853,19 @@ export default function MenuPhotoImport() {
         </div>
       )}
 
-      {editItem && <DishEditDialog key={editItem.key} item={editItem} sections={sections} pureVeg={pureVeg} onSave={saveEdit} onClose={() => setEditing(null)} />}
+      {editItem && (
+        <DishEditDialog
+          key={editItem.key}
+          item={editItem}
+          sections={sections}
+          pureVeg={pureVeg}
+          restaurantId={restaurantId}
+          restaurantName={restaurant?.name}
+          importAddons={draft?.addons || []}
+          onSave={saveEdit}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   )
 }
