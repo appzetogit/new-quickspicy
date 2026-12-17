@@ -6,12 +6,6 @@ export const adminSidebarMenu = [
     icon: "LayoutDashboard",
   },
   {
-    type: "link",
-    label: "Point of Sale",
-    path: "/admin/food/point-of-sale",
-    icon: "CreditCard",
-  },
-  {
     type: "section",
     label: "FOOD MANAGEMENT",
     items: [
@@ -93,8 +87,6 @@ export const adminSidebarMenu = [
           { label: "Restaurant Commission", path: "/admin/food/restaurants/commission" },
           { label: "Bulk Import", path: "/admin/food/restaurants/bulk-import" },
           { label: "Bulk Export", path: "/admin/food/restaurants/bulk-export" },
-          { label: "Subscription Settings", path: "/admin/food/restaurants/subscription-settings" },
-          { label: "Subscription Billing", path: "/admin/food/restaurants/subscription-history" },
         ],
       },
     ],

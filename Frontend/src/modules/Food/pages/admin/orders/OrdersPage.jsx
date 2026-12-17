@@ -81,7 +81,10 @@ const NEW_ORDER_TOAST_ID = "admin-new-order"
  * itself after a few seconds. It now stays until the admin taps it (which also
  * stops the ring) or the order is accepted or cancelled.
  */
-const showNewOrderPopup = (title, body) => {
+const showNewOrderPopup = (title, body, orderId = "") => {
+  const seen = () => {
+    try { window.dispatchEvent(new CustomEvent("qs-admin-order-alert-seen")) } catch { /* ignore */ }
+  }
   toast.warning(title, {
     id: NEW_ORDER_TOAST_ID,
     description: body,
@@ -90,12 +93,17 @@ const showNewOrderPopup = (title, body) => {
     onDismiss: () => {
       try { window.dispatchEvent(new CustomEvent("qs-admin-order-alert-seen")) } catch { /* ignore */ }
     },
-    action: {
-      label: "Seen",
-      onClick: () => {
-        try { window.dispatchEvent(new CustomEvent("qs-admin-order-alert-seen")) } catch { /* ignore */ }
-      },
-    },
+    // QA #235: the popup had no way to the order. "View order" opens it, as
+    // ?orderId= in the URL does.
+    action: orderId
+      ? {
+          label: "View order",
+          onClick: () => {
+            seen()
+            window.dispatchEvent(new CustomEvent("qs-admin-open-order", { detail: { orderId } }))
+          },
+        }
+      : { label: "Seen", onClick: seen },
   })
 }
 
@@ -1041,7 +1049,7 @@ export default function OrdersPage({ statusKey = "all" }) {
       activeOrderAlertRef.current = payload || { orderId }
       playDefaultRing()
       startAlertLoop()
-      showNewOrderPopup(title, body)
+      showNewOrderPopup(title, body, orderId)
       showBrowserNotification(title, body, `admin-order-${orderId}`)
       fetchOrdersRef.current({ silent: true, withRingCheck: false, force: true })
     }
@@ -1100,8 +1108,23 @@ export default function OrdersPage({ statusKey = "all" }) {
     }
   }, [playDefaultRing, showBrowserNotification])
 
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const orderIdFromUrl = searchParams.get("orderId")
+
+  // "View order" on the new-order popup: open it the same way as ?orderId=.
+  useEffect(() => {
+    const onOpen = (e) => {
+      const id = String(e?.detail?.orderId || "")
+      if (!id) return
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.set("orderId", id)
+        return next
+      })
+    }
+    window.addEventListener("qs-admin-open-order", onOpen)
+    return () => window.removeEventListener("qs-admin-open-order", onOpen)
+  }, [setSearchParams])
 
   useEffect(() => {
     if (orderIdFromUrl && normalizedOrders.length > 0) {

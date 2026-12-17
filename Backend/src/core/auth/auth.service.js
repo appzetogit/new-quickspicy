@@ -57,7 +57,7 @@ const SINGLE_DEVICE_ROLES = new Set([
 /** How many phones a restaurant may be signed in on; the oldest drops off. */
 export const MAX_RESTAURANT_DEVICES = 5;
 
-const saveLoginFcmToken = async ({ ownerType, ownerId, fcmToken, platform, ownerDoc }) => {
+export const saveLoginFcmToken = async ({ ownerType, ownerId, fcmToken, platform, ownerDoc }) => {
   if (!fcmToken || !ownerId) return;
   try {
     // Logging in already invalidated every earlier session for this account. Its

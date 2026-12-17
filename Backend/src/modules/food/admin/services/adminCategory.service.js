@@ -6,6 +6,7 @@ import {
     getCategoryStats,
     normalizeCategoryFoodTypeScope,
     serializeCategoryForResponse,
+    foodTypeScopeColumn,
 } from '../../shared/categoryWorkflow.js';
 
 /**
@@ -110,7 +111,7 @@ export async function createCategory(body = {}) {
             name,
             image: typeof body.image === 'string' ? body.image.trim() : '',
             type: typeof body.type === 'string' ? body.type.trim() : '',
-            foodTypeScope: normalizeCategoryFoodTypeScope(body.foodTypeScope, 'Both'),
+            foodTypeScope: foodTypeScopeColumn(normalizeCategoryFoodTypeScope(body.foodTypeScope, 'Both')),
             zoneId,
             isActive: body.isActive !== false,
             sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 0,
@@ -246,7 +247,7 @@ export async function updateCategory(id, body = {}) {
     }
     if (body.image !== undefined) data.image = String(body.image || '').trim();
     if (body.type !== undefined) data.type = String(body.type || '').trim();
-    if (body.foodTypeScope !== undefined) data.foodTypeScope = nextFoodTypeScope;
+    if (body.foodTypeScope !== undefined) data.foodTypeScope = foodTypeScopeColumn(nextFoodTypeScope);
     if (body.isActive !== undefined) data.isActive = body.isActive !== false;
     if (body.sortOrder !== undefined) data.sortOrder = Number(body.sortOrder) || 0;
 

@@ -68,6 +68,7 @@ export function toPendingLocation(row) {
     if (lat === null && lng === null) return null;
 
     return normalizeRestaurantLocation({
+        ...(row.pendingAddress && typeof row.pendingAddress === 'object' ? addressColumns(row.pendingAddress) : {}),
         type: 'Point',
         coordinates: lat !== null && lng !== null ? [lng, lat] : undefined,
         latitude: lat ?? undefined,
@@ -92,6 +93,19 @@ export function toRestaurant(row) {
 
 export const toRestaurants = (rows) => (rows || []).map(toRestaurant);
 
+const ADDRESS_KEYS = ['formattedAddress', 'addressLine1', 'addressLine2', 'area', 'city', 'state', 'pincode', 'landmark'];
+
+/** The address columns present in a nested location (`address` = formattedAddress). */
+export function addressColumns(loc = {}) {
+    const data = {};
+    const formatted = loc?.formattedAddress ?? loc?.address;
+    if (formatted !== undefined) data.formattedAddress = str(formatted).trim();
+    for (const key of ADDRESS_KEYS.slice(1)) {
+        if (loc?.[key] !== undefined) data[key] = str(loc[key]).trim();
+    }
+    return data;
+}
+
 /**
  * Nested location input → flat Prisma columns.
  *
@@ -114,20 +128,17 @@ export function fromRestaurantLocation(loc = {}, { pending = false } = {}) {
     if (pending) {
         set('pendingLatitude', lat);
         set('pendingLongitude', lng);
+        // The typed address goes with the pin, or approval moved the pin and
+        // kept the old address (QA #213).
+        const address = addressColumns(loc);
+        if (Object.keys(address).length) data.pendingAddress = address;
         return data;
     }
 
     set('latitude', lat);
     set('longitude', lng);
 
-    const formatted = loc.formattedAddress ?? loc.address;
-    if (formatted !== undefined) data.formattedAddress = str(formatted).trim();
-
-    for (const key of ['addressLine1', 'addressLine2', 'area', 'city', 'state', 'pincode', 'landmark']) {
-        if (loc[key] !== undefined) data[key] = str(loc[key]).trim();
-    }
-
-    return data;
+    return { ...data, ...addressColumns(loc) };
 }
 
 /**

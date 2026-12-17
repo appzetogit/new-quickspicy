@@ -667,6 +667,9 @@ export function showAdminAlert(alert = {}) {
       : undefined,
   });
   window.dispatchEvent(new Event("adminNotificationsUpdated"));
+  // A rider or restaurant waiting for approval rings, like a new order does;
+  // a toast alone was easy to miss.
+  if (alert.type === "new_registration") void playPushSound({ data: alert });
 }
 
 async function registerNativeWebViewFcmToken(moduleName) {

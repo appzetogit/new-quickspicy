@@ -11,6 +11,7 @@ import {
     normalizeCategoryFoodTypeScope,
     serializeCategoryForResponse,
     zoneVisibilityFilter,
+    foodTypeScopeColumn,
 } from '../../shared/categoryWorkflow.js';
 import { restaurantsInReach } from '../../shared/deliveryRadius.js';
 import { findZoneForPoint } from '../../shared/zone.service.js';
@@ -242,7 +243,7 @@ export async function createRestaurantCategory(restaurantId, body = {}) {
             name,
             image: typeof body.image === 'string' ? body.image.trim() : '',
             type: typeof body.type === 'string' ? body.type.trim() : '',
-            foodTypeScope,
+            foodTypeScope: foodTypeScopeColumn(foodTypeScope),
             isActive: body.isActive !== false,
             sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 0,
             restaurantId: context.restaurantId,
@@ -321,7 +322,7 @@ export async function updateRestaurantCategory(restaurantId, id, body = {}) {
                 `This category already has ${incompatibleFoods} food item(s) outside the selected diet type`
             );
         }
-        data.foodTypeScope = nextFoodTypeScope;
+        data.foodTypeScope = foodTypeScopeColumn(nextFoodTypeScope);
     }
 
     data.createdByRestaurantId = existing.createdByRestaurantId || context.restaurantId;

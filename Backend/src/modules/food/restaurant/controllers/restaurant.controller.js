@@ -20,6 +20,7 @@ import {
 import { getRestaurantSubscriptionHistory } from '../services/subscriptionHistory.service.js';
 import { validateRestaurantRegisterDto } from '../validators/restaurant.validator.js';
 import { sendResponse, sendError } from '../../../../utils/response.js';
+import { saveLoginFcmToken } from '../../../../core/auth/auth.service.js';
 
 
 export const uploadRestaurantAttachmentController = async (req, res, next) => {
@@ -36,6 +37,15 @@ export const registerRestaurantController = async (req, res, next) => {
     try {
         const validated = validateRestaurantRegisterDto(req.body);
         const restaurant = await registerRestaurant(validated, req.files);
+        // The phone that signed up gets the approval push (QA #233): OTP verify
+        // returns "needs registration" before any token is saved, so without
+        // this a new restaurant had no device to notify.
+        await saveLoginFcmToken({
+            ownerType: 'RESTAURANT',
+            ownerId: restaurant?.id || restaurant?._id,
+            fcmToken: String(req.body?.fcmToken || '').trim(),
+            platform: String(req.body?.platform || 'android'),
+        });
         return sendResponse(res, 201, 'Restaurant registered successfully', restaurant);
     } catch (error) {
         next(error);

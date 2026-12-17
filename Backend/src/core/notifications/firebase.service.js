@@ -886,6 +886,8 @@ const RIDER_INBOX_TYPES = {
     referral_bonus: 'wallet',
     payout_statement_paid: 'wallet',
     document_rejected: 'account',
+    // An admin changed the rider's cohort or its zones (QA #138).
+    service_area_updated: 'account',
 };
 
 /**

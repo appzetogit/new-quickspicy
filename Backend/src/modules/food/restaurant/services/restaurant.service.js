@@ -572,7 +572,7 @@ const PROFILE_SELECT = {
     // Outlet info shows the rating; without these it read 0 for everyone.
     rating: true, totalRatings: true,
     // The location-change approval flow reads these.
-    pendingLatitude: true, pendingLongitude: true, pendingZoneId: true,
+    pendingLatitude: true, pendingLongitude: true, pendingZoneId: true, pendingAddress: true,
     locationUpdateStatus: true, locationUpdateRequestedAt: true,
     locationUpdateReviewedAt: true, locationRejectionReason: true,
 };

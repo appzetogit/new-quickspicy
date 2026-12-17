@@ -853,6 +853,9 @@ model FoodRestaurant {
   pendingLatitude  Float?
   pendingLongitude Float?
   pendingLocation  Unsupported("geography(Point, 4326)")?
+  /// The address typed with the proposed location (addressLine1, city, ...),
+  /// published with it on approval.
+  pendingAddress   Json?
 
   pendingZoneId             String?              @db.VarChar(24)
   locationUpdateStatus      LocationUpdateStatus @default(none)

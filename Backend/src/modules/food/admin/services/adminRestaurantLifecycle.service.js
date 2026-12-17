@@ -2,7 +2,8 @@ import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
-import { fromRestaurantLocation, toRestaurant } from '../../restaurant/restaurant.mapper.js';
+import { Prisma } from '@prisma/client';
+import { addressColumns, fromRestaurantLocation, toRestaurant } from '../../restaurant/restaurant.mapper.js';
 import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
 
@@ -194,12 +195,15 @@ export async function approveRestaurant(id) {
 
     // A pending move is published by the same approval.
     //
-    // Only the coordinates and the zone are held pending — the address columns
-    // are not captured when the request is made, so there is nothing to copy
-    // for them. See updateRestaurantProfile in restaurant.service.js.
+    // The address typed with the move is held in pendingAddress and published
+    // with the pin. See updateRestaurantProfile in restaurant.service.js.
     if (existing.locationUpdateStatus === 'pending' && existing.pendingLatitude !== null) {
         data.latitude = existing.pendingLatitude;
         data.longitude = existing.pendingLongitude;
+        if (existing.pendingAddress && typeof existing.pendingAddress === 'object') {
+            Object.assign(data, addressColumns(existing.pendingAddress));
+        }
+        data.pendingAddress = Prisma.DbNull;
         if (existing.pendingZoneId) data.zoneId = existing.pendingZoneId;
 
         data.locationUpdateStatus = 'approved';
@@ -250,6 +254,7 @@ export async function rejectRestaurant(id, reason) {
                 pendingLatitude: null,
                 pendingLongitude: null,
                 pendingZoneId: null,
+                pendingAddress: Prisma.DbNull,
                 locationUpdateRequestedAt: null,
             },
         });

@@ -49,8 +49,6 @@ export const ADMIN_SUBMENU_CATALOG = Object.freeze({
         entry(P('restaurants/commission'), 'Restaurant Commission'),
         entry(P('restaurants/bulk-import'), 'Bulk Import'),
         entry(P('restaurants/bulk-export'), 'Bulk Export'),
-        entry(P('restaurants/subscription-settings'), 'Subscription Settings'),
-        entry(P('restaurants/subscription-history'), 'Subscription Billing'),
     ],
     order_management: [
         entry(P('orders/all'), 'All Orders'),
@@ -212,8 +210,6 @@ export const ADMIN_SUBMENU_API_RULES = Object.freeze([
     rule('/restaurant-settings', 'restaurant_management', 'restaurants/settings'),
     rule('/restaurant-commissions', 'restaurant_management', 'restaurants/commission'),
     rule('/commission-overview', 'restaurant_management', 'restaurants/billing'),
-    rule('/restaurant-subscription-settings', 'restaurant_management', 'restaurants/subscription-settings', ['POST', 'PUT', 'PATCH', 'DELETE']),
-    rule('/restaurant-subscriptions', 'restaurant_management', 'restaurants/subscription-history'),
 
     // Delivery.
     rule('/delivery/join-requests', 'delivery_management', 'delivery-partners/join-request'),

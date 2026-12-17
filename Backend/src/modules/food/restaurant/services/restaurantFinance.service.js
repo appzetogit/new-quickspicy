@@ -105,6 +105,7 @@ async function earnedTotalsByRestaurant(restaurantIds, { from = null, to = null,
                    -- Read off the order: the transaction's copies default to 0.
                    COALESCE(SUM(o."subtotal" - o."priceMarkupAmount" + o."packagingFee" + o."tax"), 0) AS "gross",
                    COALESCE(SUM(o."tax"), 0)                       AS "tax",
+                   COALESCE(SUM(o."restaurantCommission"), 0)      AS "commission",
                    COALESCE(SUM(t."restaurantRefundDeduction"), 0) AS "refundDeductions"
             ${ORDERS_JOINED}
             ${earnedWindowSql(ids, from, to)}
@@ -130,6 +131,7 @@ async function earnedTotalsByRestaurant(restaurantIds, { from = null, to = null,
             payout: Math.max(0, num(row.payout) - num(overCount.get(row.restaurantId))),
             gross,
             tax,
+            commission: num(row.commission),
             // What the restaurant invoices on: gross less the tax collected on it.
             net: Math.max(0, gross - tax),
             // Customer refunds the restaurant agreed to bear, already off payout.
@@ -401,6 +403,8 @@ export async function getRestaurantFinance(restaurantId, query = {}) {
         subtotal: lifetime.net,
         taxes: lifetime.tax,
         gross: lifetime.gross,
+        // Platform commission over the same orders (QA #239).
+        commission: lifetime.commission || 0,
     };
 
     const pastCyclesResult = startDate && endDate

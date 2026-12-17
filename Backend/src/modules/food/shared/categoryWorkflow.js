@@ -48,6 +48,13 @@ export const normalizeCategoryFoodTypeScope = (value, fallback = 'Both') => {
     return CATEGORY_FOOD_TYPE_SCOPES.includes(normalized) ? normalized : fallback;
 };
 
+/**
+ * The value Prisma takes for a scope. The API says "Non-Veg", the enum's name
+ * is NonVeg (stored as "Non-Veg"); writing "Non-Veg" failed every Non-Veg
+ * category with a 500 (QA #232).
+ */
+export const foodTypeScopeColumn = (scope) => (scope === 'Non-Veg' ? 'NonVeg' : scope);
+
 export const normalizeFoodTypeForCategory = (value) => (isVegFoodType(value) ? 'Veg' : 'Non-Veg');
 
 export const categoryAllowsFoodType = (scope, foodType) => {
