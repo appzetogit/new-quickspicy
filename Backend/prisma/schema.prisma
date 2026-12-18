@@ -461,6 +461,8 @@ enum SubscriptionTxnType {
   invoice_generated
   wallet_deduction
   manual_payment
+  /// Paid by the restaurant through the payment gateway (Cashfree).
+  online_payment
   waiver
   adjustment
   legacy_carryforward

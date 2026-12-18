@@ -300,7 +300,7 @@ export async function getSubscriptionBillingSummaryAdmin(query = {}) {
         }),
         prisma.foodSubscriptionTransaction.groupBy({
             by: ['type'],
-            where: { type: { in: ['wallet_deduction', 'manual_payment'] } },
+            where: { type: { in: ['wallet_deduction', 'manual_payment', 'online_payment'] } },
             _sum: { amount: true },
             _count: { _all: true },
         }),

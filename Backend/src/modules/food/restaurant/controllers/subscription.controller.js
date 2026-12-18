@@ -194,3 +194,29 @@ export const listSubscriptionTransactionsController = async (req, res, next) => 
         next(error);
     }
 };
+
+/**
+ * POST /subscription/invoices/:invoiceId/pay — starts an online payment
+ * (Cashfree) for that invoice's outstanding due. Returns
+ * { paymentGateway: 'cashfree', cashfree: { orderId, paymentSessionId, environment }, amount }.
+ */
+export const createSubscriptionPaymentController = async (req, res, next) => {
+    try {
+        const { createSubscriptionPaymentOrder } = await import('../services/subscriptionPayment.service.js');
+        const data = await createSubscriptionPaymentOrder(req.user?.userId, req.params.invoiceId);
+        return sendResponse(res, 200, 'Payment started', data);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/** POST /subscription/payments/verify { cashfreeOrderId } — settles it once Cashfree says it is paid. */
+export const verifySubscriptionPaymentController = async (req, res, next) => {
+    try {
+        const { verifySubscriptionPayment } = await import('../services/subscriptionPayment.service.js');
+        const data = await verifySubscriptionPayment(req.user?.userId, String(req.body?.cashfreeOrderId || '').trim());
+        return sendResponse(res, 200, 'Subscription payment received', data);
+    } catch (error) {
+        next(error);
+    }
+};

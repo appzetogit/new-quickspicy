@@ -420,10 +420,20 @@ async function settleInvoice(invoiceId, {
     admin,
     remarks,
     metadata = {},
+    /** Online payments: the gateway order id, settled at most once (checked under a lock). */
+    onceForGatewayOrder = null,
 }) {
     if (!isId(invoiceId)) throw new NotFoundError('Subscription invoice not found');
 
     return prisma.$transaction(async (tx) => {
+        if (onceForGatewayOrder) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sub_pay:${onceForGatewayOrder}`}))`;
+            const done = await tx.foodSubscriptionTransaction.findFirst({
+                where: { type, metadata: { path: ['cashfreeOrderId'], equals: String(onceForGatewayOrder) } },
+                select: { id: true },
+            });
+            if (done) throw new AlreadySettledError();
+        }
         const { count } = await tx.foodSubscriptionInvoice.updateMany({
             where: { id: String(invoiceId), outstandingAmount: { gte: minOutstanding } },
             data: {
@@ -555,6 +565,43 @@ export async function applyManualPayment(invoiceId, amount, admin, remarks) {
         { billingMonth: result.invoice.billingMonth, amount: String(payAmount) },
     );
 
+    return result;
+}
+
+export class AlreadySettledError extends Error {
+    constructor() {
+        super('This payment was already applied');
+        this.name = 'AlreadySettledError';
+    }
+}
+
+/**
+ * The restaurant paid (part of) the due online. `amount` is what the gateway
+ * says was paid, already capped at the outstanding due by the caller; the
+ * gateway order id makes a repeat (webhook and app together) a no-op.
+ */
+export async function applyOnlinePayment(invoiceId, amount, { cashfreeOrderId, cashfreePaymentId = '', paidAmount = null }) {
+    const payAmount = round2(amount);
+    if (!(payAmount > 0)) throw new ValidationError('Payment amount must be greater than zero');
+    const result = await settleInvoice(invoiceId, {
+        type: 'online_payment',
+        amountField: 'paidAmount',
+        amountDelta: payAmount,
+        outstandingDelta: -payAmount,
+        minOutstanding: payAmount,
+        ledgerAmount: payAmount,
+        admin: null,
+        remarks: 'Paid online by the restaurant (Cashfree)',
+        metadata: { method: 'cashfree', cashfreeOrderId: String(cashfreeOrderId), cashfreePaymentId: String(cashfreePaymentId || ''), paidAmount },
+        onceForGatewayOrder: String(cashfreeOrderId),
+    });
+
+    await notifyRestaurantBilling(
+        result.invoice.restaurantId,
+        'Subscription Payment Received',
+        `₹${payAmount} received for your ${billingMonthLabel(result.invoice.billingMonth)} subscription. Remaining due: ₹${result.invoice.outstandingAmount}.`,
+        { billingMonth: result.invoice.billingMonth, amount: String(payAmount) },
+    );
     return result;
 }
 

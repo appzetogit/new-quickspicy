@@ -13,6 +13,8 @@ import {
 } from "lucide-react"
 import BottomNavOrders from "@food/components/restaurant/BottomNavOrders"
 import { restaurantAPI } from "@food/api"
+import { openCashfreeCheckout } from "@food/utils/cashfree"
+import { toast } from "sonner"
 
 const debugError = (...args) => {}
 
@@ -37,6 +39,7 @@ const TRANSACTION_LABELS = {
   invoice_generated: "Invoice generated",
   wallet_deduction: "Deducted from wallet",
   manual_payment: "Payment recorded",
+  online_payment: "Paid online",
   waiver: "Due waived",
   adjustment: "Adjustment",
   legacy_carryforward: "Balance carried forward",
@@ -51,8 +54,33 @@ function StatusPill({ status }) {
   )
 }
 
-function InvoiceCard({ invoice }) {
+function InvoiceCard({ invoice, onPaid }) {
   const [expanded, setExpanded] = useState(false)
+  const [paying, setPaying] = useState(false)
+
+  // Pay this invoice's due through Cashfree; the server confirms it with Cashfree.
+  const payNow = async () => {
+    if (paying) return
+    setPaying(true)
+    try {
+      const res = await restaurantAPI.paySubscriptionInvoice(invoice._id)
+      const data = res?.data?.data || {}
+      const shown = await openCashfreeCheckout(data.cashfree)
+      try {
+        await restaurantAPI.verifySubscriptionPayment(data.cashfree?.orderId)
+        toast.success("Payment received. Thank you!")
+        if (onPaid) onPaid()
+      } catch (err) {
+        if (shown.result !== "cancelled") {
+          toast.error(err?.response?.data?.message || shown.message || "Payment failed. Please try again.")
+        }
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Could not start the payment")
+    } finally {
+      setPaying(false)
+    }
+  }
   const [transactions, setTransactions] = useState(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
 
@@ -109,6 +137,18 @@ function InvoiceCard({ invoice }) {
           </p>
         </div>
       </button>
+      {invoice.outstandingAmount > 0 && ["pending", "partially_settled"].includes(invoice.status) && (
+        <div className="px-4 pb-4 -mt-1">
+          <button
+            type="button"
+            onClick={payNow}
+            disabled={paying}
+            className="w-full py-2 text-xs font-bold rounded-lg bg-black text-white disabled:opacity-60"
+          >
+            {paying ? "Opening payment..." : `Pay ${formatMoney(invoice.outstandingAmount)} now`}
+          </button>
+        </div>
+      )}
 
       {expanded && (
         <div className="border-t border-gray-100 bg-gray-50 p-4 space-y-3">
@@ -177,6 +217,7 @@ export default function Subscription() {
   const [timeline, setTimeline] = useState([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState("invoices")
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     const fetchAll = async () => {
@@ -213,7 +254,7 @@ export default function Subscription() {
       }
     }
     fetchAll()
-  }, [])
+  }, [reloadKey])
 
   const currentMonth = overview?.currentMonth || {}
   const outstanding = overview?.outstanding || {}
@@ -380,7 +421,9 @@ export default function Subscription() {
                     </p>
                   </div>
                 ) : (
-                  invoices.map((invoice) => <InvoiceCard key={invoice._id} invoice={invoice} />)
+                  invoices.map((invoice) => (
+                    <InvoiceCard key={invoice._id} invoice={invoice} onPaid={() => setReloadKey((k) => k + 1)} />
+                  ))
                 )}
               </div>
             )}

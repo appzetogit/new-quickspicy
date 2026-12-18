@@ -374,3 +374,59 @@ test('the doorstep QR is a Cashfree link, settled only when fully paid', async (
         await prisma.foodDeliveryPartner.delete({ where: { id: rider.id } });
     }
 });
+
+test('a restaurant pays its subscription invoice through Cashfree, once, for that invoice only', async () => {
+    const { createSubscriptionPaymentOrder, verifySubscriptionPayment } = await import('../../modules/food/restaurant/services/subscriptionPayment.service.js');
+    const other = await prisma.foodRestaurant.create({ data: { restaurantName: `${tag} Other`, ownerName: 'O', ownerPhone: uniquePhone('9'), status: 'approved' } });
+    const invoice = await prisma.foodSubscriptionInvoice.create({
+        data: { restaurantId, billingMonth: '2035-01', planName: 'starter', planAmount: 999, gstAmount: 180, totalAmount: 1179, outstandingAmount: 1179, status: 'pending' },
+    });
+    const invoice2 = await prisma.foodSubscriptionInvoice.create({
+        data: { restaurantId, billingMonth: '2035-02', planName: 'starter', planAmount: 999, gstAmount: 180, totalAmount: 1179, outstandingAmount: 1179, status: 'pending' },
+    });
+    try {
+        await assert.rejects(createSubscriptionPaymentOrder(other.id, invoice.id), /not found/, 'not another restaurant\'s invoice');
+
+        const started = await createSubscriptionPaymentOrder(restaurantId, invoice.id);
+        assert.equal(started.paymentGateway, 'cashfree');
+        const cfOrder = cf.orders.get(started.cashfree.orderId);
+        assert.equal(cfOrder.order_amount, 1179);
+        assert.equal(cfOrder.order_tags.invoiceId, invoice.id);
+
+        await assert.rejects(verifySubscriptionPayment(restaurantId, started.cashfree.orderId), /not complete yet/);
+        customerPays(started.cashfree.orderId);
+        await assert.rejects(verifySubscriptionPayment(other.id, started.cashfree.orderId), /verification failed/, 'another restaurant cannot claim it');
+
+        // The app and the webhook arrive together: it settles once.
+        const [a, b] = await Promise.all([
+            verifySubscriptionPayment(restaurantId, started.cashfree.orderId),
+            sendWebhook({ type: 'PAYMENT_SUCCESS_WEBHOOK', data: { order: { order_id: started.cashfree.orderId } } }),
+        ]);
+        assert.equal(b.statusCode, 200);
+        const row = await prisma.foodSubscriptionInvoice.findUnique({ where: { id: invoice.id } });
+        assert.equal(Number(row.outstandingAmount), 0);
+        assert.equal(Number(row.paidAmount), 1179);
+        assert.equal(row.status, 'settled');
+        const txns = await prisma.foodSubscriptionTransaction.findMany({ where: { invoiceId: invoice.id, type: 'online_payment' } });
+        assert.equal(txns.length, 1);
+        assert.ok(a.applied === 1179 || a.alreadyApplied);
+        assert.equal((await verifySubscriptionPayment(restaurantId, started.cashfree.orderId)).alreadyApplied, true);
+        assert.equal((await prisma.foodSubscriptionInvoice.findUnique({ where: { id: invoice2.id } })).status, 'pending', 'the other invoice is untouched');
+        await assert.rejects(createSubscriptionPaymentOrder(restaurantId, invoice.id), /nothing left to pay/);
+
+        // Paid while admin settled part of it: only the due counts, the rest goes back.
+        const second = await createSubscriptionPaymentOrder(restaurantId, invoice2.id);
+        await prisma.foodSubscriptionInvoice.update({ where: { id: invoice2.id }, data: { outstandingAmount: 179, paidAmount: 1000, status: 'partially_settled' } });
+        customerPays(second.cashfree.orderId);
+        const res = await verifySubscriptionPayment(restaurantId, second.cashfree.orderId);
+        assert.equal(res.applied, 179);
+        assert.equal(res.refunded, 1000);
+        assert.equal(cf.refunds.get(`sx_${second.cashfree.orderId}`).refund_amount, 1000);
+        assert.equal((await prisma.foodSubscriptionInvoice.findUnique({ where: { id: invoice2.id } })).status, 'settled');
+    } finally {
+        await prisma.foodSubscriptionTransaction.deleteMany({ where: { invoiceId: { in: [invoice.id, invoice2.id] } } });
+        await prisma.foodSubscriptionInvoice.deleteMany({ where: { id: { in: [invoice.id, invoice2.id] } } });
+        await prisma.foodNotification.deleteMany({ where: { ownerType: "RESTAURANT", ownerId: restaurantId } });
+        await prisma.foodRestaurant.delete({ where: { id: other.id } });
+    }
+});

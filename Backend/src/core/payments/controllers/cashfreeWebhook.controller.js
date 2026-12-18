@@ -85,6 +85,11 @@ async function onPayment(cfOrderId) {
         await creditCashfreeTopup(ownerId, cfOrderId);
         return;
     }
+    if (purpose === 'restaurant_subscription') {
+        const { verifySubscriptionPayment } = await import('../../../modules/food/restaurant/services/subscriptionPayment.service.js');
+        await verifySubscriptionPayment(ownerId, cfOrderId);
+        return;
+    }
     if (purpose === 'rider_cash_deposit') {
         const { verifyCashfreeCashDeposit } = await import('../../../modules/food/delivery/services/deliveryFinance.service.js');
         await verifyCashfreeCashDeposit(ownerId, cfOrderId);

@@ -35,6 +35,7 @@ const TRANSACTION_LABELS = {
   invoice_generated: "Invoice generated",
   wallet_deduction: "Wallet deduction",
   manual_payment: "Manual payment",
+  online_payment: "Paid online (Cashfree)",
   waiver: "Waiver",
   adjustment: "Adjustment",
   legacy_carryforward: "Legacy carry-forward",

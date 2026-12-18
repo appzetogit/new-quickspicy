@@ -1888,6 +1888,15 @@ export const restaurantAPI = {
       params,
       contextModule: "restaurant"
     }),
+  /** Starts an online (Cashfree) payment for one invoice's outstanding due. */
+  paySubscriptionInvoice: (invoiceId) =>
+    apiClient.post(`/food/restaurant/subscription/invoices/${String(invoiceId)}/pay`, {}, {
+      contextModule: "restaurant"
+    }),
+  verifySubscriptionPayment: (cashfreeOrderId) =>
+    apiClient.post("/food/restaurant/subscription/payments/verify", { cashfreeOrderId }, {
+      contextModule: "restaurant"
+    }),
   /** Update restaurant profile fields (name/cuisines/location/menuImages). */
   updateProfile: (body) =>
     apiClient

@@ -109,7 +109,7 @@ const idOf = (v, max = 45) => String(v || '').replace(/[^A-Za-z0-9_-]/g, '_').sl
  * A new Cashfree order. orderId must be new each time (a retry needs a new
  * one). Returns { orderId, paymentSessionId, amount, environment } for the app.
  */
-export async function createCashfreeOrder({ orderId, amountPaise, purpose, ownerId, customer = {}, note = '' }) {
+export async function createCashfreeOrder({ orderId, amountPaise, purpose, ownerId, customer = {}, note = '', tags = {} }) {
     const amount = Math.round(Number(amountPaise)) / 100;
     if (!(amount >= 1)) throw new CashfreeError('Amount too low for online payment', 400);
     const order = await call('POST', '/orders', {
@@ -123,7 +123,11 @@ export async function createCashfreeOrder({ orderId, amountPaise, purpose, owner
             ...(customer.email && /@/.test(customer.email) ? { customer_email: String(customer.email).slice(0, 100) } : {}),
         },
         order_meta: { payment_methods: CASHFREE_PAYMENT_METHODS },
-        order_tags: { purpose: String(purpose), ownerId: String(ownerId || '') },
+        order_tags: {
+            ...Object.fromEntries(Object.entries(tags).map(([k, v]) => [k, String(v ?? '')])),
+            purpose: String(purpose),
+            ownerId: String(ownerId || ''),
+        },
         ...(note ? { order_note: String(note).slice(0, 200) } : {}),
     });
     if (!order?.payment_session_id) throw new CashfreeError('Cashfree did not return a payment session', 502, order);

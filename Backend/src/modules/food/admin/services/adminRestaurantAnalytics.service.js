@@ -66,7 +66,7 @@ async function buildRestaurantSubscriptionSummary(restaurantId) {
                 orderBy: { billingMonth: 'desc' },
             }),
             prisma.foodSubscriptionTransaction.findFirst({
-                where: { restaurantId, type: { in: ['wallet_deduction', 'manual_payment'] } },
+                where: { restaurantId, type: { in: ['wallet_deduction', 'manual_payment', 'online_payment'] } },
                 orderBy: { createdAt: 'desc' },
             }),
             computeMonthlyGmv(restaurantId, monthStart, new Date()),
