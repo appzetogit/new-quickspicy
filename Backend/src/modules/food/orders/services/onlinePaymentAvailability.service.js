@@ -1,6 +1,7 @@
 import { prisma } from '../../../../config/prisma.js';
 import { effectiveZoneSettings } from '../../shared/zoneHierarchy.js';
 import { isCodAvailable } from './codAvailability.service.js';
+import { isRazorpayConfigured } from '../helpers/razorpay.helper.js';
 
 /**
  * Whether a customer may pay online (Razorpay checkout) for an order.
@@ -80,7 +81,9 @@ export const effectiveOnlinePayment = (zone, effectiveCodResult) => {
 export async function isOnlinePaymentAvailable({ zoneId }) {
     // A small zone's blank switch follows its main zone.
     const zone = zoneId ? await effectiveZoneSettings(zoneId, ['onlinePaymentEnabled']) : null;
-    const decision = decideOnlinePayment(zone);
+    // No gateway keys (staging): the order path refuses online payment, so the
+    // checkout preview must say so too instead of offering UPI that fails.
+    const decision = isRazorpayConfigured() ? decideOnlinePayment(zone) : { allowed: false, reason: 'gateway-off' };
     return { ...decision, message: onlinePaymentMessage(decision.reason) };
 }
 

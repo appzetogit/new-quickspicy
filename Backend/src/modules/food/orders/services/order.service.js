@@ -55,6 +55,7 @@ import {
   buildOrderIdentityFilter,
   pushStatusHistory,
   normalizeOrderForClient,
+  buildLiveEta,
   applyAggregateRating,
   buildDeliverySocketPayload,
   notifyRestaurantNewOrder,
@@ -2292,7 +2293,7 @@ export async function listOrdersRestaurant(restaurantId, query) {
   }
   if (AND.length) where.AND = AND;
 
-  const [rows, total] = await Promise.all([
+  const [rows, total, spot] = await Promise.all([
     prisma.foodOrder.findMany({
       where,
       // The rider has to be loaded here too. Without it the mapper can only
@@ -2308,6 +2309,13 @@ export async function listOrdersRestaurant(restaurantId, query) {
       take: limit,
     }),
     prisma.foodOrder.count({ where }),
+    // The rows carry the restaurant's id only, so the live ETA had no pickup
+    // point: it fell back to the restaurant-to-customer trip and the card read
+    // "Rider arriving in ~1 mins" for a rider 1.5 km away.
+    prisma.foodRestaurant.findUnique({
+      where: { id: String(restaurantId) },
+      select: { latitude: true, longitude: true },
+    }),
   ]);
 
   const transactions = rows.length
@@ -2319,6 +2327,7 @@ export async function listOrdersRestaurant(restaurantId, query) {
 
   const normalizedOrders = toOrders(rows).map((order) => {
     const out = toRestaurantView(normalizeOrderForClient(order));
+    if (spot?.latitude != null) out.eta = buildLiveEta({ ...order, restaurantId: spot });
     const tx = txByOrderId.get(order.id);
     out.finance = buildRestaurantFinanceViewSync(
       order,

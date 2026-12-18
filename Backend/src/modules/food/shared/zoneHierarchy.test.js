@@ -14,6 +14,7 @@ import {
 import { offerCoversZone } from './offerRules.js';
 import { isCodAvailable } from '../orders/services/codAvailability.service.js';
 import { isOnlinePaymentAvailable } from '../orders/services/onlinePaymentAvailability.service.js';
+import { __setRazorpayForTests } from '../orders/helpers/razorpay.helper.js';
 import { loadActiveFeeSettings } from '../orders/services/order-pricing.service.js';
 import {
     clearDispatchModeCache, getDispatchModeForZone, setZoneDispatchMode,
@@ -145,6 +146,8 @@ test('a small zone\'s orders go only to its riders, never widened; the main zone
 
 test('COD, online payment and dispatch mode: blank on the small zone follows the main zone', async () => {
     await prisma.foodZone.update({ where: { id: main.id }, data: { codEnabled: false, onlinePaymentEnabled: false } });
+    // Online also needs gateway keys; a stand-in so only the zone setting decides.
+    __setRazorpayForTests({});
     try {
         assert.equal((await isCodAvailable({ zoneId: west.id })).allowed, false, 'follows main');
         assert.equal((await isOnlinePaymentAvailable({ zoneId: west.id })).allowed, false);
@@ -157,6 +160,7 @@ test('COD, online payment and dispatch mode: blank on the small zone follows the
         const merged = await effectiveZoneSettings(east.id, ['codEnabled', 'onlinePaymentEnabled']);
         assert.equal(merged.codEnabled, false);
     } finally {
+        __setRazorpayForTests(null);
         await prisma.foodZone.updateMany({
             where: { id: { in: [main.id, west.id] } },
             data: { codEnabled: null, onlinePaymentEnabled: null },

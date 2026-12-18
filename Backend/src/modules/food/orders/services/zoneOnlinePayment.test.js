@@ -206,6 +206,15 @@ test('the lookup reads the zone', async () => {
     assert.equal((await isOnlinePaymentAvailable({ zoneId: null })).allowed, true);
 });
 
+test('no gateway keys: checkout is told online is off, as the order path refuses it', async () => {
+    __setRazorpayForTests(null);
+    try {
+        assert.equal((await isOnlinePaymentAvailable({ zoneId: site.on.zoneId })).allowed, false);
+    } finally {
+        __setRazorpayForTests(fakeRazorpay, { keySecret: 'zone_online_secret' });
+    }
+});
+
 test('an online order is refused where online is off, and nothing is saved', async () => {
     const userId = await customerWithWallet();
     await assert.rejects(() => createOrder(userId, cart(site.off)), (err) => err.message === ONLINE_PAYMENT_OFF_MESSAGE);
