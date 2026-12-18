@@ -17,6 +17,7 @@ import ServicePausedBanner from "../../../../../shared/components/ServicePausedB
 import { orderAPI, restaurantAPI, adminAPI, userAPI, API_ENDPOINTS } from "@food/api"
 import { API_BASE_URL } from "@food/api/config"
 import { initRazorpayPayment } from "@food/utils/razorpay"
+import { openCashfreeCheckout } from "@food/utils/cashfree"
 import { toast } from "sonner"
 import { getCompanyNameAsync } from "@food/utils/businessSettings"
 import { getCachedFeeSettings, loadCorePublicAppConfig } from "@food/services/publicAppConfig"
@@ -2309,7 +2310,7 @@ export default function Cart() {
 
       debugLog("? Order created successfully:", orderResponse.data)
 
-      const { order, razorpay } = orderResponse.data.data
+      const { order, razorpay, cashfree } = orderResponse.data.data
       const pendingOnlineOrderId = order?._id || order?.id || order?.orderMongoId || null
 
       const cleanupAbandonedOnlinePayment = async () => {
@@ -2354,6 +2355,36 @@ export default function Cart() {
         window.dispatchEvent(new CustomEvent('order-placed', { detail: { order } }))
         clearCart()
         resetCartPreferences()
+        setIsPlacingOrder(false)
+        return
+      }
+
+      // Cashfree (the gateway picked in admin): popup, then the server asks Cashfree.
+      if (cashfree?.paymentSessionId) {
+        const shown = await openCashfreeCheckout(cashfree)
+        try {
+          const verifyResponse = await orderAPI.verifyPayment({ orderId: pendingOnlineOrderId, cashfreeOrderId: cashfree.orderId })
+          if (!verifyResponse?.data?.success) throw new Error(verifyResponse?.data?.message || "Payment verification failed")
+          setPlacedOrderId(order?._id || order?.orderId || order?.id || null)
+          setShowOrderSuccess(true)
+          window.dispatchEvent(new CustomEvent('order-placed', { detail: { order } }))
+          clearCart()
+          resetCartPreferences()
+        } catch (error) {
+          const message = error?.response?.data?.message || error?.message || ""
+          if (shown.result === "cancelled") {
+            // Kept by the server if Cashfree says money is on its way.
+            await cleanupAbandonedOnlinePayment()
+          } else if (/not complete/i.test(message)) {
+            toast.info("We are confirming your payment. Your order will update in a moment.")
+            setPlacedOrderId(order?._id || order?.orderId || order?.id || null)
+            setShowOrderSuccess(true)
+            clearCart()
+            resetCartPreferences()
+          } else {
+            alert(message || shown.message || "Payment failed. Please try again.")
+          }
+        }
         setIsPlacingOrder(false)
         return
       }

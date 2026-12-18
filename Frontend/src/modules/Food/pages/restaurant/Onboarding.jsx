@@ -28,6 +28,7 @@ import { logoutRestaurantSession } from "@food/utils/restaurantLogout"
 import { ImageSourcePicker } from "@food/components/ImageSourcePicker"
 import { resolveMediaUrl } from "@food/utils/common"
 import { initRazorpayPayment } from "@food/utils/razorpay"
+import { openCashfreeCheckout } from "@food/utils/cashfree"
 import { getCompanyNameAsync, loadBusinessSettings, getModuleLogoUrl } from "@food/utils/businessSettings"
 import RestaurantOnboardingShell from "@food/components/restaurant/RestaurantOnboardingShell"
 import {
@@ -594,6 +595,7 @@ function RestaurantOnboardingForm() {
     razorpayOrderId: "",
     razorpayPaymentId: "",
     razorpaySignature: "",
+    cashfreeOrderId: "",
     paymentType: "razorpay",
     errors: [],
   })
@@ -1813,6 +1815,8 @@ function RestaurantOnboardingForm() {
       formData.append('razorpayOrderId', step4State.razorpayOrderId || '')
       formData.append('razorpayPaymentId', step4State.razorpayPaymentId || '')
       formData.append('razorpaySignature', step4State.razorpaySignature || '')
+      // Cashfree: the server asks Cashfree whether this sign-up's fee was paid.
+      if (step4State.cashfreeOrderId) formData.append('cashfreeOrderId', step4State.cashfreeOrderId)
     }
 
     setRegistrationProcessing(true)
@@ -1854,6 +1858,28 @@ function RestaurantOnboardingForm() {
         Number(payload?.onboardingFeeAmount ?? onboardingFeeTotal) ||
         onboardingFeeTotal
 
+      if (payload?.cashfree?.paymentSessionId) {
+        const shown = await openCashfreeCheckout(payload.cashfree)
+        if (shown.result === "completed") {
+          setStep4State((prev) => ({
+            ...prev,
+            onboardingFeePaid: true,
+            onboardingFeeAmount: feeTotal,
+            razorpayOrderId: "",
+            razorpayPaymentId: "",
+            razorpaySignature: "",
+            cashfreeOrderId: payload.cashfree.orderId,
+            paymentType: "cashfree",
+          }))
+          toast.success("Onboarding fee paid successfully")
+        } else if (shown.result === "cancelled") {
+          toast.info("Payment cancelled")
+        } else {
+          toast.error(shown.message || "Payment failed")
+        }
+        return
+      }
+
       if (!razorpay?.orderId || !razorpay?.key) {
         throw new Error("Failed to initialize payment gateway")
       }
@@ -1880,6 +1906,7 @@ function RestaurantOnboardingForm() {
             razorpayOrderId: response.razorpay_order_id,
             razorpayPaymentId: response.razorpay_payment_id,
             razorpaySignature: response.razorpay_signature,
+            cashfreeOrderId: "",
             paymentType: "razorpay",
           }))
           toast.success("Onboarding fee paid successfully")

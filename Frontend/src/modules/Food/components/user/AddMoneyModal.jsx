@@ -5,6 +5,7 @@ import { Input } from "@food/components/ui/input"
 import { IndianRupee, Loader2, X } from "lucide-react"
 import { userAPI } from "@food/api"
 import { initRazorpayPayment } from "@food/utils/razorpay"
+import { openCashfreeCheckout } from "@food/utils/cashfree"
 import { toast } from "sonner"
 import { getCompanyNameAsync } from "@food/utils/businessSettings"
 
@@ -50,7 +51,26 @@ export default function AddMoneyModal({ open, onOpenChange, onSuccess }) {
       const orderResponse = await userAPI.createWalletTopupOrder(amountNum)
       debugLog("Order response:", orderResponse)
 
-      const { razorpay } = orderResponse.data.data
+      const { razorpay, cashfree } = orderResponse.data.data
+
+      if (cashfree?.paymentSessionId) {
+        setLoading(false)
+        onOpenChange(false)
+        setProcessing(true)
+        const shown = await openCashfreeCheckout(cashfree)
+        try {
+          await userAPI.verifyWalletTopupPayment({ cashfreeOrderId: cashfree.orderId, amount: amountNum })
+          toast.success(`\u20B9${amountNum} added to wallet successfully!`)
+          setAmount("")
+          if (onSuccess) onSuccess()
+        } catch (error) {
+          if (shown.result !== "cancelled") {
+            toast.error(error?.response?.data?.message || shown.message || "Payment failed. Please try again.")
+          }
+        }
+        setProcessing(false)
+        return
+      }
 
       if (!razorpay || !razorpay.orderId || !razorpay.key) {
         debugError("Invalid Razorpay response:", { razorpay, orderResponse })

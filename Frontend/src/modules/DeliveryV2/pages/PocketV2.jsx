@@ -11,6 +11,7 @@ import { deliveryAPI, restaurantAPI } from '@food/api';
 import { toast } from 'sonner';
 import { formatCurrency } from '@food/utils/currency';
 import { initRazorpayPayment } from "@food/utils/razorpay";
+import { openCashfreeCheckout } from "@food/utils/cashfree";
 import { getCompanyNameAsync } from "@food/utils/businessSettings";
 import useDeliveryBackNavigation from '../hooks/useDeliveryBackNavigation';
 
@@ -177,6 +178,24 @@ export const PocketV2 = () => {
       const orderRes = await deliveryAPI.createDepositOrder(amt);
       const data = orderRes?.data?.data;
       const rp = data?.razorpay;
+
+      if (data?.cashfree?.paymentSessionId) {
+        const shown = await openCashfreeCheckout(data.cashfree);
+        try {
+          const verifyRes = await deliveryAPI.verifyDepositPayment({ cashfreeOrderId: data.cashfree.orderId, amount: amt });
+          if (verifyRes?.data?.success) {
+            toast.success("Deposit successful");
+            setShowDepositPopup(false);
+            setDepositAmount("");
+            window.location.reload();
+          }
+        } catch (err) {
+          if (shown.result !== "cancelled") toast.error(err?.response?.data?.message || shown.message || "Payment failed");
+        } finally {
+          setDepositing(false);
+        }
+        return;
+      }
       
       if (!rp?.orderId) {
         toast.error("Payment initialization failed");

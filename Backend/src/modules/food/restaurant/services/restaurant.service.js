@@ -27,6 +27,8 @@ import {
 } from '../../shared/geo.utils.js';
 import { getRestaurantSubscriptionSettings } from '../../admin/services/admin.service.js';
 import { GST_RATE } from './subscriptionPlan.service.js';
+import { activeOnlineGateway } from '../../../../core/payments/gateway.js';
+import { confirmCashfreePayment, createCashfreeOrder } from '../../../../core/payments/cashfree.service.js';
 import { badgeFields, loadHighlightBadges } from '../../admin/services/highlightBadge.service.js';
 import { toPackagingCharge } from '../../admin/services/adminRestaurantWrite.helpers.js';
 import {
@@ -753,6 +755,29 @@ export const createRestaurantOnboardingFeeOrder = async ({ ownerPhone }) => {
 
     const amountPaise = Math.round(total * 100);
 
+    // Cashfree when it is the gateway in use: tagged with the owner's phone,
+    // so the payment can only count for this sign-up, at this fee.
+    if (activeOnlineGateway() === 'cashfree') {
+        const cashfree = await createCashfreeOrder({
+            orderId: `ONB_${last10}_${Date.now().toString(36)}`,
+            amountPaise,
+            purpose: 'restaurant_onboarding',
+            ownerId: last10,
+            customer: { id: `rest_${last10}`, phone: last10 },
+            note: 'Restaurant onboarding fee',
+        }).catch((err) => {
+            logger.error(`Cashfree onboarding fee order failed for ${last10}: ${err?.message || err}`);
+            throw new ValidationError('Could not start the payment right now. Please try again in a moment.');
+        });
+        return {
+            onboardingFeeAmount: baseFee,
+            onboardingFeeGst: gstAmount,
+            onboardingFeeTotal: total,
+            paymentGateway: 'cashfree',
+            cashfree,
+        };
+    }
+
     if (!isRazorpayConfigured()) {
         return {
             onboardingFeeAmount: baseFee,
@@ -829,6 +854,7 @@ export const registerRestaurant = async (payload, files) => {
         razorpayOrderId,
         razorpayPaymentId,
         razorpaySignature,
+        cashfreeOrderId,
         // Pre-uploaded image URLs from background uploads
         profileImage: preUploadedProfileImage,
         panImage: preUploadedPanImage,
@@ -974,10 +1000,29 @@ export const registerRestaurant = async (payload, files) => {
         if (Math.abs(paidAmount - requiredOnboardingFeeTotal) > 0.01) {
             throw new ValidationError('Onboarding fee amount does not match the configured fee');
         }
-        const orderId = String(razorpayOrderId || '').trim();
-        const paymentId = String(razorpayPaymentId || '').trim();
-        const signature = String(razorpaySignature || '').trim();
-        if (!orderId || !paymentId || !signature) {
+        let orderId = String(razorpayOrderId || '').trim();
+        let paymentId = String(razorpayPaymentId || '').trim();
+        let signature = String(razorpaySignature || '').trim();
+        const cfOrderId = String(cashfreeOrderId || '').trim();
+        if (cfOrderId) {
+            // Cashfree: paid for a restaurant sign-up by this phone, exactly the fee.
+            const { last10: ownerLast10 } = normalizePhone(ownerPhone);
+            try {
+                const state = await confirmCashfreePayment(cfOrderId, {
+                    purpose: 'restaurant_onboarding',
+                    ownerId: ownerLast10,
+                    expectedPaise: Math.round(requiredOnboardingFeeTotal * 100),
+                });
+                orderId = cfOrderId;
+                paymentId = state.paymentId;
+                signature = 'cashfree';
+            } catch (err) {
+                logger.warn(`Onboarding fee (Cashfree) rejected for ${cfOrderId}: ${err?.message || err}`);
+                throw new ValidationError('Onboarding fee payment verification failed');
+            }
+            const used = await prisma.foodRestaurant.findFirst({ where: { onboardingFeePaymentOrderId: cfOrderId }, select: { id: true } });
+            if (used) throw new ValidationError('This payment was already used for another sign-up');
+        } else if (!orderId || !paymentId || !signature) {
             throw new ValidationError('Complete onboarding fee payment details are required');
         }
         // Confirmed with Razorpay, not just signature-checked. The signature
@@ -985,7 +1030,7 @@ export const registerRestaurant = async (payload, files) => {
         // from any payment on this account — a ₹1 one — used to satisfy this
         // as long as the caller also claimed the right figure in the body.
         // Development skips it; production refuses to start without keys.
-        if (isRazorpayConfigured()) {
+        if (!cfOrderId && isRazorpayConfigured()) {
             try {
                 await confirmRazorpayPayment({
                     orderId,
@@ -1002,7 +1047,7 @@ export const registerRestaurant = async (payload, files) => {
             onboardingFeePaid: true,
             onboardingFeeAmount: requiredOnboardingFeeTotal,
             onboardingFeePaidAt: new Date(),
-            onboardingFeePaymentMethod: paymentType || 'razorpay',
+            onboardingFeePaymentMethod: cfOrderId ? 'cashfree' : (paymentType || 'razorpay'),
             onboardingFeePaymentOrderId: orderId,
             onboardingFeePaymentId: paymentId,
             onboardingFeePaymentSignature: signature,

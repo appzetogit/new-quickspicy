@@ -14,6 +14,7 @@ import { createOrder, verifyPayment, cancelOrder } from '../../modules/food/orde
 import { reconcileOrderPayment } from '../../modules/food/orders/services/payment-reconcile.service.js';
 import { reconcilePendingRefunds } from '../../modules/food/orders/services/order-refund.service.js';
 import { createWalletTopupOrder, verifyWalletTopupPayment } from '../../modules/food/user/services/userWallet.service.js';
+import { createCollectQr, getPaymentStatus } from '../../modules/food/orders/services/order-payment.service.js';
 
 /**
  * Cashfree next to Razorpay, chosen in admin → 3rd Party. Cashfree is a fake
@@ -29,7 +30,7 @@ let tag = null;
 const realFetch = globalThis.fetch;
 
 // ----- Fake Cashfree -----
-const cf = { orders: new Map(), payments: new Map(), refunds: new Map(), seq: 0, refundStatus: 'SUCCESS', calls: [] };
+const cf = { orders: new Map(), payments: new Map(), refunds: new Map(), links: new Map(), seq: 0, refundStatus: 'SUCCESS', calls: [] };
 const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function fakeFetch(url, init = {}) {
@@ -67,6 +68,16 @@ async function fakeFetch(url, init = {}) {
     if (method === 'GET' && (m = path.match(/^\/orders\/([^/]+)\/refunds\/([^/]+)$/))) {
         const r = cf.refunds.get(decodeURIComponent(m[2]));
         return r ? reply(200, r) : reply(404, { message: 'refund not found' });
+    }
+    if (method === 'POST' && path === '/links') {
+        if (cf.links.has(body.link_id)) return reply(409, { message: 'link_id already exists' });
+        const link = { ...body, link_status: 'ACTIVE', link_amount_paid: 0, link_url: `https://payments-test.cashfree.com/links/${body.link_id}` };
+        cf.links.set(body.link_id, link);
+        return reply(200, link);
+    }
+    if (method === 'GET' && (m = path.match(/^\/links\/([^/]+)$/))) {
+        const l = cf.links.get(decodeURIComponent(m[1]));
+        return l ? reply(200, l) : reply(404, { message: 'link not found' });
     }
     return reply(404, { message: `no fake for ${method} ${path}` });
 }
@@ -317,4 +328,49 @@ test('webhook signatures: a stale or altered call is refused', () => {
     assert.equal(verifyCashfreeWebhook(raw, ts, sig), true);
     assert.equal(verifyCashfreeWebhook(Buffer.from(raw.toString() + ' '), ts, sig), false);
     assert.equal(verifyCashfreeWebhook(raw, ts, sig, { now: Date.now() + 3 * 24 * 3600 * 1000 }), false);
+});
+
+test('with no choice saved, Cashfree is the gateway', () => {
+    __setThirdPartyForTests({});
+    try {
+        assert.equal(activeOnlineGateway(), 'cashfree');
+    } finally {
+        __setThirdPartyForTests({ activePaymentGateway: 'cashfree' });
+    }
+});
+
+test('the doorstep QR is a Cashfree link, settled only when fully paid', async () => {
+    const userId = await customer();
+    const rider = await prisma.foodDeliveryPartner.create({ data: { name: `${tag} Rider`, phone: uniquePhone('8'), status: 'approved' } });
+    const order = await prisma.foodOrder.create({
+        data: {
+            order_id: `T-${uniqueTag('Q')}`.slice(0, 30), restaurantId, userId,
+            addrStreet: '1 Test Street', addrCity: 'Indore', addrState: 'MP', addrZipCode: '452001',
+            subtotal: 546, total: 546, paymentMethod: 'cash', paymentStatus: 'cod_pending',
+            orderStatus: 'reached_drop', dispatchDeliveryPartnerId: rider.id,
+        },
+    });
+    try {
+        const qr = await createCollectQr(order.id, rider.id, {});
+        assert.equal(qr.provider, 'cashfree');
+        const row = await prisma.foodOrder.findUnique({ where: { id: order.id } });
+        assert.equal(row.paymentStatus, 'pending_qr');
+        const link = cf.links.get(row.qr.paymentLinkId);
+        assert.equal(link.link_amount, 546);
+        assert.equal(link.link_notes.orderId, order.id);
+        assert.equal(qr.shortUrl, link.link_url);
+
+        assert.notEqual((await getPaymentStatus(order.id, rider.id)).payment.status, 'paid');
+        link.link_status = 'PAID';
+        link.link_amount_paid = 500;
+        assert.notEqual((await getPaymentStatus(order.id, rider.id)).payment.status, 'paid', 'short is not paid');
+        link.link_amount_paid = 546;
+        assert.equal((await getPaymentStatus(order.id, rider.id)).payment.status, 'paid');
+        assert.equal((await prisma.foodOrder.findUnique({ where: { id: order.id } })).paymentStatus, 'paid');
+    } finally {
+        await prisma.orderStatusHistory.deleteMany({ where: { orderId: order.id } });
+        await prisma.foodTransaction.deleteMany({ where: { orderId: order.id } });
+        await prisma.foodOrder.delete({ where: { id: order.id } });
+        await prisma.foodDeliveryPartner.delete({ where: { id: rider.id } });
+    }
 });

@@ -2,7 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { ValidationError, ForbiddenError, NotFoundError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { logger } from '../../../../utils/logger.js';
-import { isRazorpayConfigured } from '../helpers/razorpay.helper.js';
+import { activeOnlineGateway } from '../../../../core/payments/gateway.js';
 import * as foodTransactionService from './foodTransaction.service.js';
 import { buildOrderIdentityFilter, enqueueOrderEvent } from './order.helpers.js';
 
@@ -59,7 +59,9 @@ export async function getCompanyCollectionSettings() {
             ifsc: bank.ifsc || '',
             bankName: bank.bankName || '',
         },
-        razorpayConfigured: isRazorpayConfigured(),
+        // Kept under this name for the admin page: true when any gateway (Cashfree or Razorpay) is set up.
+        razorpayConfigured: Boolean(activeOnlineGateway()),
+        gateway: activeOnlineGateway() || 'none',
         // What the rider's "Show payment QR" will do right now.
         activeMode: chooseMode(value),
         updatedAt,
@@ -68,8 +70,9 @@ export async function getCompanyCollectionSettings() {
 
 function chooseMode(value) {
     const hasUpi = Boolean(value?.upiId);
-    if (hasUpi && (value.useCompanyUpiQr === true || !isRazorpayConfigured())) return 'company_upi';
-    return isRazorpayConfigured() ? 'razorpay' : 'none';
+    const gateway = activeOnlineGateway();
+    if (hasUpi && (value.useCompanyUpiQr === true || !gateway)) return 'company_upi';
+    return gateway || 'none';
 }
 
 export async function saveCompanyCollectionSettings(input = {}, adminId = null) {

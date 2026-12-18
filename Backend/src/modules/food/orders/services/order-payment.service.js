@@ -13,6 +13,8 @@ import {
   isRazorpayConfigured,
 } from '../helpers/razorpay.helper.js';
 import * as foodTransactionService from './foodTransaction.service.js';
+import { activeOnlineGateway } from '../../../../core/payments/gateway.js';
+import { cashfreeLinkOutcome, createCashfreeLink, fetchCashfreeLink, isCashfreeConfigured } from '../../../../core/payments/cashfree.service.js';
 import { companyUpiForCollection, companyUpiQr, recordUpiCollectionStarted } from './companyCollection.service.js';
 import {
   buildOrderIdentityFilter,
@@ -43,6 +45,7 @@ export async function syncRazorpayQrPayment(orderDoc) {
     logger.warn(`[QrSync] No paymentLinkId for order ${orderId}`);
     return payment;
   }
+  if (payment?.qr?.provider === 'cashfree') return syncCashfreeQr(orderId, payment);
   if (!isRazorpayConfigured()) {
     logger.warn(`[QrSync] Razorpay not configured – cannot sync order ${orderId}`);
     return payment;
@@ -131,8 +134,12 @@ export async function createCollectQr(orderId, deliveryPartnerId, customerInfo =
   if (companyUpi) {
     return startCompanyUpiCollect({ row, order, tx, deliveryPartnerId, amountDue, companyUpi });
   }
-  if (!isRazorpayConfigured()) {
+  const gateway = activeOnlineGateway();
+  if (!gateway) {
     throw new ValidationError('QR payment not configured');
+  }
+  if (gateway === 'cashfree') {
+    return startCashfreeCollect({ row, order, deliveryPartnerId, amountDue, customerInfo });
   }
 
   const user = row.user || {};
@@ -229,6 +236,137 @@ export async function createCollectQr(orderId, deliveryPartnerId, customerInfo =
       : link?.expiresAt
         ? new Date(link.expiresAt)
         : null,
+  };
+}
+
+/** Settles a Cashfree doorstep QR from Cashfree's own view of the link. */
+async function syncCashfreeQr(orderId, payment) {
+  if (!isCashfreeConfigured()) {
+    logger.warn(`[QrSync] Cashfree not configured – cannot sync order ${orderId}`);
+    return payment;
+  }
+  let link;
+  try {
+    link = await fetchCashfreeLink(payment.qr.paymentLinkId);
+  } catch (error) {
+    logger.error(`[QrSync] Cashfree link fetch FAILED for ${payment.qr.paymentLinkId}: ${error?.message || error}`);
+    return payment;
+  }
+  const outcome = cashfreeLinkOutcome(link);
+  // The link must be for this order and at least the amount due.
+  const forThisOrder = String(link?.link_notes?.orderId || '') === orderId
+    && Math.round(Number(link?.link_amount_paid || 0) * 100) >= Math.round(Number(payment.amountDue || 0) * 100);
+  const isPaid = outcome === 'paid' && forThisOrder;
+  if (outcome === 'paid' && !forThisOrder) {
+    logger.error(`[QrSync] Cashfree link ${payment.qr.paymentLinkId} paid but not for order ${orderId} or short. NOT settling.`);
+  }
+  const newPaymentStatus = isPaid ? 'paid' : outcome === 'failed' ? 'failed' : payment.status || 'pending_qr';
+  const status = String(link?.link_status || '').toLowerCase();
+  await prisma.foodTransaction.updateMany({
+    where: { orderId },
+    data: { paymentStatusLabel: newPaymentStatus, qr: { ...(payment.qr || {}), status } },
+  });
+  if (isPaid) {
+    await prisma.foodOrder.update({
+      where: { id: orderId },
+      data: { paymentStatus: 'paid', qr: { ...(payment.qr || {}), status: 'paid' } },
+    });
+  }
+  const updatedTx = await foodTransactionService.getTransactionByOrder(orderId);
+  return updatedTx?.payment || payment;
+}
+
+/**
+ * The Cashfree half of createCollectQr: a Cashfree payment link for exactly
+ * the amount due; the rider's QR opens it. Settled by syncCashfreeQr (the
+ * payment-status check and the delivered step), like the Razorpay QR.
+ */
+async function startCashfreeCollect({ row, order, deliveryPartnerId, amountDue, customerInfo }) {
+  const user = row.user || {};
+  let link;
+  try {
+    link = await createCashfreeLink({
+      linkId: `COD_${order.id}_${Date.now().toString(36)}`,
+      amountPaise: Math.round(amountDue * 100),
+      purpose: `Order ${order.order_id || order.orderId || order.id} - pay at door`,
+      customer: { name: customerInfo.name || user.name, phone: customerInfo.phone || user.phone, email: customerInfo.email || user.email },
+      notes: { purpose: 'cod_collect', orderId: order.id },
+    });
+  } catch (err) {
+    logger.error(`Cashfree collect link failed for order ${order.id}: ${err?.message || err}`);
+    throw new ValidationError('Could not create the payment QR. Please try again.');
+  }
+  const qr = {
+    provider: 'cashfree',
+    paymentLinkId: String(link.link_id),
+    shortUrl: link.link_url,
+    imageUrl: link.link_url,
+    status: String(link.link_status || 'active').toLowerCase(),
+    expiresAt: link.link_expiry_time || null,
+  };
+  const existing = await prisma.foodTransaction.findUnique({ where: { orderId: order.id }, select: { id: true } });
+  if (existing) {
+    await prisma.foodTransaction.update({
+      where: { orderId: order.id },
+      data: { paymentMethod: 'razorpay_qr', paymentStatusLabel: 'pending_qr', amountDue, qr },
+    });
+  } else {
+    await prisma.foodTransaction.create({
+      data: {
+        orderId: order.id,
+        userId: row.userId,
+        restaurantId: row.restaurantId,
+        deliveryPartnerId: String(deliveryPartnerId),
+        paymentMethod: 'razorpay_qr',
+        paymentStatusLabel: 'pending_qr',
+        gatewayProvider: 'cashfree',
+        amountDue,
+        qr,
+        currency: 'INR',
+        status: 'pending',
+        subtotal: order.pricing?.subtotal || 0,
+        tax: order.pricing?.tax || 0,
+        packagingFee: order.pricing?.packagingFee || 0,
+        deliveryFee: order.pricing?.deliveryFee || 0,
+        deliveryFeeGst: order.pricing?.deliveryFeeGst || 0,
+        platformFee: order.pricing?.platformFee || 0,
+        restaurantCommission: order.pricing?.restaurantCommission || 0,
+        discount: order.pricing?.discount || 0,
+        couponCode: order.pricing?.couponCode ? String(order.pricing.couponCode).trim().toUpperCase() : null,
+        total: order.pricing?.total || 0,
+        totalCustomerPaid: order.pricing?.total || 0,
+        restaurantShare: 0,
+        riderShare: 0,
+        commissionAmount: 0,
+        platformNetProfit: 0,
+        history: { create: [{ kind: 'created', amount: amountDue, note: 'Transaction auto-created at Cashfree QR' }] },
+      },
+    });
+  }
+  await prisma.foodOrder.update({
+    where: { id: row.id },
+    data: { paymentMethod: 'razorpay_qr', paymentStatus: 'pending_qr', qr },
+  });
+  await foodTransactionService.updateTransactionStatus(order.id, 'cod_collect_qr_created', {
+    recordedByRole: 'DELIVERY_PARTNER',
+    recordedById: deliveryPartnerId,
+    note: 'COD collection QR created (Cashfree)',
+  });
+  enqueueOrderEvent('collect_qr_created', {
+    orderMongoId: order.id,
+    orderId: order.order_id || null,
+    deliveryPartnerId,
+    paymentLinkId: qr.paymentLinkId,
+    shortUrl: qr.shortUrl,
+    amountDue,
+    provider: 'cashfree',
+  });
+  return {
+    provider: 'cashfree',
+    shortUrl: qr.shortUrl,
+    imageUrl: qr.imageUrl,
+    amount: amountDue,
+    expiresAt: qr.expiresAt ? new Date(qr.expiresAt) : null,
   };
 }
 

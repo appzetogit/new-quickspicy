@@ -231,3 +231,42 @@ export function verifyCashfreeWebhook(rawBody, timestamp, signature, { now = Dat
     const b = Buffer.from(expected, 'utf8');
     return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+/**
+ * A payment link for the rider's doorstep QR (cash orders paid by UPI at the
+ * door). linkId is ours, so a retry never makes a second link for the same
+ * attempt. Cashfree returns link_url (what the QR opens) and link_qrcode.
+ */
+export async function createCashfreeLink({ linkId, amountPaise, purpose, customer = {}, notes = {}, expiresInMinutes = 60 }) {
+    const link = await call('POST', '/links', {
+        link_id: idOf(linkId, 50),
+        link_amount: Math.round(Number(amountPaise)) / 100,
+        link_currency: 'INR',
+        link_purpose: String(purpose || 'Payment').slice(0, 500),
+        customer_details: {
+            customer_phone: phoneOf(customer.phone),
+            ...(customer.name ? { customer_name: String(customer.name).slice(0, 100) } : {}),
+            ...(customer.email && /@/.test(customer.email) ? { customer_email: String(customer.email).slice(0, 100) } : {}),
+        },
+        link_partial_payments: false,
+        link_notify: { send_sms: false, send_email: false },
+        link_expiry_time: new Date(Date.now() + expiresInMinutes * 60 * 1000).toISOString(),
+        link_notes: Object.fromEntries(Object.entries(notes).map(([k, v]) => [k, String(v ?? '')])),
+    });
+    return link;
+}
+
+export const fetchCashfreeLink = (linkId) => call('GET', `/links/${enc(linkId)}`);
+
+/**
+ * A link's state as our QR flow reads it: 'paid' only when the whole amount
+ * arrived (partial payments are off, and checked anyway), 'failed' once it
+ * expired or was cancelled, otherwise 'pending'.
+ */
+export function cashfreeLinkOutcome(link) {
+    const status = String(link?.link_status || '').toUpperCase();
+    const paid = toPaise(link?.link_amount_paid || 0);
+    if (status === 'PAID' && paid >= toPaise(link?.link_amount)) return 'paid';
+    if (['EXPIRED', 'CANCELLED', 'TERMINATED'].includes(status)) return 'failed';
+    return 'pending';
+}

@@ -39,7 +39,7 @@ const thirdPartyServices = [
     id: "cashfree",
     name: "Cashfree",
     category: "Payment Gateway",
-    description: "Online payments, wallet top-ups, rider cash deposits and refunds, when Cashfree is chosen below. Keys from Cashfree → Developers → API Keys. Set the webhook (version 2025-01-01) to https://api-new.quickspicy.in/api/v1/payments/webhook/cashfree; it is signed with the secret key.",
+    description: "All online payments and refunds (the default gateway). Keys from Cashfree → Developers → API Keys. Set the webhook (version 2025-01-01) to https://api-new.quickspicy.in/api/v1/payments/webhook/cashfree; it is signed with the secret key.",
     fields: [
       { key: "appId", label: "App ID (Client ID)", type: "text" },
       { key: "secretKey", label: "Secret Key", type: "password" },
@@ -144,8 +144,8 @@ const DEFAULTS = thirdPartyServices.reduce((acc, service) => {
 
 // Which gateway takes new online payments. Payments already made stay with the gateway that took them.
 const ONLINE_GATEWAYS = [
-  { id: "razorpay", name: "Razorpay" },
-  { id: "cashfree", name: "Cashfree" }
+  { id: "cashfree", name: "Cashfree" },
+  { id: "razorpay", name: "Razorpay" }
 ]
 
 function ToggleSwitch({ enabled, onToggle, disabled }) {
@@ -229,7 +229,7 @@ export default function ThirdParty() {
 
   const categories = [...new Set(thirdPartyServices.map(s => s.category))]
 
-  const activeGateway = saved.activePaymentGateway || "razorpay"
+  const activeGateway = saved.activePaymentGateway || "cashfree"
   const gatewayReady = (id) => {
     const stored = savedServiceValue(id)
     return Boolean(stored.enabled) && thirdPartyServices.find(s => s.id === id).fields
@@ -275,7 +275,7 @@ export default function ThirdParty() {
                     <div className="mb-3 p-3 rounded-lg border border-blue-200 bg-blue-50">
                       <p className="text-xs font-semibold text-slate-900 mb-1">Online payments go through</p>
                       <p className="text-[10px] text-slate-600 mb-2">
-                        Used for new orders, wallet top-ups and rider cash deposits. A payment already made is checked and refunded by the gateway that took it. If the chosen one is not set up and switched on, the other one is used. Doorstep QR and restaurant subscriptions stay on Razorpay.
+                        Used for new orders, wallet top-ups, rider cash deposits, the doorstep payment QR and the restaurant onboarding fee. A payment already made is checked and refunded by the gateway that took it. If the chosen one is not set up and switched on, the other one is used.
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {ONLINE_GATEWAYS.map(g => (

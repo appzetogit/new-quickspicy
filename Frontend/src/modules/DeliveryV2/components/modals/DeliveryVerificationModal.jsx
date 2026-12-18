@@ -569,7 +569,7 @@ const PaymentModal = ({ order, otpString, onComplete, onClose }) => {
                  {/* No QR library in the web app: drawn by the same QR image service as before. */}
                  <img
                    src={`https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(collectQrLink)}`}
-                   alt={qrProvider === 'company_upi' ? "UPI QR" : "Razorpay QR"}
+                   alt={qrProvider === 'company_upi' ? "UPI QR" : "Payment QR"}
                    className="w-56 h-56"
                  />
                  <button 

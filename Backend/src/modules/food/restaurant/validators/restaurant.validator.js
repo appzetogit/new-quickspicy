@@ -212,6 +212,8 @@ const restaurantRegisterSchema = z.object({
     razorpayOrderId: z.string().optional(),
     razorpayPaymentId: z.string().optional(),
     razorpaySignature: z.string().optional(),
+    // Set instead of the three above when the fee was paid through Cashfree.
+    cashfreeOrderId: z.string().max(64).optional(),
     // Allow pre-uploaded image URLs for background upload flow
     profileImage: z.string().optional(),
     panImage: z.string().optional(),

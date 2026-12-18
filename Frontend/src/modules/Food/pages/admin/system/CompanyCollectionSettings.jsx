@@ -19,8 +19,9 @@ const EMPTY = {
 
 const MODE_TEXT = {
   company_upi: "Riders show the company UPI QR",
+  cashfree: "Riders show a Cashfree payment QR",
   razorpay: "Riders show a Razorpay payment QR",
-  none: "No QR collection: add a UPI ID or Razorpay keys",
+  none: "No QR collection: add a UPI ID or Cashfree keys",
 }
 
 export default function CompanyCollectionSettings() {
@@ -91,7 +92,7 @@ export default function CompanyCollectionSettings() {
         <>
           <label className="flex items-center gap-2 text-sm mb-3">
             <input type="checkbox" checked={form.useCompanyUpiQr} onChange={(e) => set("useCompanyUpiQr", e.target.checked)} />
-            Use company UPI QR {meta.razorpayConfigured ? "(instead of Razorpay)" : ""}
+            Use company UPI QR {meta.razorpayConfigured ? "(instead of the payment gateway)" : ""}
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="text-xs text-slate-600">Company UPI ID

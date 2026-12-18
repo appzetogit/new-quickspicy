@@ -2,6 +2,7 @@
 import { IndianRupee, Loader2 } from "lucide-react"
 import { deliveryAPI } from "@food/api"
 import { initRazorpayPayment } from "@food/utils/razorpay"
+import { openCashfreeCheckout } from "@food/utils/cashfree"
 import { toast } from "sonner"
 import { getCompanyNameAsync } from "@food/utils/businessSettings"
 
@@ -37,6 +38,25 @@ export default function DepositPopup({ onSuccess, cashInHand = 0 }) {
       const orderRes = await deliveryAPI.createDepositOrder(amt)
       const data = orderRes?.data?.data
       const rp = data?.razorpay
+      if (data?.cashfree?.paymentSessionId) {
+        setLoading(false)
+        setProcessing(true)
+        const shown = await openCashfreeCheckout(data.cashfree)
+        try {
+          const verifyRes = await deliveryAPI.verifyDepositPayment({ cashfreeOrderId: data.cashfree.orderId, amount: amt })
+          if (verifyRes?.data?.success) {
+            toast.success("Deposit successful. Available limit updated.")
+            setAmount("")
+            window.dispatchEvent(new CustomEvent("deliveryWalletStateUpdated"))
+            if (onSuccess) onSuccess()
+          }
+        } catch (err) {
+          if (shown.result !== "cancelled") toast.error(err?.response?.data?.message || shown.message || "Payment failed")
+        } finally {
+          setProcessing(false)
+        }
+        return
+      }
       if (!rp?.orderId || !rp?.key) {
         toast.error("Payment gateway not ready. Please try again.")
         setLoading(false)
