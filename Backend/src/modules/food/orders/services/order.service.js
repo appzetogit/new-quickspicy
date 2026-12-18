@@ -4,6 +4,8 @@ import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
 import { toOrder, toOrders, fromOrder, orderInclude } from '../order.mapper.js';
 import { reconcileOrderPayment } from './payment-reconcile.service.js';
+import { activeOnlineGateway, isOnlinePaymentConfigured } from '../../../../core/payments/gateway.js';
+import { confirmCashfreePayment, createCashfreeOrder } from '../../../../core/payments/cashfree.service.js';
 import { logger } from '../../../../utils/logger.js';
 import { trackOrderPayment } from '../../funnel/funnelEvents.service.js';
 import { ValidationError, ForbiddenError, NotFoundError, ConflictError } from '../../../../core/auth/errors.js';
@@ -993,7 +995,7 @@ export async function createOrder(userId, rawDto) {
 
     // Refused before anything is saved: an online order the gateway cannot take
     // would sit waiting for a payment the customer has no way to make.
-    if (paymentMethod === "razorpay" && !isRazorpayConfigured()) {
+    if (paymentMethod === "razorpay" && !isOnlinePaymentConfigured()) {
       throw new ValidationError("Online payment is not available right now. Please choose cash on delivery.");
     }
     const isAwaitingOnlinePayment = isAwaitingOnlinePaymentMethod(paymentMethod);
@@ -1069,6 +1071,9 @@ export async function createOrder(userId, rawDto) {
 
     let order = toOrder(created);
     let razorpayPayload = null;
+    let cashfreePayload = null;
+    // Online orders go to the gateway picked in admin (3rd Party), Razorpay by default.
+    const gateway = paymentMethod === "razorpay" ? activeOnlineGateway() : null;
 
     if (isSplit || isCashSplit) {
       // Take the wallet part now. The ledger refuses to overdraw, so a balance
@@ -1100,7 +1105,37 @@ export async function createOrder(userId, rawDto) {
       }
     }
 
-    if (paymentMethod === "razorpay" && isRazorpayConfigured()) {
+    if (gateway === "cashfree") {
+      if (onlinePaise < 100) {
+        await deletePendingPaymentOrder(order);
+        throw new ValidationError("Amount too low for online payment");
+      }
+      try {
+        const customer = await prisma.foodUser.findUnique({ where: { id: String(userId) }, select: { name: true, phone: true, email: true } });
+        // A new Cashfree order id per attempt; tagged so the payment can only ever count for this order.
+        cashfreePayload = await createCashfreeOrder({
+          orderId: `FO_${order.id}_${Date.now().toString(36)}`,
+          amountPaise: onlinePaise,
+          purpose: "food_order",
+          ownerId: order.id,
+          customer: { id: userId, name: customer?.name, phone: customer?.phone, email: customer?.email },
+          note: `Order ${order.order_id || order.id}`,
+        });
+        order = toOrder(await prisma.foodOrder.update({
+          where: { id: order.id },
+          data: { paymentGateway: "cashfree", razorpayOrderId: cashfreePayload.orderId, razorpayPaymentId: '', razorpaySignature: '', paymentStatus: 'created' },
+          include: orderInclude,
+        }));
+      } catch (err) {
+        await deletePendingPaymentOrder(order).catch((cleanupErr) => {
+          logger.error(`[CRITICAL] Cleanup after Cashfree failure for order ${order.id}: ${cleanupErr?.message || cleanupErr}`);
+        });
+        logger.error(`Cashfree order creation failed (${err?.statusCode || '?'}): ${err?.message || err}`);
+        throw new ValidationError("Online payment is not available right now. Please try again or choose cash on delivery.");
+      }
+    }
+
+    if (gateway === "razorpay") {
       const amountPaise = onlinePaise;
       if (amountPaise < 100) {
         await deletePendingPaymentOrder(order);
@@ -1202,7 +1237,13 @@ export async function createOrder(userId, rawDto) {
       trackOrderPayment(order.id);
     }
 
-    return { order: normalizeOrderForClient(order), razorpay: razorpayPayload };
+    return {
+      order: normalizeOrderForClient(order),
+      // Which checkout the app opens: Razorpay's (razorpay) or Cashfree's (cashfree, with its paymentSessionId).
+      paymentGateway: gateway,
+      razorpay: razorpayPayload,
+      cashfree: cashfreePayload,
+    };
   } catch (err) {
     logger.error(`Order placement error: ${err.message}`, { stack: err.stack, userId, dto: rawDto });
     if (err instanceof ValidationError || err instanceof ForbiddenError || err instanceof NotFoundError) {
@@ -1226,6 +1267,11 @@ export async function verifyPayment(userId, dto) {
 
   if (order.paymentStatus === "paid") {
     return { order: normalizeOrderForClient(order), payment: order.payment };
+  }
+
+  if (row.paymentGateway === "cashfree") return verifyCashfreeOrder(row, order, userId);
+  if (!dto.razorpayOrderId || !dto.razorpayPaymentId || !dto.razorpaySignature) {
+    throw new ValidationError("Payment verification failed");
   }
 
   if (String(dto.razorpayOrderId) !== String(order.razorpayOrderId || "")) {
@@ -1296,6 +1342,41 @@ export async function verifyPayment(userId, dto) {
   const finalized = await finalizeOrderPayment(order.id, { source: "USER", userId });
   const updated = finalized ?? toOrder(await prisma.foodOrder.findFirst({ where: { id: order.id }, include: orderInclude }));
 
+  return { order: normalizeOrderForClient(updated), payment: updated.payment };
+}
+
+/**
+ * The app says a Cashfree payment is done: Cashfree must say the order is
+ * paid, for this order (its tags), for exactly the online part. A payment
+ * still in progress changes nothing: the webhook or the reconcile job finish it.
+ */
+async function verifyCashfreeOrder(row, order, userId) {
+  const expectedPaise = onlineAmountDuePaise(order);
+  let state;
+  try {
+    state = await confirmCashfreePayment(row.razorpayOrderId, { purpose: "food_order", ownerId: order.id, expectedPaise });
+  } catch (err) {
+    const message = String(err?.message || err);
+    logger.warn(`Cashfree verify for order ${order.id}: ${message}`);
+    if (/does not match|not made for/.test(message)) {
+      await prisma.foodOrder.updateMany({ where: { id: order.id, paymentStatus: { notIn: ['paid', 'refunded'] } }, data: { paymentStatus: 'failed' } });
+      trackOrderPayment(order.id, { event: 'payment_failed' });
+      await pushStatusHistory(order.id, { byRole: "SYSTEM", from: order.orderStatus, to: order.orderStatus, note: `Cashfree payment rejected: ${message}` });
+      throw new ValidationError("Payment verification failed");
+    }
+    throw new ValidationError("Your payment is not complete yet. If money was taken, the order is confirmed in a few minutes.");
+  }
+
+  const { count: claimed } = await prisma.foodOrder.updateMany({
+    where: { id: order.id, paymentStatus: { notIn: ['paid', 'refunded'] } },
+    data: { paymentStatus: 'paid', razorpayPaymentId: state.paymentId },
+  });
+  if (!claimed) {
+    const fresh = toOrder(await prisma.foodOrder.findFirst({ where: { id: order.id }, include: orderInclude }));
+    return { order: normalizeOrderForClient(fresh), payment: fresh.payment };
+  }
+  const finalized = await finalizeOrderPayment(order.id, { source: "USER", userId });
+  const updated = finalized ?? toOrder(await prisma.foodOrder.findFirst({ where: { id: order.id }, include: orderInclude }));
   return { order: normalizeOrderForClient(updated), payment: updated.payment };
 }
 

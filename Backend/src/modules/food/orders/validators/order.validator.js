@@ -193,9 +193,11 @@ export function normalizeRecipientFields(dto) {
 export function validateVerifyPaymentDto(body) {
     const schema = z.object({
         orderId: z.string().min(1, 'Order id required'),
-        razorpayOrderId: z.string().min(1, 'Razorpay order id required'),
-        razorpayPaymentId: z.string().min(1, 'Razorpay payment id required'),
-        razorpaySignature: z.string().min(1, 'Razorpay signature required')
+        // Razorpay's three; a Cashfree order needs only orderId (the server asks Cashfree).
+        razorpayOrderId: z.string().optional(),
+        razorpayPaymentId: z.string().optional(),
+        razorpaySignature: z.string().optional(),
+        cashfreeOrderId: z.string().optional(),
     });
     const result = schema.safeParse(body);
     if (!result.success) {

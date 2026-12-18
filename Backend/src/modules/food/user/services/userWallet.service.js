@@ -4,6 +4,8 @@ import { isId } from '../../../../utils/helpers.js';
 import { logger } from '../../../../utils/logger.js';
 import { recordTransaction, ensureWallet } from '../../../../core/payments/transaction.service.js';
 import { getUserWalletForFrontend } from '../../../../core/payments/wallet.service.js';
+import { activeOnlineGateway } from '../../../../core/payments/gateway.js';
+import { confirmCashfreePayment, createCashfreeOrder, isCashfreeConfigured } from '../../../../core/payments/cashfree.service.js';
 import {
     assertRazorpayOrderFor,
     confirmRazorpayPayment,
@@ -72,8 +74,26 @@ export const createWalletTopupOrder = async (userId, amountInr) => {
 
     // No dev fallback: without Razorpay there is no payment to verify, so a
     // top-up could only ever be credited on the caller's word.
-    if (!isRazorpayConfigured()) {
+    const gateway = activeOnlineGateway();
+    if (!gateway) {
         throw new ValidationError(TOPUP_UNAVAILABLE_MESSAGE);
+    }
+    if (gateway === 'cashfree') {
+        try {
+            const user = await prisma.foodUser.findUnique({ where: { id: String(userId) }, select: { name: true, phone: true, email: true } });
+            const cashfree = await createCashfreeOrder({
+                orderId: `WT_${String(userId).slice(-8)}_${Date.now().toString(36)}`,
+                amountPaise,
+                purpose: 'wallet_topup',
+                ownerId: String(userId),
+                customer: { id: userId, name: user?.name, phone: user?.phone, email: user?.email },
+                note: 'Wallet top-up',
+            });
+            return { paymentGateway: 'cashfree', cashfree };
+        } catch (err) {
+            logger.error(`Cashfree wallet top-up order failed for user ${userId}: ${err?.message || err}`);
+            throw new ValidationError('Could not start the payment right now. Please try again in a moment.');
+        }
     }
 
     const receipt = `wallet_topup_${String(userId).slice(-8)}_${Date.now()}`;
@@ -89,6 +109,7 @@ export const createWalletTopupOrder = async (userId, amountInr) => {
     }
 
     return {
+        paymentGateway: 'razorpay',
         razorpay: {
             key: getRazorpayKeyId(),
             orderId: String(order.id),
@@ -99,6 +120,7 @@ export const createWalletTopupOrder = async (userId, amountInr) => {
 };
 
 export const verifyWalletTopupPayment = async (userId, payload) => {
+    if (payload?.cashfreeOrderId) return creditCashfreeTopup(requireUserId(userId), String(payload.cashfreeOrderId).trim());
     const id = requireUserId(userId);
     const orderId = String(payload?.razorpayOrderId || '').trim();
     const paymentId = String(payload?.razorpayPaymentId || '').trim();
@@ -170,6 +192,42 @@ export const verifyWalletTopupPayment = async (userId, payload) => {
     const { applyTopupBonus } = await import('../../admin/services/adminTools.service.js');
     const bonus = await applyTopupBonus(id, creditedInr, orderId);
 
+    return { wallet: await getUserWallet(id), ...(bonus > 0 ? { bonus } : {}) };
+};
+
+/**
+ * A Cashfree top-up: credited with what Cashfree says was paid, only for a
+ * payment this user made for a top-up. The Cashfree order id is the
+ * idempotency key, so the app's verify and the webhook credit it once.
+ * Exported for the webhook.
+ */
+export const creditCashfreeTopup = async (id, cfOrderId) => {
+    if (!isCashfreeConfigured()) throw new ValidationError(TOPUP_UNAVAILABLE_MESSAGE);
+    await ensureWallet('user', id);
+    let state;
+    try {
+        state = await confirmCashfreePayment(cfOrderId, { purpose: 'wallet_topup', ownerId: id });
+    } catch (err) {
+        logger.warn(`Cashfree wallet top-up not credited for user ${id}: ${err?.message || err}`);
+        throw new ValidationError(/not paid/.test(String(err?.message)) ? 'Your payment is not complete yet. Please check again in a minute.' : 'Payment verification failed');
+    }
+    const creditedInr = state.paidPaise / 100;
+    if (creditedInr > 50000) {
+        logger.error(`Wallet top-up of ${creditedInr} exceeds the cap; user ${id}, Cashfree order ${cfOrderId}`);
+        throw new ValidationError('Payment verification failed');
+    }
+    await recordTransaction({
+        entityType: 'user',
+        entityId: id,
+        type: 'credit',
+        amount: creditedInr,
+        description: 'Wallet top-up',
+        category: 'wallet_topup',
+        idempotencyKey: `wallet_topup:${cfOrderId}`,
+        metadata: { source: 'wallet_topup', mode: 'cashfree', cashfreeOrderId: cfOrderId, cashfreePaymentId: state.paymentId },
+    });
+    const { applyTopupBonus } = await import('../../admin/services/adminTools.service.js');
+    const bonus = await applyTopupBonus(id, creditedInr, cfOrderId);
     return { wallet: await getUserWallet(id), ...(bonus > 0 ? { bonus } : {}) };
 };
 

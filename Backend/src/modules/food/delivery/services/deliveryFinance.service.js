@@ -11,6 +11,8 @@ import {
     fetchRazorpayPayment,
 } from '../../orders/helpers/razorpay.helper.js';
 import { logger } from '../../../../utils/logger.js';
+import { activeOnlineGateway } from '../../../../core/payments/gateway.js';
+import { confirmCashfreePayment, createCashfreeOrder, isCashfreeConfigured } from '../../../../core/payments/cashfree.service.js';
 import { recordTransaction } from '../../../../core/payments/transaction.service.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
 import { alertAdmins } from '../../admin/services/decisionNotify.js';
@@ -453,8 +455,24 @@ export const createDeliveryCashDepositOrder = async (deliveryPartnerId, amountIn
 
     // No gateway, no online deposit. This used to hand back a made-up order,
     // which the verify step below then accepted without any payment.
-    if (!isRazorpayConfigured()) {
+    const gateway = activeOnlineGateway();
+    if (!gateway) {
         throw new ValidationError('Online cash deposit is not available right now. Please deposit at the office.');
+    }
+    if (gateway === 'cashfree') {
+        const partner = await prisma.foodDeliveryPartner.findUnique({ where: { id: String(deliveryPartnerId) }, select: { name: true, phone: true, email: true } }).catch(() => null);
+        const cashfree = await createCashfreeOrder({
+            orderId: `CD_${String(deliveryPartnerId).slice(-8)}_${Date.now().toString(36)}`,
+            amountPaise,
+            purpose: 'rider_cash_deposit',
+            ownerId: String(deliveryPartnerId),
+            customer: { id: deliveryPartnerId, name: partner?.name, phone: partner?.phone, email: partner?.email },
+            note: 'Cash in hand deposit',
+        }).catch((err) => {
+            logger.error(`Cashfree cash deposit order failed for partner ${deliveryPartnerId}: ${err?.message || err}`);
+            throw new ValidationError('Could not start the payment right now. Please try again in a moment.');
+        });
+        return { paymentGateway: 'cashfree', cashfree };
     }
 
     // Tagged, so verify can refuse a payment made for anything else.
@@ -462,6 +480,7 @@ export const createDeliveryCashDepositOrder = async (deliveryPartnerId, amountIn
         purpose: 'rider_cash_deposit', ownerId: String(deliveryPartnerId),
     });
     return {
+        paymentGateway: 'razorpay',
         razorpay: {
             key: getRazorpayKeyId(),
             orderId: String(order.id),
@@ -472,6 +491,7 @@ export const createDeliveryCashDepositOrder = async (deliveryPartnerId, amountIn
 };
 
 export const verifyDeliveryCashDepositPayment = async (deliveryPartnerId, payload = {}) => {
+    if (payload?.cashfreeOrderId) return verifyCashfreeCashDeposit(String(deliveryPartnerId), String(payload.cashfreeOrderId).trim());
     const partnerId = String(deliveryPartnerId);
     const orderId = String(payload?.razorpayOrderId || '').trim();
     const paymentId = String(payload?.razorpayPaymentId || '').trim();
@@ -545,6 +565,45 @@ export const verifyDeliveryCashDepositPayment = async (deliveryPartnerId, payloa
         }
     }
 
+    return saveCompletedDeposit(partnerId, {
+        orderId, paymentId, settledAmount, gateway: 'razorpay',
+        paymentMethod: isRazorpayConfigured() ? 'razorpay' : 'cash',
+    });
+};
+
+/**
+ * A rider's Cashfree deposit: settled on what Cashfree says this rider paid
+ * for a cash deposit, never on the app's figure. Exported for the webhook.
+ */
+export const verifyCashfreeCashDeposit = async (partnerId, cfOrderId) => {
+    if (!cfOrderId) throw new ValidationError('cashfreeOrderId is required');
+    const existing = await prisma.foodDeliveryCashDeposit.findFirst({ where: { razorpayOrderId: cfOrderId } });
+    if (existing && existing.deliveryPartnerId !== partnerId) {
+        throw new ValidationError('This payment was already used for another deposit');
+    }
+    if (existing?.status === 'Completed') {
+        return { deposit: existing, wallet: await getDeliveryPartnerWalletEnhanced(partnerId) };
+    }
+    if (!isCashfreeConfigured()) {
+        throw new ValidationError('Online cash deposit is not available right now. Please deposit at the office.');
+    }
+    let state;
+    try {
+        state = await confirmCashfreePayment(cfOrderId, { purpose: 'rider_cash_deposit', ownerId: partnerId });
+    } catch (err) {
+        logger.warn(`Cashfree cash deposit refused for partner ${partnerId}: ${err?.message || err}`);
+        throw new ValidationError(/not paid/.test(String(err?.message)) ? 'Your payment is not complete yet. Please check again in a minute.' : 'Payment verification failed');
+    }
+    return saveCompletedDeposit(partnerId, {
+        orderId: cfOrderId, paymentId: state.paymentId, settledAmount: state.paidPaise / 100,
+        gateway: 'cashfree', paymentMethod: 'razorpay',
+    });
+};
+
+async function saveCompletedDeposit(partnerId, { orderId, paymentId, settledAmount, gateway, paymentMethod }) {
+    const findExisting = (db = prisma) => db.foodDeliveryCashDeposit.findFirst({
+        where: { OR: [{ razorpayPaymentId: paymentId }, { razorpayOrderId: orderId }] },
+    });
     const wallet = await getDeliveryPartnerWalletEnhanced(partnerId);
     if (settledAmount > wallet.cashInHand) {
         throw new ValidationError('Deposit amount cannot exceed cash in hand');
@@ -555,7 +614,8 @@ export const verifyDeliveryCashDepositPayment = async (deliveryPartnerId, payloa
     // deposit that reached this branch could still clear more cash than was paid.
     const depositData = {
         amount: settledAmount,
-        paymentMethod: isRazorpayConfigured() ? 'razorpay' : 'cash',
+        paymentMethod,
+        gateway,
         status: 'Completed',
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentId,
@@ -577,4 +637,4 @@ export const verifyDeliveryCashDepositPayment = async (deliveryPartnerId, payloa
     });
 
     return { deposit, wallet: await getDeliveryPartnerWalletEnhanced(partnerId) };
-};
+}

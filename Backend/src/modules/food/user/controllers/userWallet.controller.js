@@ -1,6 +1,6 @@
 import { sendResponse } from '../../../../utils/response.js';
 import { getUserWallet, createWalletTopupOrder, verifyWalletTopupPayment } from '../services/userWallet.service.js';
-import { isRazorpayConfigured } from '../../orders/helpers/razorpay.helper.js';
+import { isOnlinePaymentConfigured } from '../../../../core/payments/gateway.js';
 
 export const getUserWalletController = async (req, res, next) => {
     try {
@@ -8,7 +8,7 @@ export const getUserWalletController = async (req, res, next) => {
         const wallet = await getUserWallet(userId);
         // Lets the app disable Add Money up front instead of failing on tap (166).
         return sendResponse(res, 200, 'Wallet fetched successfully', {
-            wallet: { ...wallet, walletTopupEnabled: isRazorpayConfigured() },
+            wallet: { ...wallet, walletTopupEnabled: isOnlinePaymentConfigured() },
         });
     } catch (error) {
         next(error);

@@ -1,6 +1,7 @@
 import { prisma } from '../../../../config/prisma.js';
 import { logger } from '../../../../utils/logger.js';
 import { getRazorpayInstance } from '../helpers/razorpay.helper.js';
+import { getCashfreePaymentState, isCashfreeConfigured } from '../../../../core/payments/cashfree.service.js';
 import { onlineAmountDuePaise } from './order-refund.service.js';
 
 /**
@@ -22,6 +23,13 @@ import { onlineAmountDuePaise } from './order-refund.service.js';
 export async function reconcileOrderPayment(order) {
     const rzOrderId = order?.razorpayOrderId;
     if (!rzOrderId) return 'unpaid';
+
+    // Callers pass rows of their own shape; the gateway is read if it is missing.
+    let gateway = order?.paymentGateway;
+    if (!gateway && order?.id) {
+        gateway = (await prisma.foodOrder.findUnique({ where: { id: order.id }, select: { paymentGateway: true } }))?.paymentGateway;
+    }
+    if (gateway === 'cashfree') return reconcileCashfreeOrder(order, rzOrderId);
 
     const razorpay = getRazorpayInstance();
     if (!razorpay) return 'unknown';
@@ -83,4 +91,40 @@ export async function reconcileOrderPayment(order) {
 
     if (payments.some((p) => p.status === 'created' || p.status === 'pending')) return 'pending';
     return 'unpaid';
+}
+
+/** The same, for an order Cashfree took (razorpayOrderId holds the Cashfree order id). */
+async function reconcileCashfreeOrder(order, cfOrderId) {
+    if (!isCashfreeConfigured()) return 'unknown';
+    let state;
+    try {
+        state = await getCashfreePaymentState(cfOrderId);
+    } catch (err) {
+        logger.warn(`Payment reconcile: could not ask Cashfree about ${cfOrderId}: ${err?.message || err}`);
+        return 'unknown';
+    }
+    if (state.status === 'pending') return 'pending';
+    if (state.status !== 'paid') return 'unpaid';
+
+    const expectedPaise = onlineAmountDuePaise(order);
+    if (state.paidPaise !== expectedPaise || String(state.tags?.ownerId || '') !== String(order.id)) {
+        logger.error(
+            `Payment reconcile: Cashfree MISMATCH for ${cfOrderId} -- paid ${state.paidPaise} paise for ${state.tags?.ownerId}, expected ${expectedPaise} for ${order.id}. Left for review.`,
+        );
+        return 'pending';
+    }
+    const { count } = await prisma.foodOrder.updateMany({
+        where: { id: order.id, paymentStatus: { notIn: ['paid', 'refunded'] } },
+        data: { paymentStatus: 'paid', razorpayPaymentId: state.paymentId },
+    });
+    if (count) {
+        const { finalizeOrderPayment } = await import('./order.service.js');
+        try {
+            await finalizeOrderPayment(order.id, { source: 'SYSTEM' });
+        } catch (err) {
+            logger.error(`Payment reconcile: finalize failed for ${order.id}: ${err?.message || err}`);
+        }
+        logger.warn(`Payment reconcile: recovered a paid Cashfree order the app and webhook both missed (${cfOrderId})`);
+    }
+    return 'paid';
 }

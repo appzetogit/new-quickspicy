@@ -70,7 +70,7 @@ app.use(responseTimeLogger);
  * JSON.stringify(req.body) only matches by luck — and fails closed when it does
  * not, which reads as a rejected webhook rather than as a bug.
  */
-const SIGNED_WEBHOOK_PATHS = ['/webhook/razorpay', '/api/deploy'];
+const SIGNED_WEBHOOK_PATHS = ['/webhook/razorpay', '/webhook/cashfree', '/api/deploy'];
 
 // The rider app sends its profile photo as base64 JSON; a phone photo is far
 // over the 100kb default, so that one route gets a larger cap (the service

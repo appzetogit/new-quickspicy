@@ -1550,6 +1550,9 @@ model FoodOrder {
   paymentMethod     OrderPaymentMethod
   paymentStatus     OrderPaymentStatus @default(cod_pending)
   paymentAmountDue  Decimal?           @db.Decimal(14, 2)
+  /// Which gateway took the online part: razorpay | cashfree. With cashfree,
+  /// razorpayOrderId holds the Cashfree order id and razorpayPaymentId its cf_payment_id.
+  paymentGateway    String  @default("razorpay") @db.VarChar(16)
   razorpayOrderId   String?
   razorpayPaymentId String?
   razorpaySignature String?
@@ -3278,6 +3281,8 @@ model FoodDeliveryCashDeposit {
   paymentMethod CashDepositMethod @default(cash)
   status        CashDepositStatus @default(Pending)
 
+  /// razorpay | cashfree; with cashfree the two ids below are Cashfree's.
+  gateway           String  @default("razorpay") @db.VarChar(16)
   razorpayOrderId   String  @default("")
   razorpayPaymentId String?
 

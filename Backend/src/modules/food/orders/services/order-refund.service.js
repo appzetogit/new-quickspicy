@@ -3,6 +3,8 @@ import { logger } from '../../../../utils/logger.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { recordTransaction } from '../../../../core/payments/transaction.service.js';
 import { getRazorpayInstance, isRazorpayConfigured } from '../helpers/razorpay.helper.js';
+import { isGatewayConfigured } from '../../../../core/payments/gateway.js';
+import { cashfreeRefundOutcome, createCashfreeRefund, fetchCashfreeRefund, isCashfreeConfigured } from '../../../../core/payments/cashfree.service.js';
 
 /**
  * Refunds for orders, one row per movement of money (food_order_refunds).
@@ -116,6 +118,7 @@ async function lockOrder(tx, orderId) {
             id: true, order_id: true, userId: true, total: true, orderStatus: true,
             paymentMethod: true, paymentStatus: true,
             walletAmount: true, onlineAmount: true, razorpayPaymentId: true,
+            razorpayOrderId: true, paymentGateway: true,
             refundLegs: true,
         },
     });
@@ -230,6 +233,7 @@ function classifyGatewayError(err) {
 }
 
 async function executeGatewayLeg(leg, order) {
+    if (order.paymentGateway === 'cashfree') return executeCashfreeLeg(leg, order);
     if (!isRazorpayConfigured()) {
         await markLeg(leg.id, ['pending'], { status: 'failed', failureReason: 'Online payments are not configured on this server' });
         return;
@@ -260,6 +264,58 @@ async function executeGatewayLeg(leg, order) {
             });
         }
     }
+}
+
+/**
+ * A refund leg through Cashfree. The leg id is the refund_id, so asking again
+ * after a timeout can never refund twice; the sweep asks Cashfree for the
+ * outcome by that same id.
+ */
+async function executeCashfreeLeg(leg, order) {
+    if (!isCashfreeConfigured() || !order.razorpayOrderId) {
+        await markLeg(leg.id, ['pending'], { status: 'failed', failureReason: 'Cashfree is not configured on this server' });
+        return;
+    }
+    try {
+        const refund = await createCashfreeRefund({
+            orderId: order.razorpayOrderId,
+            refundId: leg.id,
+            amountPaise: toPaise(leg.amount),
+            note: `Order ${order.order_id || order.id}`,
+        });
+        await applyCashfreeRefund(leg, refund);
+    } catch (err) {
+        const status = Number(err?.statusCode);
+        const definite = status >= 400 && status < 500 && status !== 409;
+        logger.error(`Cashfree refund leg ${leg.id} ${definite ? 'refused' : 'outcome unknown'}: ${err?.message || err}`);
+        if (definite) {
+            await markLeg(leg.id, ['pending'], { status: 'failed', failureReason: String(err?.message || 'Cashfree refused the refund').slice(0, 500) });
+        } else {
+            await prisma.foodOrderRefund.updateMany({
+                where: { id: leg.id, status: 'pending' },
+                data: { failureReason: `Awaiting confirmation from Cashfree: ${String(err?.message || err).slice(0, 400)}` },
+            });
+        }
+    }
+}
+
+/** A Cashfree refund (from our call, a fetch or the webhook) applied to its leg. */
+export async function applyCashfreeRefund(leg, refund) {
+    const outcome = cashfreeRefundOutcome(refund);
+    const cfId = refund?.cf_refund_id ? String(refund.cf_refund_id) : null;
+    if (cfId && !leg.gatewayRefundId) {
+        await prisma.foodOrderRefund.updateMany({ where: { id: leg.id, gatewayRefundId: null }, data: { gatewayRefundId: cfId } }).catch(() => {});
+    }
+    if (outcome === 'processed') {
+        await markLeg(leg.id, ['pending'], { status: 'processed', processedAt: new Date(), failureReason: '' });
+    } else if (outcome === 'failed') {
+        await markLeg(leg.id, ['pending', 'processed'], {
+            status: 'failed',
+            failureReason: String(refund?.status_description || 'Cashfree cancelled the refund').slice(0, 500),
+        });
+    }
+    if (outcome !== 'pending') await syncOrderRefundSummary(leg.orderId).catch(() => {});
+    return outcome;
 }
 
 /**
@@ -330,7 +386,7 @@ export async function refundOrder({
 
         // Without gateway keys an online refund cannot be made; it goes to the
         // wallet instead of failing and leaving the customer with nothing.
-        const canUseGateway = Boolean(order.razorpayPaymentId) && isRazorpayConfigured();
+        const canUseGateway = Boolean(order.razorpayPaymentId) && isGatewayConfigured(order.paymentGateway || 'razorpay');
         const plan = planRefundLegs(remaining, requested, destination, canUseGateway, allowCash);
         const legs = [];
         for (const step of plan) {
@@ -511,6 +567,28 @@ export async function reconcilePendingRefunds() {
                 const order = await prisma.foodOrder.findUnique({ where: { id: leg.orderId }, select: { id: true, order_id: true } });
                 await executeWalletLeg(leg, order || { id: leg.orderId });
                 touched.add(leg.orderId);
+                continue;
+            }
+            const paidBy = await prisma.foodOrder.findUnique({
+                where: { id: leg.orderId },
+                select: { id: true, order_id: true, paymentGateway: true, razorpayOrderId: true },
+            });
+            if (paidBy?.paymentGateway === 'cashfree') {
+                if (!isCashfreeConfigured() || !paidBy.razorpayOrderId) continue;
+                try {
+                    const outcome = await applyCashfreeRefund(leg, await fetchCashfreeRefund(paidBy.razorpayOrderId, leg.id));
+                    if (outcome !== 'pending') touched.add(leg.orderId);
+                } catch (err) {
+                    // Cashfree has no refund with this id: none was made, so it can be retried.
+                    if (Number(err?.statusCode) === 404 && Date.now() - new Date(leg.createdAt).getTime() > SWEEP_GIVE_UP_AFTER_MS) {
+                        await markLeg(leg.id, ['pending'], { status: 'failed', failureReason: 'Cashfree has no record of this refund' });
+                        touched.add(leg.orderId);
+                    } else if (Number(err?.statusCode) === 404) {
+                        await executeCashfreeLeg(leg, paidBy);
+                    } else {
+                        throw err;
+                    }
+                }
                 continue;
             }
             if (!razorpay || !leg.gatewayPaymentId) continue;

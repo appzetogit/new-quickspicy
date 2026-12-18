@@ -72,3 +72,8 @@ export async function googleMapsKeys() {
         || cleanKey(config.googleMapsApiKey);
     return { browser, server };
 }
+
+/** A top-level value of the 3rd Party settings (not a service), e.g. activePaymentGateway. */
+export function thirdPartySetting(name) {
+    return cache.value?.[name];
+}

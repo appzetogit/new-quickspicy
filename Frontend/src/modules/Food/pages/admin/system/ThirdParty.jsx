@@ -36,6 +36,17 @@ const thirdPartyServices = [
     ]
   },
   {
+    id: "cashfree",
+    name: "Cashfree",
+    category: "Payment Gateway",
+    description: "Online payments, wallet top-ups, rider cash deposits and refunds, when Cashfree is chosen below. Keys from Cashfree → Developers → API Keys. Set the webhook (version 2025-01-01) to https://api-new.quickspicy.in/api/v1/payments/webhook/cashfree; it is signed with the secret key.",
+    fields: [
+      { key: "appId", label: "App ID (Client ID)", type: "text" },
+      { key: "secretKey", label: "Secret Key", type: "password" },
+      { key: "environment", label: "Mode", type: "select", options: [{ value: "sandbox", label: "Test (sandbox)" }, { value: "production", label: "Live (production)" }] }
+    ]
+  },
+  {
     id: "sms_india_hub",
     name: "SMS India Hub",
     category: "SMS Service",
@@ -125,11 +136,17 @@ const thirdPartyServices = [
 // One entry per service: { enabled, ...fieldValues }
 const DEFAULTS = thirdPartyServices.reduce((acc, service) => {
   acc[service.id] = service.fields.reduce(
-    (fields, field) => ({ ...fields, [field.key]: "" }),
+    (fields, field) => ({ ...fields, [field.key]: field.options ? field.options[0].value : "" }),
     { enabled: false }
   )
   return acc
 }, {})
+
+// Which gateway takes new online payments. Payments already made stay with the gateway that took them.
+const ONLINE_GATEWAYS = [
+  { id: "razorpay", name: "Razorpay" },
+  { id: "cashfree", name: "Cashfree" }
+]
 
 function ToggleSwitch({ enabled, onToggle, disabled }) {
   return (
@@ -165,7 +182,7 @@ export default function ThirdParty() {
 
   const isConfigured = (service) => {
     const stored = savedServiceValue(service.id)
-    return service.fields.some(field => String(stored[field.key] || "").trim() !== "")
+    return service.fields.some(field => field.type !== "select" && String(stored[field.key] || "").trim() !== "")
   }
 
   const persist = async (next, successMessage) => {
@@ -212,6 +229,22 @@ export default function ThirdParty() {
 
   const categories = [...new Set(thirdPartyServices.map(s => s.category))]
 
+  const activeGateway = saved.activePaymentGateway || "razorpay"
+  const gatewayReady = (id) => {
+    const stored = savedServiceValue(id)
+    return Boolean(stored.enabled) && thirdPartyServices.find(s => s.id === id).fields
+      .filter(f => f.type !== "select" && f.key !== "webhookSecret")
+      .every(f => String(stored[f.key] || "").trim() !== "")
+  }
+  const chooseGateway = (id) => {
+    if (id === activeGateway) return
+    const next = { ...saved, activePaymentGateway: id }
+    const name = ONLINE_GATEWAYS.find(g => g.id === id).name
+    persist(next, `New online payments now go through ${name}`).then(ok => {
+      if (ok) setValue(prev => ({ ...prev, activePaymentGateway: id }))
+    })
+  }
+
   return (
     <div className="p-2 lg:p-3 bg-slate-50 min-h-screen">
       <div className="w-full mx-auto max-w-6xl">
@@ -238,6 +271,31 @@ export default function ThirdParty() {
               return (
                 <div key={category} className="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
                   <h2 className="text-sm font-semibold text-slate-900 mb-3">{category}</h2>
+                  {category === "Payment Gateway" && (
+                    <div className="mb-3 p-3 rounded-lg border border-blue-200 bg-blue-50">
+                      <p className="text-xs font-semibold text-slate-900 mb-1">Online payments go through</p>
+                      <p className="text-[10px] text-slate-600 mb-2">
+                        Used for new orders, wallet top-ups and rider cash deposits. A payment already made is checked and refunded by the gateway that took it. If the chosen one is not set up and switched on, the other one is used. Doorstep QR and restaurant subscriptions stay on Razorpay.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {ONLINE_GATEWAYS.map(g => (
+                          <button
+                            key={g.id}
+                            type="button"
+                            disabled={saving}
+                            onClick={() => chooseGateway(g.id)}
+                            className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors disabled:opacity-60 ${
+                              activeGateway === g.id
+                                ? "bg-blue-600 border-blue-600 text-white"
+                                : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            {g.name}{g.id === "cashfree" && !gatewayReady(g.id) ? " (not set up)" : ""}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="space-y-3">
                     {categoryServices.map((service) => {
                       const current = serviceValue(service.id)
@@ -297,6 +355,15 @@ export default function ThirdParty() {
                                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                                       {field.label}
                                     </label>
+                                    {field.type === "select" ? (
+                                      <select
+                                        value={fieldValue || field.options[0].value}
+                                        onChange={(e) => handleFieldChange(service.id, field.key, e.target.value)}
+                                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                      >
+                                        {field.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                                      </select>
+                                    ) : (
                                     <div className="relative">
                                       <input
                                         type={isPassword && !isVisible ? "password" : field.type === "email" ? "email" : "text"}
@@ -319,6 +386,7 @@ export default function ThirdParty() {
                                         </button>
                                       )}
                                     </div>
+                                    )}
                                   </div>
                                 )
                               })}
