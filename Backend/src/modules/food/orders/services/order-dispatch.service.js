@@ -200,6 +200,13 @@ export function buildIncomingOrderPushData(order, payload, acceptanceDeadlineAt,
     customerName: s(payload?.customerName || riderContact(order).name || ''),
     customerPhone: s(payload?.customerPhone || riderContact(order).phone || ''),
     itemsCount: s(Array.isArray(order?.items) ? order.items.length : ''),
+    // Up to three lines with their photos, for the thumbnails on the popup.
+    // Kept small: an FCM data message is capped at 4KB.
+    items: JSON.stringify(
+      (Array.isArray(order?.items) ? order.items : [])
+        .slice(0, 3)
+        .map((i) => ({ name: s(i?.name).slice(0, 40), quantity: Number(i?.quantity) || 1, image: s(i?.image) })),
+    ),
     // The customer's note for the rider. The popup is built from this push
     // alone, so without it the note never showed on the offer.
     deliveryInstructions: s(order?.deliveryInstructions || ''),

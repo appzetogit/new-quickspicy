@@ -711,8 +711,13 @@ export function buildDeliverySocketPayload(orderDoc, restaurantDoc = null) {
     // Ready-to-launch dialer URI — the app can pass this straight to url_launcher.
     restaurantCallUri: buildTelUri(restaurant?.phone || restaurant?.ownerPhone),
     // Photos of the premises so the rider can recognise the shop on arrival.
+    // Falls back to the logo: many outlets have no cover photo, and the
+    // rider's offer popup then showed no picture of the restaurant at all.
     restaurantCoverImage:
-      restaurant?.coverImage || (Array.isArray(restaurant?.coverImages) ? restaurant.coverImages[0] : '') || '',
+      restaurant?.coverImage ||
+      (Array.isArray(restaurant?.coverImages) ? restaurant.coverImages[0] : '') ||
+      restaurant?.profileImage ||
+      '',
     restaurantGalleryImages: Array.isArray(restaurant?.galleryImages) ? restaurant.galleryImages : [],
     restaurantLandmark: restaurant?.landmark || "",
     restaurantLocation: {
