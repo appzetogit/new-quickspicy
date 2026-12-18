@@ -150,6 +150,18 @@ function emitOrderUpdate(order, deliveryPartnerId, customerEvent = null) {
       }
     }
 
+    // The restaurant's second (and last) order push.
+    if (status === 'delivered' && order.restaurantId) {
+      void notifyOwnerSafely(
+        { ownerType: 'RESTAURANT', ownerId: order.restaurantId?.id ?? order.restaurantId },
+        {
+          title: 'Order delivered',
+          body: `Order #${orderNumber} has been delivered to the customer.`,
+          data: { type: 'order_status_update', orderId, orderMongoId: orderId, orderStatus: 'delivered' },
+        },
+      );
+    }
+
     if (riderTitle) {
       void notifyOwnerSafely(
         { ownerType: 'DELIVERY_PARTNER', ownerId: deliveryPartnerId },
@@ -213,6 +225,46 @@ function assertActiveTrip(row, deliveryPartnerId) {
     throw new ValidationError('This order was cancelled');
   }
   if (row.orderStatus === 'delivered') throw new ValidationError('Order already delivered');
+}
+
+/** How close the rider must be to the restaurant or the customer to tap "Reached". */
+export const REACHED_RADIUS_METERS = 50;
+/** A position from the rider's location stream counts for this long. */
+const FRESH_POSITION_MS = 2 * 60 * 1000;
+
+const asPoint = (lat, lng) => {
+  if (lat === null || lat === undefined || lat === '' || lng === null || lng === undefined || lng === '') return null;
+  const a = Number(lat);
+  const b = Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180 || (a === 0 && b === 0)) return null;
+  return { lat: a, lng: b };
+};
+
+/**
+ * "Reached restaurant" and "Reached customer" only within
+ * REACHED_RADIUS_METERS of the place, by the rider's live GPS: the position the
+ * app sends with the tap, else the last one from its location stream if it is
+ * under two minutes old. A place with no pin on file is not checked.
+ */
+async function assertRiderWithinReach(deliveryPartnerId, at, place, label) {
+  const target = asPoint(place?.lat, place?.lng);
+  if (!target) return;
+  let from = asPoint(at?.lat, at?.lng);
+  if (!from) {
+    const partner = await prisma.foodDeliveryPartner.findUnique({
+      where: { id: String(deliveryPartnerId) },
+      select: { lastLat: true, lastLng: true, lastLocationAt: true },
+    });
+    const fresh = partner?.lastLocationAt && Date.now() - new Date(partner.lastLocationAt).getTime() <= FRESH_POSITION_MS;
+    if (fresh) from = asPoint(partner.lastLat, partner.lastLng);
+  }
+  if (!from) throw new ValidationError(`Turn on location so we can check you are at the ${label}.`);
+  const meters = haversineKm(from.lat, from.lng, target.lat, target.lng) * 1000;
+  if (meters > REACHED_RADIUS_METERS) {
+    throw new ValidationError(
+      `You are ${Math.round(meters)} m from the ${label}. Mark reached when you are within ${REACHED_RADIUS_METERS} m.`,
+    );
+  }
 }
 
 /** The same check by order id, for trip routes whose services live elsewhere. */
@@ -651,9 +703,12 @@ async function notifyDeliveryAccepted(row, partnerId) {
     // The rider's ride to the restaurant now counts in the ETA.
     void refreshOrderEta(id, { force: true });
 
+    // Silent: the restaurant's only order pushes it sees are "New order" and
+    // "Order delivered". The data still lets its app refresh the order.
     await notifyOwnersSafely([{ ownerType: 'RESTAURANT', ownerId: row.restaurantId }], {
       title: 'Rider assigned',
       body: `${riderName} accepted order #${orderNumber} and is on the way to pick it up.`,
+      dataOnly: true,
       data: {
         type: 'delivery_accepted',
         orderId: id,
@@ -806,13 +861,19 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId) {
   return order;
 }
 
-export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId) {
+export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId, at = {}) {
   const { row, order } = await loadOrder(orderId);
   assertActiveTrip(row, deliveryPartnerId);
 
   const currentPhase = row.deliveryPhase || '';
   const currentStatus = row.deliveryStatus || '';
   if (currentPhase === 'at_pickup' || currentStatus === 'reached_pickup') return order;
+
+  const restaurantPin = await prisma.foodRestaurant.findUnique({
+    where: { id: row.restaurantId },
+    select: { latitude: true, longitude: true },
+  });
+  await assertRiderWithinReach(deliveryPartnerId, at, { lat: restaurantPin?.latitude, lng: restaurantPin?.longitude }, 'restaurant');
 
   const from = currentStatus || currentPhase || row.orderStatus;
 
@@ -834,32 +895,9 @@ export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId) {
     note: 'Reached pickup location',
   });
 
+  // The restaurant sees the rider arrive on its order screen (socket); its
+  // only order pushes are "New order" and "Order delivered".
   emitOrderUpdate(updated, deliveryPartnerId, 'rider_at_restaurant');
-
-  try {
-    const [restaurant, partner] = await Promise.all([
-      prisma.foodRestaurant.findUnique({
-        where: { id: row.restaurantId },
-        select: { restaurantName: true },
-      }),
-      prisma.foodDeliveryPartner.findUnique({
-        where: { id: String(deliveryPartnerId) },
-        select: { name: true },
-      }),
-    ]);
-
-    await notifyOwnersSafely([{ ownerType: 'RESTAURANT', ownerId: row.restaurantId }], {
-      title: 'Rider arrived!',
-      body: `${partner?.name || 'The delivery partner'} has arrived at ${
-        restaurant?.restaurantName || 'your restaurant'
-      } to pick up Order #${row.order_id || row.orderId || row.id}.`,
-      data: { type: 'rider_arrived', orderId: row.id, orderMongoId: row.id, partnerName: partner?.name || '' },
-    });
-  } catch (error) {
-    logger.error(
-      `Error notifying restaurant about rider arrival for ${row.id}: ${error?.message || error}`,
-    );
-  }
 
   enqueueOrderEvent('reached_pickup', {
     orderMongoId: row.id,
@@ -948,7 +986,7 @@ export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImag
   return sanitizeOrderForDeliveryPartner(updated);
 }
 
-export async function confirmReachedDropDelivery(orderId, deliveryPartnerId) {
+export async function confirmReachedDropDelivery(orderId, deliveryPartnerId, at = {}) {
   const { row, order } = await loadOrder(orderId);
   assertActiveTrip(row, deliveryPartnerId);
   // Pickup first: reaching the drop before it showed the customer the
@@ -963,6 +1001,7 @@ export async function confirmReachedDropDelivery(orderId, deliveryPartnerId) {
   }
 
   const alreadyAtDrop = row.deliveryPhase === 'at_drop' || row.deliveryStatus === 'reached_drop';
+  if (!alreadyAtDrop) await assertRiderWithinReach(deliveryPartnerId, at, { lat: row.addrLat, lng: row.addrLng }, "customer's location");
   const fromPhase = row.deliveryStatus || row.deliveryPhase || row.orderStatus || '';
 
   // Never regenerate an OTP the customer may already be displaying. It is issued at

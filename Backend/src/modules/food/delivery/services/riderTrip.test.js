@@ -298,3 +298,32 @@ test('sign-up needs a verified phone and +91 cannot open a second account', asyn
     });
     await assert.rejects(registerDeliveryPartner(plus91, {}, { phone: `+91${phone}` }), /already exists/);
 });
+
+test('reached restaurant and reached customer need the rider within 50 m, by live GPS', async () => {
+    const rider = await newRider();
+    const order = await newOrder({ dispatchStatus: 'accepted', dispatchDeliveryPartnerId: rider.id });
+    // About 110 m north of the restaurant: refused, and saying how far.
+    await assert.rejects(confirmReachedPickupDelivery(order.id, rider.id, { lat: 22.7206, lng: 75.8577 }), /You are 11\d m from the restaurant/);
+    // No position sent and none fresh from the location stream.
+    await assert.rejects(confirmReachedPickupDelivery(order.id, rider.id), /Turn on location/);
+    await prisma.foodDeliveryPartner.update({
+        where: { id: rider.id },
+        data: { lastLat: 22.7196, lastLng: 75.8577, lastLocationAt: new Date(Date.now() - 10 * 60 * 1000) },
+    });
+    await assert.rejects(confirmReachedPickupDelivery(order.id, rider.id), /Turn on location/, 'a 10-minute-old position does not count');
+    // Within 50 m (about 30 m), from the tap.
+    await confirmReachedPickupDelivery(order.id, rider.id, { lat: 22.71987, lng: 75.8577 });
+    assert.equal((await prisma.foodOrder.findUnique({ where: { id: order.id } })).deliveryStatus, 'reached_pickup');
+
+    await prisma.foodOrder.update({ where: { id: order.id }, data: { orderStatus: 'picked_up', pickedUpAt: new Date(), deliveryOtp: '1234' } });
+    await assert.rejects(confirmReachedDropDelivery(order.id, rider.id, { lat: 22.7215, lng: 75.86 }), /from the customer's location/);
+    // A fresh position from the location stream counts when the tap sends none.
+    await prisma.foodDeliveryPartner.update({ where: { id: rider.id }, data: { lastLat: 22.7202, lastLng: 75.86, lastLocationAt: new Date() } });
+    await confirmReachedDropDelivery(order.id, rider.id);
+    assert.equal((await prisma.foodOrder.findUnique({ where: { id: order.id } })).deliveryStatus, 'reached_drop');
+
+    // A customer pin that is missing is not checked.
+    const noPin = await newOrder({ dispatchStatus: 'accepted', dispatchDeliveryPartnerId: rider.id, orderStatus: 'picked_up', pickedUpAt: new Date(), addrLat: null, addrLng: null });
+    await prisma.foodDeliveryPartner.update({ where: { id: rider.id }, data: { lastLocationAt: null } });
+    await confirmReachedDropDelivery(noPin.id, rider.id);
+});

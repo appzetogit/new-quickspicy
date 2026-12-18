@@ -173,23 +173,20 @@ async function deassignOrderForRedispatch({
         });
     }
 
-    await notifyOwnersSafely(
-        [
-            { ownerType: 'DELIVERY_PARTNER', ownerId: assignedPartnerId },
-            { ownerType: 'RESTAURANT', ownerId: order.restaurantId },
-            // Not the customer: they hear "Rider {name} is assigned" when the
-            // new rider accepts.
-        ],
-        {
-            title: 'Delivery partner reassignment',
-            body: 'The order is being assigned to another delivery partner.',
-            data: {
-                type: 'order_deassigned',
-                orderId: order.id,
-                ...(requestId ? { requestId: String(requestId) } : {}),
-            },
-        },
-    );
+    const deassigned = {
+        type: 'order_deassigned',
+        orderId: order.id,
+        ...(requestId ? { requestId: String(requestId) } : {}),
+    };
+    // Not the customer: no push for this step.
+    await notifyOwnersSafely([{ ownerType: 'DELIVERY_PARTNER', ownerId: assignedPartnerId }], {
+        title: 'Delivery partner reassignment',
+        body: 'The order is being assigned to another delivery partner.',
+        data: deassigned,
+    });
+    // The restaurant's app refreshes; its only order pushes it sees are
+    // "New order" and "Order delivered".
+    await notifyOwnersSafely([{ ownerType: 'RESTAURANT', ownerId: order.restaurantId }], { dataOnly: true, data: deassigned });
 
     return { order, deliveryPartnerId: assignedPartnerId };
 }

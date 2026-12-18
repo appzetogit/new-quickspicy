@@ -2384,7 +2384,8 @@ export function restaurantStatusRefusal(from, to) {
  */
 export const RESTAURANT_NEXT_STATUSES = {
   created: ["confirmed", "cancelled_by_restaurant"],
-  confirmed: ["preparing", "cancelled_by_restaurant"],
+  // "Accept & Prepare" then "Ready for Pickup": preparing is an optional step between.
+  confirmed: ["preparing", "ready_for_pickup", "cancelled_by_restaurant"],
   preparing: ["ready_for_pickup", "cancelled_by_restaurant"],
   ready_for_pickup: ["cancelled_by_restaurant"],
 };
@@ -2779,16 +2780,16 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId) {
   return deliveryService.rejectOrderDelivery(orderId, deliveryPartnerId);
 }
 
-export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId) {
-  return deliveryService.confirmReachedPickupDelivery(orderId, deliveryPartnerId);
+export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId, at) {
+  return deliveryService.confirmReachedPickupDelivery(orderId, deliveryPartnerId, at);
 }
 
 export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImageUrl) {
   return deliveryService.confirmPickupDelivery(orderId, deliveryPartnerId, billImageUrl);
 }
 
-export async function confirmReachedDropDelivery(orderId, deliveryPartnerId) {
-  return deliveryService.confirmReachedDropDelivery(orderId, deliveryPartnerId);
+export async function confirmReachedDropDelivery(orderId, deliveryPartnerId, at) {
+  return deliveryService.confirmReachedDropDelivery(orderId, deliveryPartnerId, at);
 }
 
 export async function verifyDropOtpDelivery(orderId, deliveryPartnerId, otp) {
@@ -3200,8 +3201,15 @@ export async function updateOrderStatusAdmin(orderId, orderStatus, note = "", ad
   // the ordinary notice.
   const notifyList = [
     ...(isAdminCancel ? [{ ownerType: "USER", ownerId: updated.userId }] : []),
-    ...(isAdminCancel ? [] : [{ ownerType: "RESTAURANT", ownerId: updated.restaurantId }]),
   ];
+  // Any other support change reaches the restaurant silently: its only order
+  // pushes it sees are "New order" and "Order delivered".
+  if (!isAdminCancel) {
+    void notifyOwnersSafely([{ ownerType: "RESTAURANT", ownerId: updated.restaurantId }], {
+      dataOnly: true,
+      data: { type: "order_status_update", orderId: updated.id, orderMongoId: updated.id, orderStatus: String(orderStatus || "") },
+    });
+  }
   // The rider carrying it; one who only had the offer just gets it withdrawn.
   if (row.dispatchDeliveryPartnerId && !offerOnly) {
     notifyList.push({ ownerType: "DELIVERY_PARTNER", ownerId: row.dispatchDeliveryPartnerId });

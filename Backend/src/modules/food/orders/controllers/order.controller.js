@@ -244,7 +244,7 @@ export async function confirmReachedPickupDeliveryController(req, res, next) {
     try {
         const deliveryPartnerId = req.user?.userId;
         const orderId = req.params.orderId;
-        const order = await orderService.confirmReachedPickupDelivery(orderId, deliveryPartnerId);
+        const order = await orderService.confirmReachedPickupDelivery(orderId, deliveryPartnerId, { lat: req.body?.lat ?? req.body?.latitude, lng: req.body?.lng ?? req.body?.longitude });
         return sendResponse(res, 200, 'Reached pickup confirmed', { order });
     } catch (err) {
         next(err);
@@ -267,7 +267,7 @@ export async function confirmReachedDropDeliveryController(req, res, next) {
     try {
         const deliveryPartnerId = req.user?.userId;
         const orderId = req.params.orderId;
-        const order = await orderService.confirmReachedDropDelivery(orderId, deliveryPartnerId);
+        const order = await orderService.confirmReachedDropDelivery(orderId, deliveryPartnerId, { lat: req.body?.lat ?? req.body?.latitude, lng: req.body?.lng ?? req.body?.longitude });
         return sendResponse(res, 200, 'Reached drop confirmed', { order });
     } catch (err) {
         next(err);

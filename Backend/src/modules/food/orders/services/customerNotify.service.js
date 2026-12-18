@@ -4,16 +4,16 @@ import { runUnscoped } from '../../../../core/roles/adminScope.context.js';
 import { haversineKm } from './order.helpers.js';
 
 /**
- * The customer's order notifications: exactly these, each sent once per order.
+ * The customer's order notifications, each sent once per order. Only these
+ * four are pushed (SENT_CUSTOMER_EVENTS):
  *
- *   placed               "Your order with {restaurant} has been successfully placed"
- *   accepted             "Order accepted by {restaurant}, it is being prepared"
- *   rider_assigned       "Rider {name} is assigned for your order"
- *   rider_at_restaurant  "Rider has reached the restaurant, waiting for your order to be ready"
- *   ready                "Your order is marked ready by the restaurant"
- *   picked_up            "Your order is picked up and on the way"
- *   rider_at_location    "Rider has reached your location"
- *   delivered            "Yay! Your order has been delivered"
+ *   accepted             "Order accepted. Your order is being prepared"
+ *   picked_up            "Delivery agent picked up your order"
+ *   rider_at_location    "Delivery agent reached your location"
+ *   delivered            "Your order has been delivered"
+ *
+ * placed, rider_assigned, rider_at_restaurant, ready, running_late and
+ * delayed are defined but not sent.
  *
  * Every path that reaches one of these moments calls notifyCustomer; the
  * food_order_notifications table (unique order + key) makes sure the push goes
@@ -28,7 +28,7 @@ export const CUSTOMER_EVENTS = {
   },
   accepted: {
     title: 'Order accepted',
-    body: (o) => `Order accepted by ${o.restaurantName || 'the restaurant'}, it is being prepared`,
+    body: () => 'Order accepted. Your order is being prepared',
   },
   rider_assigned: {
     title: 'Rider assigned',
@@ -45,16 +45,16 @@ export const CUSTOMER_EVENTS = {
     body: () => 'Your order is marked ready by the restaurant',
   },
   picked_up: {
-    title: 'On the way',
-    body: () => 'Your order is picked up and on the way',
+    title: 'Order picked up',
+    body: () => 'Delivery agent picked up your order',
   },
   rider_at_location: {
-    title: 'Rider has arrived',
-    body: () => 'Rider has reached your location',
+    title: 'Delivery agent has arrived',
+    body: () => 'Delivery agent reached your location',
   },
   delivered: {
-    title: 'Delivered',
-    body: () => 'Yay! Your order has been delivered',
+    title: 'Order delivered',
+    body: () => 'Your order has been delivered',
   },
   // Running late (orderDelay.service.js). Sent with a per-update key, so each
   // "running late" update the rider or admin sends reaches the customer once.
@@ -68,6 +68,14 @@ export const CUSTOMER_EVENTS = {
     body: (o) => `Your order is taking longer than we promised. We are on it${o.etaText ? ` and expect it by ${o.etaText}` : ''}. Thank you for your patience.`,
   },
 };
+
+/**
+ * The only events pushed to the customer (client request, Dec 2026): order
+ * accepted, picked up, delivery agent at your location, delivered. The others
+ * above are kept for their wording but are not sent; the app shows those
+ * steps on the order screen.
+ */
+export const SENT_CUSTOMER_EVENTS = new Set(['accepted', 'picked_up', 'rider_at_location', 'delivered']);
 
 /** The customer event an order status change stands for, if any. */
 export const EVENT_FOR_STATUS = {
@@ -104,7 +112,7 @@ const STALE_FROM = {
  */
 export async function notifyCustomer(orderId, event, { riderId = null, key: customKey = null, ctx: extraCtx = null } = {}) {
   const spec = CUSTOMER_EVENTS[event];
-  if (!spec || !orderId) return false;
+  if (!spec || !orderId || !SENT_CUSTOMER_EVENTS.has(event)) return false;
   try {
     const row = await runUnscoped(() =>
       prisma.foodOrder.findUnique({
@@ -172,7 +180,7 @@ export function notifyCustomerForStatus(orderId, orderStatus) {
 }
 
 /** "Rider has reached your location" also fires when the rider is this close. */
-export const NEAR_DROP_METERS = 150;
+export const NEAR_DROP_METERS = 50;
 
 /**
  * Called with each rider position update. Once the order is picked up and the

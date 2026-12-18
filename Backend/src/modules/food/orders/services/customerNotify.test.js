@@ -7,10 +7,10 @@ import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { createOrder, updateOrderStatusRestaurant, markOrderDeliveredAdmin } from './order.service.js';
 import { acceptOrderDelivery } from './order-delivery.service.js';
-import { checkRiderNearDrop, notifyCustomer, CUSTOMER_EVENTS } from './customerNotify.service.js';
+import { checkRiderNearDrop, notifyCustomer, CUSTOMER_EVENTS, SENT_CUSTOMER_EVENTS } from './customerNotify.service.js';
 
 /**
- * Customer order notifications: exactly eight, each once per order, sent from
+ * Customer order notifications: only four are pushed, each once per order, sent from
  * whichever path reaches the moment. Sent pushes are read back from
  * food_order_notifications (the once-only log).
  */
@@ -85,39 +85,34 @@ test.after(async () => {
 const settle = () => new Promise((r) => setTimeout(r, 400));
 
 test('the wording is exactly as specified', () => {
-    const ctx = { restaurantName: 'Md.ALi', riderName: 'Ravi' };
-    assert.equal(CUSTOMER_EVENTS.placed.body(ctx), 'Your order with Md.ALi has been successfully placed');
-    assert.equal(CUSTOMER_EVENTS.accepted.body(ctx), 'Order accepted by Md.ALi, it is being prepared');
-    assert.equal(CUSTOMER_EVENTS.rider_assigned.body(ctx), 'Rider Ravi is assigned for your order');
-    assert.equal(CUSTOMER_EVENTS.rider_at_restaurant.body(ctx), 'Rider has reached the restaurant, waiting for your order to be ready');
-    assert.equal(CUSTOMER_EVENTS.ready.body(ctx), 'Your order is marked ready by the restaurant');
-    assert.equal(CUSTOMER_EVENTS.picked_up.body(ctx), 'Your order is picked up and on the way');
-    assert.equal(CUSTOMER_EVENTS.rider_at_location.body(ctx), 'Rider has reached your location');
-    assert.equal(CUSTOMER_EVENTS.delivered.body(ctx), 'Yay! Your order has been delivered');
+    assert.equal(CUSTOMER_EVENTS.accepted.body({}), 'Order accepted. Your order is being prepared');
+    assert.equal(CUSTOMER_EVENTS.picked_up.body({}), 'Delivery agent picked up your order');
+    assert.equal(CUSTOMER_EVENTS.rider_at_location.body({}), 'Delivery agent reached your location');
+    assert.equal(CUSTOMER_EVENTS.delivered.body({}), 'Your order has been delivered');
+    assert.deepEqual([...SENT_CUSTOMER_EVENTS].sort(), ['accepted', 'delivered', 'picked_up', 'rider_at_location']);
 });
 
-test('placed -> accepted -> rider assigned -> ready, from the real paths, once each', async () => {
+test('placed, rider assigned and ready are not pushed; accepted is, once', async () => {
     const id = await newOrder();
     await settle();
-    assert.deepEqual(await sent(id), ['placed']);
+    assert.deepEqual(await sent(id), []);
 
     await updateOrderStatusRestaurant(id, restaurantId, 'confirmed');
     await settle();
     // A second confirm (double tap) sends nothing new.
     await notifyCustomer(id, 'accepted');
-    assert.deepEqual(await sent(id), ['placed', 'accepted']);
+    assert.deepEqual(await sent(id), ['accepted']);
 
     // Dispatch offers the order to one rider at a time (on the server it starts
     // from the socket-enabled accept path; there is no socket here).
     await tryAutoAssign(id);
     await acceptOrderDelivery(id, rider.id);
-    await settle();
-    assert.deepEqual(await sent(id), ['placed', 'accepted', 'rider_assigned']);
-
-    await updateOrderStatusRestaurant(id, restaurantId, 'preparing');
     await updateOrderStatusRestaurant(id, restaurantId, 'ready_for_pickup');
     await settle();
-    assert.deepEqual(await sent(id), ['placed', 'accepted', 'rider_assigned', 'ready'], '"preparing" sends nothing');
+    assert.deepEqual(await sent(id), ['accepted'], 'rider assigned and ready send nothing');
+    for (const event of ['placed', 'rider_assigned', 'rider_at_restaurant', 'ready', 'running_late', 'delayed']) {
+        assert.equal(await notifyCustomer(id, event, { riderId: rider.id }), false, event);
+    }
 });
 
 test('near the drop pin after pickup: "rider has reached your location", once', async () => {
@@ -130,7 +125,8 @@ test('near the drop pin after pickup: "rider has reached your location", once', 
 
     // 1 km away: nothing.
     assert.equal(await checkRiderNearDrop({ orderId: id, riderId: rider.id, lat: row.addrLat + 0.009, lng: row.addrLng }), false);
-    // ~50 m away: sent, then never again.
+    // 60 m away: not yet. ~44 m away: sent, then never again.
+    assert.equal(await checkRiderNearDrop({ orderId: id, riderId: rider.id, lat: row.addrLat + 0.00054, lng: row.addrLng }), false);
     assert.equal(await checkRiderNearDrop({ orderId: id, riderId: rider.id, lat: row.addrLat + 0.0004, lng: row.addrLng }), true);
     assert.equal(await checkRiderNearDrop({ orderId: id, riderId: rider.id, lat: row.addrLat, lng: row.addrLng }), false);
     assert.equal((await sent(id)).filter((e) => e === 'rider_at_location').length, 1);
@@ -148,18 +144,6 @@ test('a late event is skipped, and "delivered" is sent once however it is marked
     await settle();
     await notifyCustomer(id, 'delivered');
     assert.equal((await sent(id)).filter((e) => e === 'delivered').length, 1);
-});
-
-test('a new rider after a cancellation is announced again, with the new name', async () => {
-    const id = await newOrder();
-    await prisma.foodOrder.update({ where: { id }, data: { orderStatus: 'confirmed' } });
-    const other = await prisma.foodDeliveryPartner.create({
-        data: { name: `${tag} Amit`, phone: uniquePhone('8'), status: 'approved', availabilityStatus: 'online' },
-    });
-    created.partners.push(other.id);
-    assert.equal(await notifyCustomer(id, 'rider_assigned', { riderId: rider.id }), true);
-    assert.equal(await notifyCustomer(id, 'rider_assigned', { riderId: rider.id }), false);
-    assert.equal(await notifyCustomer(id, 'rider_assigned', { riderId: other.id }), true);
 });
 
 test('a cancelled order gets none of these', async () => {

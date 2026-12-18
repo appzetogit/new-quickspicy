@@ -125,13 +125,18 @@ test('an accepted order cannot be cancelled by the customer, even in the first m
 
 // ---- Mark ready for pickup -------------------------------------------------------
 
-test('ready for pickup works from preparing; the restaurant cannot skip a step', async () => {
+test('ready for pickup works from preparing or straight after accepting; a new order must be accepted first', async () => {
     const id = await placeOrder();
     await prisma.foodOrder.update({ where: { id }, data: { orderStatus: 'preparing', acceptanceDeadlineAt: null } });
     const order = await updateOrderStatusRestaurant(id, restaurantId, 'ready_for_pickup');
     assert.equal(order.orderStatus, 'ready_for_pickup');
 
-    for (const [from, to] of [['created', 'preparing'], ['created', 'ready_for_pickup'], ['confirmed', 'ready_for_pickup']]) {
+    // Accept & Prepare, then Ready for Pickup: preparing may be skipped.
+    const accepted = await placeOrder();
+    await prisma.foodOrder.update({ where: { id: accepted }, data: { orderStatus: 'confirmed', acceptanceDeadlineAt: null } });
+    assert.equal((await updateOrderStatusRestaurant(accepted, restaurantId, 'ready_for_pickup')).orderStatus, 'ready_for_pickup');
+
+    for (const [from, to] of [['created', 'preparing'], ['created', 'ready_for_pickup']]) {
         const skip = await placeOrder();
         await prisma.foodOrder.update({ where: { id: skip }, data: { orderStatus: from, acceptanceDeadlineAt: null } });
         await assert.rejects(() => updateOrderStatusRestaurant(skip, restaurantId, to), /first/, `${from} -> ${to}`);
