@@ -221,6 +221,42 @@ async function tellCohortRiders(cohortId, { title, body }) {
     }
 }
 
+/** id -> { name, zones: [names] } of the given cohorts, for showing riders. */
+export async function cohortLabels(cohortIds = []) {
+    const ids = [...new Set(cohortIds.filter(isId).map(String))];
+    if (!ids.length) return new Map();
+    const rows = await prisma.foodRiderCohort.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, name: true, zones: { select: { zone: { select: { name: true } } } } },
+    });
+    return new Map(rows.map((r) => [r.id, { name: r.name, zones: zoneNames(r) }]));
+}
+
+/**
+ * Tells one approved rider that an admin moved them to other zones or another
+ * cohort: the app reloads its map on this event. Nothing when neither changed.
+ */
+export async function tellRiderAreaChanged(before, after) {
+    const key = (r) => [r.cohortId || '', r.zoneId || '', ...[...(r.serviceZoneIds || [])].sort()].join(',');
+    if (after.status !== 'approved' || key(before) === key(after)) return false;
+    try {
+        const zoneIds = [after.zoneId, ...(after.serviceZoneIds || [])].filter(isId);
+        const names = after.cohortId
+            ? (await cohortLabels([after.cohortId])).get(after.cohortId)?.zones || []
+            : (await prisma.foodZone.findMany({ where: { id: { in: zoneIds } }, select: { name: true }, orderBy: { name: 'asc' } })).map((z) => z.name);
+        const title = 'Your delivery area changed';
+        const body = names.length
+            ? `You now get orders from ${names.join(', ')}.`
+            : 'No zone is assigned to you right now. Please contact support.';
+        getIO()?.to(rooms.delivery(after.id)).emit('service_area_updated', { cohortId: after.cohortId || null, title, message: body });
+        await notifyOwnersSafely([{ ownerType: 'DELIVERY_PARTNER', ownerId: after.id }], { title, body, data: { type: 'service_area_updated' } });
+        return true;
+    } catch (err) {
+        logger.warn(`[Cohorts] could not tell rider ${after.id} their area changed: ${err?.message || err}`);
+        return false;
+    }
+}
+
 const zoneNames = (row) => (row.zones || []).map((l) => l.zone?.name).filter(Boolean).sort();
 
 // ----- reading -----------------------------------------------------------------

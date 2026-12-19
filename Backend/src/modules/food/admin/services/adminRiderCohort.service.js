@@ -3,7 +3,7 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
-import { assertRiderZonesInCohort } from './cohort.service.js';
+import { assertRiderZonesInCohort, tellRiderAreaChanged } from './cohort.service.js';
 
 /**
  * Where a rider works: their home zone and the small zones they serve, and
@@ -149,10 +149,12 @@ export async function setRiderServiceArea(riderId, body = {}, { adminId = null }
     const updated = await prisma.foodDeliveryPartner.update({
         where: { id: rider.id },
         data,
-        select: { id: true, name: true, zoneId: true, serviceZoneIds: true },
+        select: { id: true, name: true, zoneId: true, serviceZoneIds: true, cohortId: true, status: true },
     });
     await logRiderZoneChange(rider, updated, adminId);
-    return { rider: updated };
+    await tellRiderAreaChanged(rider, updated);
+    const { cohortId, status, ...shown } = updated;
+    return { rider: shown };
 }
 
 /**

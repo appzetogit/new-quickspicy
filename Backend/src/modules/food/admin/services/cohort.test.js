@@ -6,7 +6,7 @@ import { uniquePhone } from '../../../../utils/testIds.js';
 import * as cohorts from './cohort.service.js';
 import { getZoneDependencies } from './adminZone.service.js';
 import { getRiderServiceArea, setRiderServiceArea } from './adminRiderCohort.service.js';
-import { updateDeliveryPartnerProfile } from './adminDeliveryPartner.service.js';
+import { getDeliveryPartners, updateDeliveryPartnerProfile } from './adminDeliveryPartner.service.js';
 import { riderZoneVerdicts, ridersOutsideZone, RIDER_BLOCK } from '../../shared/riderServiceArea.js';
 import { invalidateZoneTree } from '../../shared/zoneHierarchy.js';
 
@@ -68,6 +68,7 @@ test.before(async () => {
 test.after(async () => {
     await prisma.foodZoneAuditLog.deleteMany({ where: { cohortId: { in: created.cohorts } } });
     await prisma.foodZoneAuditLog.deleteMany({ where: { riderId: { in: created.riders } } });
+    await prisma.foodNotification.deleteMany({ where: { ownerId: { in: created.riders } } });
     await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.riders } } });
     await prisma.foodRiderCohort.deleteMany({ where: { id: { in: created.cohorts } } });
     await prisma.foodZone.deleteMany({ where: { id: { in: created.zones } } });
@@ -410,7 +411,19 @@ test('a rider has a cohort or a zone, not both: setting one clears the other', a
         () => updateDeliveryPartnerProfile(rider.id, { zoneId: z3.id, cohortId: c.id }),
         /either a cohort or a zone/,
     );
+    // Each move told the rider's app; the list names the cohort and its zones.
+    const told = () => prisma.foodNotification.findMany({
+        where: { ownerId: rider.id, title: 'Your delivery area changed' }, orderBy: { createdAt: 'asc' }, select: { message: true },
+    });
+    assert.deepEqual((await told()).map((n) => n.message), [
+        `You now get orders from ${z1.name}, ${z2.name}.`, `You now get orders from ${z3.name}.`,
+    ]);
+    const mate = await makeRider({ cohortId: c.id });
+    const row = (await getDeliveryPartners({ search: mate.phone })).deliveryPartners.find((r) => r.id === mate.id);
+    assert.deepEqual([row.zone, row.cohortName, row.cohortZones], [c.name, c.name, [z1.name, z2.name]]);
+
     // An edit of something else leaves the assignment alone.
     const renamed = await updateDeliveryPartnerProfile(rider.id, { name: 'Still zoned' });
     assert.equal(renamed.zoneId, z3.id);
+    assert.equal((await told()).length, 2, 'and is not announced');
 });

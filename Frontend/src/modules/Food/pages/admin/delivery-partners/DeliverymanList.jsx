@@ -614,7 +614,15 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
       const response = await adminAPI.updateDeliveryPartnerProfile(id, form)
       const zone = zones.find((z) => String(z.id || z._id) === String(form.zoneId))
       const { expectedCohortId, ...saved } = form
-      patchRow(id, { ...saved, cohortId: saved.cohortId || null, zoneName: zone?.name || "", zone: zone?.name || detailsForm.city || "" })
+      const cohort = saved.cohortId ? detailsCohorts.find((c) => String(c.id || c._id) === String(saved.cohortId)) : null
+      patchRow(id, {
+        ...saved,
+        cohortId: saved.cohortId || null,
+        cohortName: cohort?.name || "",
+        cohortZones: (cohort?.zones || []).map((z) => z.name),
+        zoneName: zone?.name || "",
+        zone: zone?.name || cohort?.name || detailsForm.city || "",
+      })
       toast.success(response?.data?.message || "Delivery partner updated")
       setDetailsFor(null)
     } catch (err) {
@@ -912,6 +920,9 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                         {visibleColumns.zone && (
                           <td className="px-6 py-4 whitespace-nowrap">
                             <span className="text-sm text-slate-700">{zoneLabel(dm.zone)}</span>
+                            {dm.cohortName ? (
+                              <div className="text-xs text-slate-500">Cohort{dm.cohortZones?.length ? `: ${dm.cohortZones.join(", ")}` : ""}</div>
+                            ) : null}
                           </td>
                         )}
                         {visibleColumns.totalOrders && (

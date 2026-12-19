@@ -8,7 +8,7 @@ import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
 import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
-import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf } from './cohort.service.js';
+import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf, cohortLabels, tellRiderAreaChanged } from './cohort.service.js';
 import { resolveRiderCity } from './adminCity.service.js';
 import { riderGpsFreshSince } from '../../shared/riderServiceArea.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
@@ -215,7 +215,7 @@ const withBankDetails = (documents, doc) => {
 
 const partnerZone = { zone: { select: { name: true } } };
 
-const serializePartner = (doc, stats = {}, sl = 0) => {
+const serializePartner = (doc, stats = {}, sl = 0, cohort = null) => {
     const lastLat = toFiniteNumber(doc.lastLat);
     const lastLng = toFiniteNumber(doc.lastLng);
 
@@ -227,12 +227,14 @@ const serializePartner = (doc, stats = {}, sl = 0) => {
         email: doc.email || '',
         phone: doc.phone || '',
         deliveryId: riderDisplayId(doc.id),
-        zone: doc.zone?.name || doc.city || doc.state || doc.address || '',
+        zone: doc.zone?.name || cohort?.name || doc.city || doc.state || doc.address || '',
         zoneId: doc.zoneId || null,
         zoneName: doc.zone?.name || '',
         serviceZoneIds: doc.serviceZoneIds || [],
         /// The rider's cohort (a group of main zones), or null.
         cohortId: doc.cohortId || null,
+        cohortName: cohort?.name || '',
+        cohortZones: cohort?.zones || [],
         /// 'gig' (paid per order) | 'salaried'.
         payType: doc.payType || 'gig',
         city: doc.city || '',
@@ -348,11 +350,14 @@ export async function getDeliveryPartners(query = {}) {
         prisma.foodDeliveryPartner.count({ where }),
     ]);
 
-    const statsMap = await getBulkDeliveryPartnerStats(list.map((p) => p.id));
+    const [statsMap, cohorts] = await Promise.all([
+        getBulkDeliveryPartnerStats(list.map((p) => p.id)),
+        cohortLabels(list.map((p) => p.cohortId)),
+    ]);
 
     return {
         deliveryPartners: list.map((doc, index) =>
-            serializePartner(doc, statsMap.get(doc.id) || {}, skip + index + 1)
+            serializePartner(doc, statsMap.get(doc.id) || {}, skip + index + 1, cohorts.get(doc.cohortId))
         ),
         pagination: { page, limit, total, pages: Math.ceil(total / limit) || 1 },
     };
@@ -439,7 +444,8 @@ export async function getDeliveryPartnerById(id) {
     const referredBy = doc.referredBy
         ? { id: doc.referredBy.id, name: doc.referredBy.name || '', phone: doc.referredBy.phone || '' }
         : null;
-    return { ...serializePartner(doc, stats, 1), referredBy };
+    const cohort = (await cohortLabels([doc.cohortId])).get(doc.cohortId);
+    return { ...serializePartner(doc, stats, 1, cohort), referredBy };
 }
 
 /**
@@ -795,6 +801,7 @@ export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } 
         const updated = await prisma.foodDeliveryPartner.update({ where: { id: partner.id }, data });
         await logRiderZoneChange(partner, updated, adminId);
         if (data.cohortId !== undefined) await logRiderCohortChange(partner.id, partner.cohortId, updated.cohortId, adminId);
+        await tellRiderAreaChanged(partner, updated);
         return updated;
     } catch (error) {
         // The unique index is the last word, in case the clash appeared between
