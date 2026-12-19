@@ -9,6 +9,7 @@ import { openFirst } from '../../shared/openFirst.js';
 import { verticalFilterFromQuery } from '../../shared/verticals.js';
 import { restoreExpiredFoodAvailability } from '../../restaurant/services/foodAvailability.service.js';
 import { foodTypeWhereFromQuery } from '../../shared/foodType.util.js';
+import { sameNameCategoryIds } from '../../shared/categoryWorkflow.js';
 
 /** Columns the search cards need, plus the address columns toRestaurant() rebuilds `location` from. */
 const RESTAURANT_SEARCH_SELECT = {
@@ -67,6 +68,7 @@ export const searchUnified = async (query = {}, options = {}) => {
     const reachIds = [...reach.distanceById.keys(), ...outOfRangeById.keys()];
     if (!reachIds.length) return empty();
     const categoryFiltered = isId(categoryId);
+    const categoryIds = categoryFiltered ? await sameNameCategoryIds(categoryId) : [];
     // isVeg=true: Veg dishes only (Egg excluded). foodType=Veg|Egg|Non-Veg
     // (comma list): those diets only.
     const dishTypeWhere = foodTypeWhereFromQuery(query);
@@ -104,7 +106,7 @@ export const searchUnified = async (query = {}, options = {}) => {
         const catFoodItems = await prisma.foodItem.groupBy({
             by: ['restaurantId'],
             where: {
-                categoryId: String(categoryId),
+                categoryId: { in: categoryIds },
                 approvalStatus: 'approved',
                 isAvailable: true,
                 restaurantId: { in: reachIds },
@@ -123,7 +125,7 @@ export const searchUnified = async (query = {}, options = {}) => {
                 approvalStatus: 'approved',
                 isAvailable: true,
                 restaurantId: { in: where.id.in },
-                ...(categoryFiltered ? { categoryId: String(categoryId) } : {}),
+                ...(categoryFiltered ? { categoryId: { in: categoryIds } } : {}),
                 ...dishTypeWhere,
             },
         });

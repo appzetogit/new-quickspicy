@@ -10,7 +10,7 @@ import {
     deleteRestaurantCategory,
 } from './restaurantCategory.service.js';
 import { createRestaurantFood, updateRestaurantFood } from './restaurantFood.service.js';
-import { getCategoryStats } from '../../shared/categoryWorkflow.js';
+import { getCategoryStats, sameNameCategoryIds } from '../../shared/categoryWorkflow.js';
 import { uniquePhone } from '../../../../utils/testIds.js';
 
 /**
@@ -268,6 +268,40 @@ test('public categories only list ones with an approved dish', async () => {
     assert.ok(ids.has(stocked.id));
     // An empty category is a tab that opens onto nothing.
     assert.ok(!ids.has(empty.id), 'a category with no approved dish is not public');
+});
+
+test("near a customer, restaurants' own categories are listed once per name, with a dish photo", async () => {
+    const spot = { latitude: 8.0881, longitude: 77.5385 };
+    const a = await makeRestaurant(spot);
+    const b = await makeRestaurant(spot);
+    const word = `Zzcurry${Date.now()}`;
+    const own = async (restaurant, name, extra = {}) => {
+        const category = await makeCategory({
+            name, restaurantId: restaurant.id, createdByRestaurantId: restaurant.id,
+            approvalStatus: 'approved', isApproved: true, ...extra,
+        });
+        const food = await prisma.foodItem.create({
+            data: {
+                name: 'Dish', price: 100, restaurantId: restaurant.id, categoryId: category.id, categoryName: name,
+                approvalStatus: 'approved', image: `https://x.test/${restaurant.id}.webp`,
+            },
+        });
+        created.foods.push(food.id);
+        return category;
+    };
+    const first = await own(a, `Non-Veg ${word}`);
+    const second = await own(b, `non veg ${word}`);
+    await own(a, `Hidden ${word}`, { approvalStatus: 'pending', isApproved: false });
+
+    const here = { lat: spot.latitude, lng: spot.longitude };
+    const { categories, total } = await listPublicCategories({ ...here, search: word });
+    assert.equal(categories.length, 1, JSON.stringify(categories.map((c) => c.name)));
+    assert.equal(total, 1);
+    assert.match(categories[0].image, /^https:\/\/x\.test\//);
+    // Tapping it finds both kitchens, whichever one's category stands for the name.
+    assert.deepEqual((await sameNameCategoryIds(categories[0].id)).sort(), [first.id, second.id].sort());
+    // Nothing from these kitchens for a customer far away.
+    assert.equal((await listPublicCategories({ lat: 28.6, lng: 77.2, search: word })).total, 0);
 });
 
 test('category stats count total, veg and approved separately', async () => {

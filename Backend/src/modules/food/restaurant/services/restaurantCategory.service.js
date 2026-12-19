@@ -150,6 +150,38 @@ export async function listRestaurantCategories(restaurantId, query = {}) {
     return { categories, total, page, limit };
 }
 
+/**
+ * Restaurants' own categories around the customer, one per name, with a dish
+ * photo: most kitchens file their dishes under their own categories, so the
+ * shared ones alone left the home row empty. The most common names first.
+ */
+async function nearbyRestaurantCategories(restaurantIds, { search, verticalId, takenNames }) {
+    const rows = await prisma.$queryRaw`
+        SELECT (array_agg(c."id" ORDER BY c."id"))[1] AS "id",
+               (array_agg(c."name" ORDER BY c."id"))[1] AS "name",
+               (array_agg(c."nameTe" ORDER BY c."id") FILTER (WHERE c."nameTe" <> ''))[1] AS "nameTe",
+               COALESCE(
+                   (array_agg(c."image" ORDER BY c."id") FILTER (WHERE c."image" <> ''))[1],
+                   (array_agg(i."image" ORDER BY i."isRecommended" DESC, i."createdAt" DESC) FILTER (WHERE i."image" <> ''))[1],
+                   ''
+               ) AS "image",
+               regexp_replace(lower(c."name"), '[[:punct:][:space:]]+', '', 'g') AS "key"
+        FROM "food_items" i
+        JOIN "food_categories" c ON c."id" = i."categoryId"
+        WHERE i."restaurantId" = ANY(${restaurantIds})
+          AND i."approvalStatus"::text = 'approved' AND i."isAvailable"
+          AND c."restaurantId" IS NOT NULL AND c."approvalStatus"::text = 'approved' AND c."isActive"
+          AND (${verticalId}::text IS NULL OR c."verticalId" IS NULL OR c."verticalId" = ${verticalId})
+        GROUP BY "key"
+        ORDER BY count(DISTINCT i."restaurantId") DESC, count(*) DESC, "key"`;
+    const term = search.toLowerCase();
+    const shown = rows.filter((r) => r.key && !takenNames.has(r.key) && r.name.toLowerCase().includes(term));
+    // A round picture row: the ones with a photo first.
+    return [...shown.filter((r) => r.image), ...shown.filter((r) => !r.image)];
+}
+
+const categoryKey = (name) => String(name || '').toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
+
 export async function listPublicCategories(query = {}) {
     const limit = Math.min(Math.max(parseInt(query.limit, 10) || 1000, 1), 1000);
     const page = Math.max(parseInt(query.page, 10) || 1, 1);
@@ -192,12 +224,12 @@ export async function listPublicCategories(query = {}) {
     const where = { AND, isActive: true };
     const lang = languageFromQuery(query);
 
-    const [list, total] = await Promise.all([
+    const [shared, sharedTotal] = await Promise.all([
         prisma.foodCategory.findMany({
             where,
             orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
-            skip,
-            take: limit,
+            // With a location the restaurants' own names follow, so the page is cut below.
+            ...(nearby ? {} : { skip, take: limit }),
             select: {
                 id: true, name: true, nameTe: true, verticalId: true, image: true, type: true, foodTypeScope: true,
                 zoneId: true, sortOrder: true, createdAt: true, updatedAt: true,
@@ -205,6 +237,15 @@ export async function listPublicCategories(query = {}) {
         }),
         prisma.foodCategory.count({ where }),
     ]);
+    const all = nearby?.length
+        ? [...shared, ...await nearbyRestaurantCategories(nearby, {
+            search: search.slice(0, 80),
+            verticalId: verticalPick.vertical?.id ?? null,
+            takenNames: new Set(shared.map((c) => categoryKey(c.name))),
+        })]
+        : shared;
+    const list = nearby ? all.slice(skip, skip + limit) : all;
+    const total = nearby ? all.length : sharedTotal;
 
     return {
         categories: list.map((category) => ({

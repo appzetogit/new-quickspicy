@@ -140,6 +140,22 @@ export const getCategoryStats = async (categoryIds = []) => {
 };
 
 /**
+ * The category itself plus every restaurant's own category of the same name
+ * ("Biryanis" exists once per kitchen). Customers tap one name and expect all
+ * of them. Case, spaces and punctuation do not matter.
+ */
+export const sameNameCategoryIds = async (categoryId) => {
+    const id = String(categoryId);
+    const rows = await prisma.$queryRaw`
+        SELECT c."id" FROM "food_categories" c
+        JOIN "food_categories" picked ON picked."id" = ${id}
+        WHERE c."approvalStatus"::text = 'approved' AND c."isActive"
+          AND regexp_replace(lower(c."name"), '[[:punct:][:space:]]+', '', 'g')
+            = regexp_replace(lower(picked."name"), '[[:punct:][:space:]]+', '', 'g')`;
+    return [...new Set([id, ...rows.map((r) => r.id)])];
+};
+
+/**
  * The shape the category screens render.
  *
  * `restaurantId` may arrive as a bare id or as a hydrated restaurant, depending

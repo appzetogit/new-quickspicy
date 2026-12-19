@@ -9,6 +9,7 @@ import { attachOutletTimingsToRestaurants } from '../../restaurant/services/outl
 import { withOpenStatus } from '../../restaurant/helpers/restaurantAvailability.helper.js';
 import { restoreExpiredFoodAvailability } from '../../restaurant/services/foodAvailability.service.js';
 import { foodTypeWhereFromQuery, fromFoodTypeColumn } from '../../shared/foodType.util.js';
+import { sameNameCategoryIds } from '../../shared/categoryWorkflow.js';
 import { toRestaurant } from '../../restaurant/restaurant.mapper.js';
 import { openFirst } from '../../shared/openFirst.js';
 
@@ -161,7 +162,7 @@ export async function searchDishes(query = {}) {
             ],
         });
     }
-    if (isId(query.categoryId)) AND.push({ categoryId: String(query.categoryId) });
+    if (isId(query.categoryId)) AND.push({ categoryId: { in: await sameNameCategoryIds(query.categoryId) } });
     // isVeg=true: Veg only (Egg excluded); foodType=Veg|Egg|Non-Veg (comma list).
     const typeWhere = foodTypeWhereFromQuery(query);
     if (typeWhere) AND.push(typeWhere);
@@ -301,7 +302,7 @@ async function matchDishRestaurants(query, q, knownReach = null) {
         { isAvailable: true },
         { OR: [wordsMatch('name'), wordsMatch('nameTe')] },
     ];
-    if (isId(query.categoryId)) AND.push({ categoryId: String(query.categoryId) });
+    if (isId(query.categoryId)) AND.push({ categoryId: { in: await sameNameCategoryIds(query.categoryId) } });
     const typeWhere = foodTypeWhereFromQuery(query);
     if (typeWhere) AND.push(typeWhere);
 
