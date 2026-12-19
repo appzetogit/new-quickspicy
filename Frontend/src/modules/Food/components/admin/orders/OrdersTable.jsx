@@ -108,6 +108,11 @@ export default function OrdersTable({
     return s.includes("cancel") || s === "delivered" || s === "completed"
   }
 
+  // Accept and Reject are for an order nobody has accepted yet. They used to
+  // stay on the row afterwards; an accepted order is cancelled, not rejected.
+  const isAwaitingAcceptance = (order) =>
+    String(order?.orderStatus || "").trim().toLowerCase() === "pending"
+
   const canDeassignAndResend = (order) => {
     const backendStatus = String(order?.status || "").trim().toLowerCase()
     const phase = String(order?.deliveryState?.currentPhase || "").trim().toLowerCase()
@@ -585,23 +590,12 @@ export default function OrdersTable({
                 {visibleColumns.actions && (
                   <td className="px-6 py-4 whitespace-nowrap text-center">
                     <div className="flex items-center justify-center gap-2">
-                      {onAcceptOrder && !isFinished(order) && (
+                      {onAcceptOrder && isAwaitingAcceptance(order) && (
                         <button
                           onClick={() => onAcceptOrder(order)}
-                          disabled={
-                            actionLoadingOrderId === (order.id || order.orderId) ||
-                            String(order.orderStatus || "").trim().toLowerCase() !== "pending"
-                          }
-                          className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1 ${
-                            String(order.orderStatus || "").trim().toLowerCase() === "pending"
-                              ? "text-white bg-emerald-600 hover:bg-emerald-700"
-                              : "bg-slate-100 text-slate-400 cursor-not-allowed"
-                          } disabled:opacity-60 disabled:cursor-not-allowed`}
-                          title={
-                            String(order.orderStatus || "").trim().toLowerCase() === "pending"
-                              ? "Accept Order"
-                              : "Available only for pending orders"
-                          }
+                          disabled={actionLoadingOrderId === (order.id || order.orderId)}
+                          className="px-2.5 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1 text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                          title="Accept Order"
                         >
                           {actionLoadingOrderId === (order.id || order.orderId) ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -611,23 +605,12 @@ export default function OrdersTable({
                           <span>Accept</span>
                         </button>
                       )}
-                      {onRejectOrder && !isFinished(order) && (
+                      {onRejectOrder && isAwaitingAcceptance(order) && (
                         <button
                           onClick={() => onRejectOrder(order)}
-                          disabled={
-                            actionLoadingOrderId === (order.id || order.orderId) ||
-                            String(order.orderStatus || "").trim().toLowerCase() !== "pending"
-                          }
-                          className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1 ${
-                            String(order.orderStatus || "").trim().toLowerCase() === "pending"
-                              ? "text-white bg-rose-600 hover:bg-rose-700"
-                              : "bg-slate-100 text-slate-400 cursor-not-allowed"
-                          } disabled:opacity-60 disabled:cursor-not-allowed`}
-                          title={
-                            String(order.orderStatus || "").trim().toLowerCase() === "pending"
-                              ? "Reject Order"
-                              : "Available only for pending orders"
-                          }
+                          disabled={actionLoadingOrderId === (order.id || order.orderId)}
+                          className="px-2.5 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1 text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                          title="Reject Order"
                         >
                           {actionLoadingOrderId === (order.id || order.orderId) ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />

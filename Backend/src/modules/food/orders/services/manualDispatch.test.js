@@ -429,6 +429,22 @@ test('De-assign & Resend works before the rider has answered, and on an outside 
     assert.notEqual(after.dispatchStatus, 'accepted');
 });
 
+test('an accepted order is in the Processing tab, not Pending', async () => {
+    const { listOrdersAdmin } = await import('./order.service.js');
+    const id = await confirmedOrder();
+    const { orderId } = await orderRow(id);
+    const inTab = async (status) =>
+        (await listOrdersAdmin({ status, search: orderId, limit: 5 })).orders.some((o) => o.orderId === orderId);
+
+    await prisma.foodOrder.update({ where: { id }, data: { orderStatus: 'created' } });
+    assert.equal(await inTab('pending'), true);
+    assert.equal(await inTab('processing'), false);
+
+    await prisma.foodOrder.update({ where: { id }, data: { orderStatus: 'confirmed' } });
+    assert.equal(await inTab('pending'), false);
+    assert.equal(await inTab('processing'), true);
+});
+
 test('admin order screens show the order cohort as "Name (CHT...)" (207)', async () => {
     const { listOrdersAdmin, getOrderById } = await import('./order.service.js');
     const id = await confirmedOrder();

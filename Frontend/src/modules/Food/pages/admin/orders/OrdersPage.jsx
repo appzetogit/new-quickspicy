@@ -32,13 +32,13 @@ const statusConfig = {
   "all": { title: "All Orders", color: "emerald", icon: FileText },
   "pending": {
     title: "Pending Orders",
-    subtitle: "Waiting for the restaurant to accept or start preparing",
+    subtitle: "Waiting for the restaurant to accept",
     color: "amber",
     icon: Package,
   },
   "processing": {
     title: "Processing Orders",
-    subtitle: "Being prepared or ready, waiting for a delivery partner",
+    subtitle: "Accepted, being prepared or ready, waiting for a delivery partner",
     color: "orange",
     icon: Package,
   },
@@ -738,9 +738,11 @@ export default function OrdersPage({ statusKey = "all" }) {
       let displayStatus = order.orderStatus
       if (backendStatus === "pending_payment") {
         displayStatus = "Pending Payment"
-      } else if (!backendStatus || backendStatus === "created" || backendStatus === "confirmed") {
+      } else if (!backendStatus || backendStatus === "created") {
         displayStatus = "Pending"
       } else if (
+        // Accepted is Processing from that moment: Accept must not be offered again.
+        backendStatus === "confirmed" ||
         backendStatus === "preparing" ||
         backendStatus === "ready_for_pickup" ||
         backendStatus === "reached_pickup"

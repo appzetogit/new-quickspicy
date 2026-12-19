@@ -5,16 +5,18 @@ import { ActionSlider } from '@/modules/DeliveryV2/components/ui/ActionSlider';
 import { resolveCustomerAddress, resolveRestaurantAddress } from '@/modules/DeliveryV2/utils/orderAddress';
 import { getUserRestaurantDistance, normalizeRestaurantLocation } from '@food/utils/geo';
 import { fetchDrivingDistanceKm, formatDistanceLabel } from '@food/utils/roadDistance';
+import { useDeliveryStore } from '@/modules/DeliveryV2/store/useDeliveryStore';
 
 /**
- * NewOrderModal — Rest → User distance.
- * Prefer Google road trip km (what partners said is correct, e.g. 7.7),
- * then client Directions, then Haversine fallback (~6.9).
+ * NewOrderModal — shows only the distance to the restaurant; the customer leg
+ * appears after pickup. The restaurant → customer trip is still resolved, for
+ * the trip time.
  */
 export const NewOrderModal = ({ order, onAccept, onReject, onMinimize, swapGuard = false }) => {
   const [timeLeft, setTimeLeft] = useState(30);
   const [lockedOrder] = useState(() => order);
   const [distanceLabel, setDistanceLabel] = useState(null);
+  const [riderAtOffer] = useState(() => useDeliveryStore.getState().riderLocation);
   const [etaMins, setEtaMins] = useState(null);
 
   useEffect(() => {
@@ -45,7 +47,6 @@ export const NewOrderModal = ({ order, onAccept, onReject, onMinimize, swapGuard
 
     const apply = (km, mins = null) => {
       if (cancelled || km == null || !Number.isFinite(Number(km))) return;
-      setDistanceLabel(formatDistanceLabel(km));
       if (mins != null && Number(mins) > 0) {
         setEtaMins(Math.ceil(Number(mins)));
       } else {
@@ -96,7 +97,6 @@ export const NewOrderModal = ({ order, onAccept, onReject, onMinimize, swapGuard
       const measured = getUserRestaurantDistance(customerLoc, restaurantLoc);
       if (measured) apply(measured.km);
       else {
-        setDistanceLabel('--');
         setEtaMins('--');
       }
     };
@@ -106,6 +106,34 @@ export const NewOrderModal = ({ order, onAccept, onReject, onMinimize, swapGuard
       cancelled = true;
     };
   }, [lockedOrder]);
+
+  // Rider → restaurant: by road from where the rider is, else the offer's own
+  // figure, else a straight line.
+  useEffect(() => {
+    if (!lockedOrder) return undefined;
+    let cancelled = false;
+    const restaurantLoc = normalizeRestaurantLocation(
+      lockedOrder.restaurantLocation ||
+        lockedOrder.restaurantId?.location ||
+        lockedOrder.restaurant?.location ||
+        lockedOrder.restaurantId ||
+        lockedOrder.restaurant,
+    );
+    (async () => {
+      const roadKm = riderAtOffer && restaurantLoc
+        ? await fetchDrivingDistanceKm(riderAtOffer, restaurantLoc).catch(() => null)
+        : null;
+      const offered = lockedOrder.pickupDistanceKm;
+      const km =
+        roadKm ??
+        (offered != null && Number.isFinite(Number(offered)) ? Number(offered) : null) ??
+        getUserRestaurantDistance(riderAtOffer, restaurantLoc)?.km;
+      if (!cancelled) setDistanceLabel(km != null ? formatDistanceLabel(km) : '--');
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [lockedOrder, riderAtOffer]);
 
   if (!lockedOrder) return null;
 
@@ -185,7 +213,7 @@ export const NewOrderModal = ({ order, onAccept, onReject, onMinimize, swapGuard
                     <MapPin className="w-5 h-5" />
                  </div>
                  <div className="flex flex-col">
-                    <span className="text-[9px] text-gray-400 font-black uppercase tracking-widest leading-none mb-1">Rest → User</span>
+                    <span className="text-[9px] text-gray-400 font-black uppercase tracking-widest leading-none mb-1">To Restaurant</span>
                     <span className="text-sm font-black text-gray-900 tracking-tight leading-none">{distanceLabel ?? '--'}</span>
                  </div>
                </div>

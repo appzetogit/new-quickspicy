@@ -3011,16 +3011,14 @@ export async function listOrdersAdmin(query) {
 
     switch (rawStatus) {
       case "pending":
-        // Not yet being prepared: placed and waiting for the restaurant, or
-        // accepted and not started. The list labels both "Pending", and the
-        // tab asked for "created" alone, so it sat empty while the All tab
-        // showed pending orders.
-        where.orderStatus = { in: ["created", "confirmed"] };
+        // Placed and waiting to be accepted. An accepted order is Processing,
+        // which is also how the list labels it.
+        where.orderStatus = "created";
         break;
       case "processing":
-        // Being prepared or ready, delivery partner not accepted yet.
+        // Accepted, being prepared or ready, delivery partner not accepted yet.
         where.orderStatus = {
-          notIn: ["created", "confirmed", "delivered", "pending_payment", ...terminalCancelledStatuses],
+          notIn: ["created", "delivered", "pending_payment", ...terminalCancelledStatuses],
         };
         AND.push({ dispatchStatus: { not: "accepted" } });
         break;

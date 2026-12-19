@@ -62,25 +62,15 @@ export const useProximityCheck = () => {
   /**
    * Stage-based DISPLAY distance (road when possible):
    * - Before pickup: delivery partner → restaurant (live Directions)
-   * - After pickup: restaurant → user (tripDistanceKm road), else live road remaining to customer
+   * - After pickup: delivery partner → customer (live Directions), never the whole trip
    */
   const displayDistanceMeters = useMemo(() => {
-    if (['PICKED_UP', 'REACHED_DROP'].includes(tripStatus)) {
-      const roadTripKm = Number(
-        activeOrder?.tripDistanceKm ?? activeOrder?.pricing?.roadDistanceKm,
-      );
-      // Fixed restaurant ↔ customer road trip after food is taken
-      if (Number.isFinite(roadTripKm) && roadTripKm > 0) {
-        return roadTripKm * 1000;
-      }
-    }
-
     if (routeDistanceMeters != null && Number.isFinite(routeDistanceMeters)) {
       return routeDistanceMeters;
     }
 
     return distanceToTarget;
-  }, [tripStatus, activeOrder, routeDistanceMeters, distanceToTarget]);
+  }, [routeDistanceMeters, distanceToTarget]);
 
   const distanceLabel = useMemo(() => {
     if (['PICKING_UP', 'REACHED_PICKUP'].includes(tripStatus)) return 'To restaurant';

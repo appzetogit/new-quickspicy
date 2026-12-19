@@ -406,10 +406,10 @@ export async function getDashboardStats(query = {}) {
     const delivered = countFor(['delivered']);
     const cancelled = countFor(CANCELLED_ORDER_STATUSES);
     const pending = countFor(PENDING_ORDER_STATUSES);
-    // The "Pending orders" tile opens the Pending tab (placed or accepted, not
-    // started), so it counts those. It showed the in-progress count instead, so
+    // The "Pending orders" tile opens the Pending tab (placed, not accepted
+    // yet), so it counts those. It showed the in-progress count instead, so
     // one order being prepared read "1 pending" over an empty tab (47).
-    const awaiting = countFor(['created', 'confirmed']);
+    const awaiting = countFor(['created']);
 
     const sums = deliveredTotals._sum;
     // Riders online right now (not the period): see countLiveDeliveryAgents.
@@ -487,10 +487,10 @@ export async function getSidebarBadges() {
             // against the real statuses now — orders awaiting action, and
             // orders waiting on a QR payment.
             // The badge sits on the Pending Orders tab, so it counts what that
-            // tab lists (admin order list, status=pending): placed or accepted,
-            // not started. Counting preparing/picked-up orders too left the
+            // tab lists (admin order list, status=pending): placed and not
+            // accepted yet. Counting preparing/picked-up orders too left the
             // badge on 1 while the tab was empty.
-            prisma.foodOrder.count({ where: { orderStatus: { in: ['created', 'confirmed'] } } }),
+            prisma.foodOrder.count({ where: { orderStatus: 'created' } }),
             prisma.foodOrder.count({ where: { paymentStatus: 'pending_qr' } }),
             prisma.foodRestaurantWithdrawal.count({ where: { status: 'pending' } }),
             prisma.foodDeliveryWithdrawal.count({ where: { status: 'pending' } }),

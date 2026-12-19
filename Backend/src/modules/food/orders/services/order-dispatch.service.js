@@ -149,11 +149,13 @@ export function buildIncomingOrderPushData(order, payload, acceptanceDeadlineAt,
   const eta = etaRaw ? new Date(etaRaw) : null;
 
   const earning = s(payload?.riderEarning ?? 0);
-  const distance = s(payload?.tripDistanceKm ?? '');
+  // Before pickup the rider is told only how far the restaurant is. The whole
+  // trip stays in the data fields below, which the app uses for its ETA.
+  const toRestaurantKm = Number(payload?.pickupDistanceKm);
   const bodyLines = [
     payload?.restaurantName ? `Pickup: ${s(payload.restaurantName)}` : '',
     payload?.customerAddress ? `Drop: ${s(payload.customerAddress)}` : '',
-    distance ? `${distance} km` : '',
+    toRestaurantKm > 0 ? `${toRestaurantKm.toFixed(1)} km to the restaurant` : '',
     `Earning: Rs.${earning}`,
   ].filter(Boolean);
 
@@ -689,7 +691,7 @@ export async function tryAutoAssign(orderId, options = {}) {
         // low importance — no sound, no heads-up.
         androidChannelId: 'incoming_orders_channel_v4',
         data: {
-          ...buildIncomingOrderPushData(order, payload, expiresAt, windowMs),
+          ...buildIncomingOrderPushData(order, { ...payload, pickupDistanceKm: next.distanceKm }, expiresAt, windowMs),
           offerId: offer.id,
           offerExpiresAt: expiresAt.toISOString(),
           pickupDistanceKm: String(Number(next.distanceKm.toFixed(2))),

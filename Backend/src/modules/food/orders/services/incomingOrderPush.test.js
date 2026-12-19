@@ -13,6 +13,15 @@ test('the offer push carries the customer\'s note for the rider, never the kitch
     assert.equal(buildIncomingOrderPushData({ id: 'o2', items: [] }, {}, new Date()).deliveryInstructions, '');
 });
 
+test('the offer push text gives only the distance to the restaurant, never the whole trip', () => {
+    const order = { id: 'o5', items: [] };
+    const data = buildIncomingOrderPushData(order, { pickupDistanceKm: 1.234, tripDistanceKm: 7.7 }, new Date());
+    assert.match(data.body, /1\.2 km to the restaurant/);
+    assert.doesNotMatch(data.body, /7\.7/);
+    assert.equal(data.tripDistanceKm, '7.7', 'still in the data, for the trip time');
+    assert.doesNotMatch(buildIncomingOrderPushData(order, { tripDistanceKm: 7.7 }, new Date()).body, /km/);
+});
+
 test('the offer push carries the order ETA', () => {
     const at = new Date('2026-11-28T10:30:00.000Z');
     const data = buildIncomingOrderPushData({ id: 'o3', items: [], etaMinutes: 25, estimatedDeliveryAt: at }, {}, new Date());

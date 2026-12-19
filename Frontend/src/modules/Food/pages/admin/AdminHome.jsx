@@ -274,7 +274,7 @@ export default function AdminHome() {
   const totalAddons = dashboardData?.addons?.total || 0
   const totalCustomers = dashboardData?.customers?.total || 0
   const pendingOrders = dashboardData?.orderStats?.pending || 0
-  // Placed or accepted, not started: what the Pending tab lists (47).
+  // Placed, not accepted yet: what the Pending tab lists (47).
   const awaitingOrders = dashboardData?.orderStats?.awaiting ?? 0
   const completedOrders = dashboardData?.orderStats?.completed || 0
   const activeOrdersTotal = pendingOrders
@@ -511,7 +511,7 @@ export default function AdminHome() {
             <MetricCard
               title="Pending orders"
               value={awaitingOrders.toLocaleString("en-IN")}
-              helper="Placed or accepted, not yet being prepared"
+              helper="Waiting for the restaurant to accept"
               icon={<Clock className="h-5 w-5 text-red-600" />}
               accent="bg-red-200/40"
               path="/admin/food/orders/pending"

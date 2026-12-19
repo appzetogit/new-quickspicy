@@ -3,7 +3,8 @@
  *
  * The list's status used to fold preparing, ready for pickup and rider at the
  * restaurant into "Processing", so nobody could tell whether food was waiting
- * for a rider. These use the same stages the customer is notified about.
+ * for a rider. These use the same stages the customer is notified about, except
+ * that a just-accepted order reads "Processing", as the client asked.
  */
 
 /** Food ready this long without being picked up is shown as late. */
@@ -11,7 +12,7 @@ export const READY_LATE_MINUTES = 15
 
 const STAGE_COLORS = {
   "Order Placed": "bg-blue-100 text-blue-700",
-  "Order Accepted": "bg-green-100 text-green-700",
+  "Processing": "bg-orange-100 text-orange-700",
   "Being Prepared": "bg-orange-100 text-orange-700",
   "Ready for Pickup": "bg-purple-100 text-purple-700",
   "Rider at Restaurant": "bg-indigo-100 text-indigo-700",
@@ -68,7 +69,7 @@ export function orderStage(order, backendStatus, riderName = "", now = Date.now(
     case "created":
       return { label: "Order Placed", note: "Waiting for the restaurant to accept", late: false }
     case "confirmed":
-      return { label: "Order Accepted", note: riderNote(order, riderName, now), late: false }
+      return { label: "Processing", note: riderNote(order, riderName, now), late: false }
     case "preparing":
       return { label: "Being Prepared", note: riderNote(order, riderName, now), late: false }
     case "ready_for_pickup":
