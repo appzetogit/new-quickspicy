@@ -1415,12 +1415,12 @@ export default function AddZone() {
         <Dialog open={Boolean(boundaryChange || savedZoneChange)} onOpenChange={(open) => {
           if (!open && !loading) (savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange)()
         }}>
-          <DialogContent className="max-w-md bg-white">
-            <DialogTitle>
+          <DialogContent className="max-w-md bg-white p-6">
+            <DialogTitle className="pr-10 leading-snug">
               You have made changes to {savedZoneChange ? (savedZoneChange.zone.name || savedZoneChange.zone.zoneName) : savedNameRef.current}. Do you want to save changes?
             </DialogTitle>
-            {boundaryError && <p role="alert" className="text-sm text-red-700">{boundaryError}</p>}
-            <DialogFooter>
+            {boundaryError && <p role="alert" className="mt-3 text-sm text-red-700">{boundaryError}</p>}
+            <DialogFooter className="mt-6">
               <button type="button" disabled={loading} onClick={savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange} className="rounded-lg border px-4 py-2">Cancel</button>
               <button type="button" disabled={loading} onClick={savedZoneChange ? confirmSavedZoneChange : confirmBoundaryChange} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
                 {loading ? "Saving..." : "Confirm"}
@@ -1724,15 +1724,15 @@ export default function AddZone() {
                       <p className="mt-1 text-sm font-semibold text-slate-900">{measure?.perimeter || "-"}</p>
                     </div>
                   </div>
-                  <p className={`mt-4 text-sm font-medium ${isDrawing || coordinates.length < 3 || overlapNotice ? "text-amber-700" : "text-emerald-700"}`}>
+                  <p className={`mt-4 text-sm font-medium ${isDrawing || coordinates.length < 3 || shapeBlock ? "text-amber-700" : "text-emerald-700"}`}>
                     {coordinates.length < 3
                       ? "Minimum 3 points required"
-                      : overlapNotice
-                        ? "Overlaps another zone"
+                      : shapeBlock
+                        ? "Fix the shape before saving"
                         : isDrawing ? "Add more points or select Finish Shape" : "Polygon ready to save"}
                   </p>
                   {overlapNotice ? (
-                    <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    <p role="alert" className={`mt-2 rounded-lg border px-3 py-2 text-xs ${overlapNotice.startsWith(MOVED_BACK) ? "border-amber-200 bg-amber-50 text-amber-800" : "border-red-200 bg-red-50 text-red-700"}`}>
                       {overlapNotice}
                     </p>
                   ) : null}
