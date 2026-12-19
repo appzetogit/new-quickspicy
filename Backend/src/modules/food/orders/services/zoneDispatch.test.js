@@ -202,3 +202,38 @@ test('each zone in its own cohort: the order stays with the Central cohort', asy
     await online(inB, false);
     await online(eastOnly, false);
 });
+
+test('two cohorts, three riders with a zone each: every rider of the cohort is asked, nobody of the other', async () => {
+    await prisma.foodRiderCohortZone.deleteMany({ where: { cohortId: { in: created.cohorts } } });
+    const spare = [];
+    for (const name of ['West', 'South']) {
+        const z = await prisma.foodZone.create({ data: { name: `${tag} ${name}`, zoneName: `${tag} ${name}`, coordinates: testPatch(name === 'West' ? 26 : 27).ring, isActive: true, cityId: created.cities[0] } });
+        created.zones.push(z.id);
+        spare.push(z.id);
+    }
+    for (const [name, zones] of [['Joined', [central, east]], ['Other', spare]]) {
+        const c = await prisma.foodRiderCohort.create({ data: { name: `${tag} ${name}`, cityId: created.cities[0] } });
+        created.cohorts.push(c.id);
+        await prisma.foodRiderCohortZone.createMany({ data: zones.map((zoneId) => ({ zoneId, cohortId: c.id })) });
+    }
+    const other = await rider('Other cohort', 0.1, { zoneId: spare[0] });
+    const eastRider = await rider('East given', 0.2, { zoneId: east });
+    const mapped = await rider('Mapped', 0.4, { cohortId: created.cohorts.at(-2) });
+    const centralRider = await rider('Central given', 0.6, { zoneId: central });
+
+    // A Central order reaches all three, nearest first, as each declines.
+    const id = await acceptedOrder();
+    for (const [i, r] of [eastRider, mapped, centralRider].entries()) {
+        await until(async () => (await offersOf(id)).length > i);
+        assert.equal((await offersOf(id))[i], r.id);
+        await rejectOrderDelivery(id, r.id);
+    }
+    await new Promise((r) => setTimeout(r, 600));
+    assert.ok(!(await offersOf(id)).includes(other.id), 'never the other cohort');
+
+    // The East rider can take it.
+    const second = await acceptedOrder();
+    assert.deepEqual(await asked(second), [eastRider.id]);
+    await acceptOrderDelivery(second, eastRider.id);
+    assert.equal((await prisma.foodOrder.findUnique({ where: { id: second } })).dispatchStatus, 'accepted');
+});

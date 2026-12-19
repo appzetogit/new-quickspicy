@@ -495,6 +495,9 @@ export default function OrdersTable({
                 )}
                 {visibleColumns.actions && (
                   <td className="px-6 py-4 whitespace-nowrap text-center">
+                    {order?.dispatch?.awaitingAdmin && canResendNotification(order) ? (
+                      <div className="mb-1.5 text-xs font-semibold text-red-600">No rider accepted: resend or assign</div>
+                    ) : null}
                     <div className="flex items-center justify-center gap-2">
                       {onCancelOrder && !isFinished(order) ? (
                         <button

@@ -114,7 +114,7 @@ export default function AssignRider() {
     keepSocketAuthorised(socket, "admin")
     const refresh = () => fetchRef.current(true)
     socket.on("order_needs_assignment", (p) => {
-      if (p?.reason === "declined" || p?.reason === "timeout") toast.warning(p.message)
+      if (["declined", "timeout", "no_accept"].includes(p?.reason)) toast.warning(p.message)
       else if (p?.reason === "new") toast.info(p.message || "New order needs a rider")
       refresh()
     })
@@ -132,6 +132,19 @@ export default function AssignRider() {
       load(true)
     } catch (e) {
       toast.error(errText(e, "Could not cancel"))
+    } finally {
+      setBusy("")
+    }
+  }
+
+  const resend = async (order) => {
+    try {
+      setBusy(order.id)
+      await adminAPI.resendDeliveryNotification(order.id)
+      toast.success(`#${order.displayId} is being sent to riders again`)
+      load(true)
+    } catch (e) {
+      toast.error(errText(e, "Could not resend"))
     } finally {
       setBusy("")
     }
@@ -163,7 +176,7 @@ export default function AssignRider() {
         ) : orders.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
             No orders waiting for a rider.
-            <div className="text-xs text-slate-400 mt-1">Only zones set to Manual in Dispatch Settings use this queue.</div>
+            <div className="text-xs text-slate-400 mt-1">Orders in Manual zones wait here, and orders no rider accepted after 3 requests each.</div>
           </div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
@@ -210,13 +223,25 @@ export default function AssignRider() {
                       <button type="button" disabled={busy === o.id} onClick={() => unassign(o)} className="text-xs text-slate-600 underline">Cancel</button>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setPicking(o)}
-                      className="w-full py-2 rounded-lg bg-blue-600 text-white text-sm font-medium"
-                    >
-                      Assign rider
-                    </button>
+                    <div className="flex gap-2">
+                      {o.canResend ? (
+                        <button
+                          type="button"
+                          disabled={busy === o.id}
+                          onClick={() => resend(o)}
+                          className="flex-1 py-2 rounded-lg border border-blue-600 text-blue-700 text-sm font-medium disabled:opacity-60"
+                        >
+                          Resend to riders
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setPicking(o)}
+                        className="flex-1 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium"
+                      >
+                        Assign rider
+                      </button>
+                    </div>
                   )}
                 </div>
               )

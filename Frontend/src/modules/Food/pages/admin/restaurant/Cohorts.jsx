@@ -423,7 +423,7 @@ function CohortView({ id, onClose, onEdit }) {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div><div className="text-slate-500">City</div><div className="font-medium">{c.cityName}</div></div>
             <div><div className="text-slate-500">Status</div><StatusBadge active={c.isActive} /></div>
-            <div><div className="text-slate-500">Riders</div><div className="font-medium">{c.riderCount}</div></div>
+            <div><div className="text-slate-500">Riders</div><div className="font-medium">{(c.riderCount || 0) + (c.zoneRiderCount || 0)}</div></div>
             <div><div className="text-slate-500">Orders under way</div><div className="font-medium">{c.ongoingOrders ?? 0}</div></div>
           </div>
           {c.description && <p className="text-slate-700">{c.description}</p>}
@@ -445,7 +445,7 @@ function CohortView({ id, onClose, onEdit }) {
               <ul className="max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
                 {c.riders.map((r) => (
                   <li key={r.id} className="flex justify-between px-3 py-1.5">
-                    <span>{r.name || "Rider"} <span className="text-slate-500">{r.phone}</span></span>
+                    <span>{r.name || "Rider"} <span className="text-slate-500">{r.phone}{r.viaZone ? ` · through ${r.viaZone}` : ""}</span></span>
                     <span className="text-slate-500">{r.availabilityStatus}</span>
                   </li>
                 ))}
@@ -574,7 +574,7 @@ export default function Cohorts() {
           <Layers className="h-6 w-6 text-[#E64100]" />
           <div>
             <h1 className="text-xl font-semibold text-slate-900">Cohort Management</h1>
-            <p className="text-sm text-slate-600">Group two or more zones of a city. Riders in a cohort get orders from all its zones. A rider given one zone instead gets that zone's orders only.</p>
+            <p className="text-sm text-slate-600">Group two or more zones of a city. They become one big area: every rider in the cohort, or given any of its zones, gets orders from all of them.</p>
           </div>
         </div>
         <select
@@ -668,7 +668,7 @@ export default function Cohorts() {
                           ? <span className="text-slate-500">{c.formerZoneNames?.length ? `Had ${c.formerZoneNames.join(", ")}` : "—"}</span>
                           : c.zones.map((z) => z.name).join(", ")}
                       </td>
-                      <td className="px-4 py-2.5">{c.riderCount}</td>
+                      <td className="px-4 py-2.5">{(c.riderCount || 0) + (c.zoneRiderCount || 0)}</td>
                       <td className="px-4 py-2.5"><StatusBadge active={c.isActive} archived={c.status === "archived"} /></td>
                       <td className="px-4 py-2.5">
                         {c.status === "archived" ? (

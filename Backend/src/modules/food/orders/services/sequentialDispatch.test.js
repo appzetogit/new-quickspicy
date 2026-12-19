@@ -204,6 +204,52 @@ test('a rider who declined is not asked again this round; a later round asks aga
     await offline(solo);
 });
 
+test('three requests per rider, then the order is the admin\'s until Resend', async () => {
+    const solo = await rider('Three times', 0.3);
+    const id = await confirmedOrder();
+    const asksNow = async () => (await orderRow(id)).dispatchOffers.length;
+    const settled = async () => {
+        await new Promise((r) => setTimeout(r, 700));
+        await until(async () => !(await prisma.foodOrder.findUnique({ where: { id } })).dispatchingAt);
+    };
+    await tryAutoAssign(id);
+    for (let n = 1; n <= 3; n += 1) {
+        assert.equal(await asksNow(), n);
+        assert.equal((await orderRow(id)).awaitingManualAt, null);
+        await rejectOrderDelivery(id, solo.id);
+        await settled();
+        if (n < 3) await processDispatchTimeout(id, null, { newRound: true });
+    }
+    // Handed over: shown to the admins, and no timer or watchdog asks again.
+    assert.ok((await orderRow(id)).awaitingManualAt);
+    const { listManualQueue } = await import('./manualDispatch.service.js');
+    const queued = (await listManualQueue()).orders.find((o) => o.id === id);
+    assert.equal(queued?.canResend, true);
+    const { toOrder } = await import('../order.mapper.js');
+    assert.equal(toOrder(await orderRow(id)).dispatch.awaitingAdmin, true);
+    await processDispatchTimeout(id, null, { newRound: true });
+    await tryAutoAssign(id, { newRound: true });
+    assert.equal(await asksNow(), 3);
+
+    // Resend starts over; with two riders each gets three.
+    const { resendDeliveryNotificationAdmin } = await import('./order-dispatch.service.js');
+    await resendDeliveryNotificationAdmin(id);
+    const row = await orderRow(id);
+    assert.deepEqual([row.dispatchOffers.length, row.dispatchDeliveryPartnerId, row.awaitingManualAt], [1, solo.id, null], 'a fresh start');
+    const late = await rider('Late', 0.5);
+    for (let n = 1; n <= 3; n += 1) {
+        await rejectOrderDelivery(id, solo.id);
+        await settled();
+        await rejectOrderDelivery(id, late.id);
+        await settled();
+        if (n < 3) await processDispatchTimeout(id, null, { newRound: true });
+    }
+    const by = (await orderRow(id)).dispatchOffers.map((o) => o.partnerId);
+    assert.deepEqual([solo.id, late.id].map((r) => by.filter((b) => b === r).length), [3, 3]);
+    assert.ok((await orderRow(id)).awaitingManualAt);
+    await offline(solo, late);
+});
+
 test('a rider who was never offered the order cannot take it while it is unassigned', async () => {
     const id = await confirmedOrder();
     const outsider = await rider('Outsider', 30); // out of range: never asked

@@ -10,11 +10,11 @@ import { loadZoneTree } from './zoneHierarchy.js';
  *
  * 1. Cohorts. A cohort is two or more zones of one city, small zones included
  *    (FoodRiderCohort). An order whose zone (or the zone it is drawn inside)
- *    is in a cohort goes to riders mapped to that cohort -- who serve every
- *    zone of it -- and to riders with no cohort who were given that very zone
- *    (they get its orders only, not the rest of the cohort's). Never to
- *    another cohort's riders however close, nor to riders given no zone or
- *    another zone. A cohort that
+ *    is in a cohort goes to every rider of the cohort: those mapped to it and
+ *    those given any one of its zones. Once zones are joined in a cohort they
+ *    are one big area, so a rider given one of them serves them all (client,
+ *    19 Dec 2026). Never to another cohort's riders however close, nor to
+ *    riders given no zone or a zone outside the cohort. A cohort that
  *    is switched off takes nobody: its orders wait for an admin.
  *    The other way round too: a rider in a cohort only gets orders from their
  *    cohort's zones -- never from a zone in no cohort (a Bhopal cohort rider
@@ -112,6 +112,15 @@ export async function cohortOfZone(zoneId) {
     return null;
 }
 
+/** Every zone of a cohort, with the small zones drawn inside them. */
+export async function zoneIdsOfCohort(cohortId) {
+    if (!isId(cohortId)) return [];
+    const links = await prisma.foodRiderCohortZone.findMany({ where: { cohortId: String(cohortId) }, select: { zoneId: true } });
+    const ids = new Set(links.map((l) => l.zoneId));
+    for (const z of (await loadZoneTree([...ids][0] || null)).values()) if (ids.has(z.parentZoneId)) ids.add(z.id);
+    return [...ids];
+}
+
 /** The zones whose riders count as serving `zoneId`. */
 async function zonesThatServe(zoneId) {
     const id = String(zoneId);
@@ -160,14 +169,14 @@ export async function riderZoneVerdicts(zoneId, partnerIds = []) {
         return { blocked, cohort };
     }
     const byId = new Map(riders.map((r) => [r.id, r]));
-    const accepted = restricts || cohort ? await zonesThatServe(zoneId) : null;
+    const accepted = cohort ? new Set(await zoneIdsOfCohort(cohort.id)) : restricts ? await zonesThatServe(zoneId) : null;
 
     for (const id of ids) {
         const rider = byId.get(id);
         if (cohort) {
             if (!cohort.isActive) { blocked.set(id, RIDER_BLOCK.COHORT_INACTIVE); continue; }
             if (!rider?.cohortId) {
-                // Given this zone itself: its orders are theirs, cohort or not.
+                // Given any zone of the cohort: the whole cohort is theirs.
                 if (!zonesOfRider(rider).some((z) => accepted.has(z))) blocked.set(id, RIDER_BLOCK.NO_COHORT);
                 continue;
             }
@@ -219,7 +228,7 @@ export function riderBlockText(reason, cohort) {
         case RIDER_BLOCK.ZONE_INACTIVE: return 'The zone is switched off';
         case RIDER_BLOCK.COHORT_INACTIVE: return `Cohort ${name} is switched off`;
         case RIDER_BLOCK.OTHER_COHORT: return `In another cohort, not ${name}`;
-        case RIDER_BLOCK.NO_COHORT: return `Not in cohort ${name}, nor given this zone`;
+        case RIDER_BLOCK.NO_COHORT: return `Not in cohort ${name}, nor given one of its zones`;
         case RIDER_BLOCK.NOT_IN_ZONE: return "Doesn't serve this zone";
         case RIDER_BLOCK.OUTSIDE_COHORT: return 'In a cohort that does not include this zone';
         default: return '';

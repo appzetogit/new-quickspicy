@@ -56,7 +56,7 @@ async function alertNoServingRider(orderId, order, zoneId, cohort, zoneInactive 
     type = 'admin_alert_cohort_inactive';
   } else if (cohort) {
     title = `No rider available in cohort ${cohort.name}`;
-    body = `${ref} is waiting: no rider of cohort ${cohort.name} (${cohort.code}) or of its zone who can take it is online nearby. Orders are not sent to other cohorts' riders, so assign one by hand if needed.`;
+    body = `${ref} is waiting: no rider of cohort ${cohort.name} (${cohort.code}) who can take it is online nearby. Orders are not sent to other cohorts' riders, so assign one by hand if needed.`;
     type = 'admin_alert_no_cohort_rider';
   } else {
     const zoneName = zone.zoneName || zone.name || 'its zone';
@@ -134,6 +134,13 @@ export async function enrichPayloadWithTripRoadDistance(order, payload) {
  * expiry and the timeout job all come from that one value.
  */
 const DRIVER_ACCEPT_WINDOW_MS = 45000;
+
+/**
+ * How often one rider is asked about the same order. Once every rider who could
+ * take it has been asked this often, the automatic requests stop and the order
+ * waits for an admin to Resend (which starts over) or Assign.
+ */
+export const MAX_REQUESTS_PER_RIDER = 3;
 
 /**
  * Flat, string-only data map for the incoming-order push.
@@ -468,7 +475,8 @@ export async function expireRiderOffer(row, partnerId, offerId = null) {
  *
  * A round ends when every free rider in range has been asked. After a pause
  * of one window the next round starts, and riders who said no may be asked
- * again (with a fresh offer). Riders an admin took the order off
+ * again (with a fresh offer), MAX_REQUESTS_PER_RIDER times at most; after that
+ * the order goes to the admin queue. Riders an admin took the order off
  * ('deassigned') are never asked again.
  *
  * Options: attempt (the job counter; the radius widens with time),
@@ -537,6 +545,21 @@ export async function tryAutoAssign(orderId, options = {}) {
     const neverAgain = new Set(
       offers.filter((o) => o.action === 'deassigned').map((o) => String(o.partnerId)),
     );
+    // Requests each rider has had, from the last time the order was taken off a
+    // rider: that starts a new hunt.
+    const huntStart = Math.max(0, ...offers.filter((o) => o.action === 'deassigned').map((o) => new Date(o.at).getTime()));
+    const asks = new Map();
+    for (const o of offers) {
+      if (!['offered', 'rejected', 'timeout'].includes(o.action) || new Date(o.at).getTime() < huntStart) continue;
+      asks.set(String(o.partnerId), (asks.get(String(o.partnerId)) || 0) + 1);
+    }
+    const askedOut = [...asks.values()].some((n) => n >= MAX_REQUESTS_PER_RIDER);
+    // Already handed to the admins: a late timer, the watchdog or a decline of
+    // the admin's own pick does not start the requests again.
+    if (row.awaitingManualAt && askedOut) {
+      await enterManualQueue(id, options);
+      return order;
+    }
     const lastRound = offers.reduce((max, o) => Math.max(max, Number(o.round) || 1), 0);
     const round = options.newRound && lastRound > 0 ? lastRound + 1 : Math.max(lastRound, 1);
     const askedThisRound = new Set(
@@ -588,7 +611,7 @@ export async function tryAutoAssign(orderId, options = {}) {
       );
     }
 
-    // A zone in a cohort takes that cohort's riders and riders given that zone
+    // A zone in a cohort takes that cohort's riders and riders given any of its zones
     // (none at all while the cohort is switched off); any other zone skips riders who were given
     // other zones. See shared/riderServiceArea.js.
     const orderZoneId = row.zoneId || row.restaurant?.zoneId;
@@ -600,12 +623,20 @@ export async function tryAutoAssign(orderId, options = {}) {
     }
 
     // Nearest first (listNearbyOnlineDeliveryPartners sorts by distance).
-    const free = partners.filter((p) => {
+    const left = partners.filter((p) => {
       const key = String(p.partnerId);
-      return !neverAgain.has(key) && !busy.has(key) && !holdingOffer.has(key) && !cashBlocked.has(key)
-        && !outsideZone.has(key);
+      return !neverAgain.has(key) && !busy.has(key) && !cashBlocked.has(key) && !outsideZone.has(key)
+        && (asks.get(key) || 0) < MAX_REQUESTS_PER_RIDER;
     });
+    const free = left.filter((p) => !holdingOffer.has(String(p.partnerId)));
     const next = free.find((p) => !askedThisRound.has(String(p.partnerId)));
+
+    // Everyone who could take it has had all their requests.
+    if (askedOut && !left.length) {
+      logger.warn(`tryAutoAssign: nobody accepted ${id} after ${MAX_REQUESTS_PER_RIDER} requests each; waiting for an admin.`);
+      await enterManualQueue(id, { reason: 'no_accept' });
+      return order;
+    }
 
     if (!next) {
       // Nobody left to ask this round. Look again in one window; if free riders
@@ -636,6 +667,7 @@ export async function tryAutoAssign(orderId, options = {}) {
           dispatchStatus: 'assigned',
           dispatchDeliveryPartnerId: String(next.partnerId),
           dispatchAssignedAt: now,
+          awaitingManualAt: null,
         },
       });
       if (count === 0) return null;
@@ -768,7 +800,7 @@ async function resetDispatchAndRehunt(row, activeStatuses) {
   const reset = await prisma.$transaction(async (tx) => {
     const { count } = await tx.foodOrder.updateMany({
       where: { id: row.id, dispatchStatus: { not: 'accepted' }, dispatchAcceptedAt: null },
-      data: { dispatchStatus: 'unassigned', dispatchDeliveryPartnerId: null },
+      data: { dispatchStatus: 'unassigned', dispatchDeliveryPartnerId: null, awaitingManualAt: null },
     });
     if (!count) return false;
     // A fresh round for everyone, except riders an admin took the order away

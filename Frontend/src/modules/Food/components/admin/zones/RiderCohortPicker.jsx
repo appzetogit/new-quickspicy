@@ -98,7 +98,7 @@ export default function RiderCohortPicker({ cities = [], cityName, value, curren
           <div><span className="text-slate-500">Assignment: </span><span className="text-emerald-700">Assigned</span></div>
         </div>
       ) : (
-        <p className="text-xs text-amber-700">No cohort: gets orders only from the zone chosen for this rider.</p>
+        <p className="text-xs text-amber-700">No cohort chosen: gets orders from this rider's zone. If that zone is in a cohort, from all the cohort's zones.</p>
       )}
       {loadError ? <p className="text-xs text-red-600">{loadError}</p> : null}
       {error ? <p className="text-xs text-red-600">{error}</p> : null}

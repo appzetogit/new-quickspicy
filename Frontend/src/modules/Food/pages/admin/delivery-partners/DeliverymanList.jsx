@@ -1552,7 +1552,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                   ))}
                 </div>
                 <span className="mt-1 block text-[11px] font-normal text-slate-400">
-                  A rider has a cohort or a zone, not both. A cohort rider gets orders from all the cohort's zones; a zone rider from that zone.
+                  A rider has a cohort or a zone, not both. A cohort rider gets orders from all the cohort's zones. A zone rider gets that zone's orders, and all the cohort's zones too when the zone is in a cohort.
                 </span>
               </div>
               {detailsAssign === "cohort" ? (
@@ -1572,7 +1572,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                 {String(detailsFor?.cohortId || "") !== String(detailsForm.cohortId || "") ? (
                   <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-normal text-amber-800">
                     This rider's cohort will change. From their next order they only get orders from the new cohort's zones
-                    {detailsForm.cohortId ? "" : " (none: only the zone you choose for them)"}. Not possible while they have an order in progress.
+                    {detailsForm.cohortId ? "" : " (none: the zone you choose for them, and its cohort if it has one)"}. Not possible while they have an order in progress.
                   </p>
                 ) : null}
               </div>

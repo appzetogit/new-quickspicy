@@ -159,7 +159,7 @@ test('editing: rename keeps the code, at least two zones stay, an old copy is re
     }
 });
 
-test('a rider given a zone keeps its orders when the zone is in a cohort, and gets no other zone of it', async () => {
+test('a rider given one zone of a cohort serves all of its zones', async () => {
     const one = await makeZone('L One', cityA);
     const two = await makeZone('L Two', cityA);
     const small = await makeZone('L Two Small', cityA, { parentZoneId: two.id });
@@ -174,8 +174,13 @@ test('a rider given a zone keeps its orders when the zone is in a cohort, and ge
         return ids.filter((id) => !out.has(id));
     };
     assert.deepEqual(await allowed(one.id), [shared.id, oneOnly.id, both.id]);
-    assert.deepEqual(await allowed(two.id), [shared.id, both.id]);
-    assert.deepEqual(await allowed(small.id), [shared.id], 'a small zone needs a rider of its own or of the cohort');
+    assert.deepEqual(await allowed(two.id), [shared.id, oneOnly.id, both.id]);
+    assert.deepEqual(await allowed(small.id), [shared.id, oneOnly.id, both.id], 'small zones inside too');
+    const area = await getRiderServiceArea(oneOnly.id);
+    assert.deepEqual([area.cohort.id, area.zones.map((z) => z.id).sort()], [c.id, [one.id, two.id].sort()], 'and their map shows them');
+    const { cohort: seen } = await cohorts.getCohort(c.id);
+    assert.deepEqual([seen.riderCount, seen.zoneRiderCount], [1, 2]);
+    assert.equal(seen.riders.find((r) => r.id === oneOnly.id).viaZone, one.name);
     await cohorts.updateCohort(c.id, { isActive: false });
     assert.deepEqual(await allowed(one.id), [], 'a switched-off cohort takes nobody');
 });
@@ -230,7 +235,8 @@ test('dispatch: a cohort zone goes to its cohort, not other riders; other zones 
     // Zone membership changes apply to the next check.
     await cohorts.updateCohort(b.id, { zoneIds: [south.id, west.id, loose.id] });
     assert.equal((await ridersOutsideZone(loose.id, [none.id])).size, 0, 'given that zone: still theirs');
-    assert.equal((await ridersOutsideZone(west.id, [none.id])).has(none.id), true, 'but not the rest of the cohort');
+    assert.equal((await ridersOutsideZone(west.id, [none.id])).size, 0, 'and the rest of the cohort with it');
+    assert.equal((await ridersOutsideZone(north.id, [none.id])).has(none.id), true, 'but not another cohort');
     assert.equal((await ridersOutsideZone(loose.id, [ramesh.id])).size, 0);
     await cohorts.updateCohort(b.id, { zoneIds: [south.id, west.id] });
 
@@ -303,7 +309,7 @@ test('deleting: refused with riders or orders under way, then archived and its z
     // The zones can go into a new cohort, and the old name is free.
     await create({ name: `${tag} To Delete`, zoneIds: [z1.id, z2.id] });
     const ofZ1 = async (zoneId) => (await ridersOutsideZone(zoneId, [rider.id])).has(rider.id);
-    assert.deepEqual([await ofZ1(z1.id), await ofZ1(z2.id)], [false, true], 'keeps their own zone only');
+    assert.deepEqual([await ofZ1(z1.id), await ofZ1(z2.id)], [false, false], 'given one zone, serves the new cohort');
 });
 
 test('a cohort of small zones: their riders only, never split from the zone around them', async () => {
@@ -415,9 +421,11 @@ test('a rider has a cohort or a zone, not both: setting one clears the other', a
     const told = () => prisma.foodNotification.findMany({
         where: { ownerId: rider.id, title: 'Your delivery area changed' }, orderBy: { createdAt: 'asc' }, select: { message: true },
     });
-    assert.deepEqual((await told()).map((n) => n.message), [
+    // Notifications are saved in the background.
+    for (let i = 0; i < 50 && (await told()).length < 2; i += 1) await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual((await told()).map((n) => n.message).sort(), [
         `You now get orders from ${z1.name}, ${z2.name}.`, `You now get orders from ${z3.name}.`,
-    ]);
+    ].sort());
     const mate = await makeRider({ cohortId: c.id });
     const row = (await getDeliveryPartners({ search: mate.phone })).deliveryPartners.find((r) => r.id === mate.id);
     assert.deepEqual([row.zone, row.cohortName, row.cohortZones], [c.name, c.name, [z1.name, z2.name]]);
@@ -425,5 +433,6 @@ test('a rider has a cohort or a zone, not both: setting one clears the other', a
     // An edit of something else leaves the assignment alone.
     const renamed = await updateDeliveryPartnerProfile(rider.id, { name: 'Still zoned' });
     assert.equal(renamed.zoneId, z3.id);
+    await new Promise((r) => setTimeout(r, 300));
     assert.equal((await told()).length, 2, 'and is not announced');
 });

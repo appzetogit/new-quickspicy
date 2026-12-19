@@ -5,7 +5,7 @@ import { logger } from '../../../../utils/logger.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 import { runUnscoped } from '../../../../core/roles/adminScope.context.js';
-import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort, cohortOfZone, CROSS_COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
+import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort, cohortOfZone, zoneIdsOfCohort, CROSS_COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
 import { zoneFamilyIds } from '../../shared/zoneHierarchy.js';
 import {
   buildDeliverySocketPayload,
@@ -197,6 +197,12 @@ export async function enterManualQueue(orderId, options = {}) {
       body: `${who} ${what} order #${display}. Please assign another rider.`,
       reason: options.reason,
     });
+  } else if (options.reason === 'no_accept') {
+    await alertAdmins(row, {
+      title: 'No rider accepted',
+      body: `No rider accepted order #${display} from ${row.restaurant?.restaurantName || 'a restaurant'}. Resend it or assign a rider.`,
+      reason: 'no_accept',
+    });
   } else if (firstTime) {
     await alertAdmins(row, {
       title: 'Order needs a rider',
@@ -210,10 +216,12 @@ export async function enterManualQueue(orderId, options = {}) {
 /** { lat, lng } or null. */
 const latLng = (lat, lng) => (lat == null || lng == null ? null : { lat: Number(lat), lng: Number(lng) });
 
-/** Orders waiting for an admin to assign (or for an assigned rider to accept). */
+/**
+ * Orders waiting for an admin to assign (or for an assigned rider to accept):
+ * those in manual zones, and automatic ones no rider accepted.
+ */
 export async function listManualQueue() {
   const filter = await manualOrderFilter();
-  if (filter.kind === 'none') return { orders: [] };
 
   const settings = await getDispatchSettings();
   const rows = await prisma.foodOrder.findMany({
@@ -221,7 +229,9 @@ export async function listManualQueue() {
       orderStatus: { in: ASSIGNABLE },
       dispatchAcceptedAt: null,
       dispatchStatus: { in: ['unassigned', 'assigned'] },
-      ...(filter.kind === 'some' ? filter.where : {}),
+      ...(filter.kind === 'all'
+        ? {}
+        : { OR: [{ awaitingManualAt: { not: null } }, ...(filter.kind === 'some' ? [filter.where] : [])] }),
     },
     select: {
       id: true, order_id: true, orderId: true, orderStatus: true, dispatchStatus: true,
@@ -245,6 +255,8 @@ export async function listManualQueue() {
   });
 
   const now = Date.now();
+  const autoZones = new Set();
+  for (const z of new Set(rows.map((r) => r.zoneId))) if ((await getDispatchModeForZone(z)) === 'auto') autoZones.add(z);
   return {
     alertMinutes: settings.manualQueueAlertMinutes,
     acceptWindowSeconds: settings.manualAcceptWindowSeconds,
@@ -272,6 +284,8 @@ export async function listManualQueue() {
         total: Number(r.total) || 0,
         isForSomeoneElse: r.isForSomeoneElse,
         items: r.items.map((i) => `${i.quantity} x ${i.name}`),
+        // In an automatic zone Resend asks the riders again; in a manual one it can't.
+        canResend: r.dispatchStatus === 'unassigned' && autoZones.has(r.zoneId),
         waitingSince: since,
         waitingMinutes: Math.floor((now - new Date(since).getTime()) / 60000),
         assignedTo: assigned
@@ -391,7 +405,9 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
   const [zoneFamily, areaCohort] = areaZoneId
     ? await Promise.all([zoneFamilyIds(areaZoneId), cohortOfZone(areaZoneId)])
     : [[], null];
-  const common = { zoneId: areaZoneId, cityKey, lat, lng, search, zoneFamily, cohortId: areaCohort?.id || '' };
+  // In a cohort, riders given any of its zones serve this one too.
+  const servingZones = areaCohort ? [...new Set([...zoneFamily, ...(await zoneIdsOfCohort(areaCohort.id))])] : zoneFamily;
+  const common = { zoneId: areaZoneId, cityKey, lat, lng, search, zoneFamily: servingZones, cohortId: areaCohort?.id || '' };
 
   const [onlineRows, offlineRows] = await Promise.all([
     // One past the cap, to say whether the list was cut.
@@ -878,7 +894,6 @@ export async function remindStaleManualQueue() {
     }),
   );
   for (const r of rows) {
-    if ((await getDispatchModeForZone(r.zoneId)) !== 'manual') continue;
     const mins = Math.floor((Date.now() - new Date(r.awaitingManualAt).getTime()) / 60000);
     await alertAdmins(r, {
       title: 'Order still needs a rider',

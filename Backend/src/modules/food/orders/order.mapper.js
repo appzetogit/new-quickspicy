@@ -186,6 +186,8 @@ export function toOrder(row) {
         dispatch: {
             modeAtCreation: 'auto',
             status: row.dispatchStatus,
+            // Automatic requests are over (or never start): Resend or Assign.
+            awaitingAdmin: Boolean(row.awaitingManualAt) && row.dispatchStatus === 'unassigned',
             deliveryPartnerId: populated(row.deliveryPartner, row.dispatchDeliveryPartnerId) ?? externalRider(row),
             externalRider: externalRider(row),
             assignedAt: row.dispatchAssignedAt,
