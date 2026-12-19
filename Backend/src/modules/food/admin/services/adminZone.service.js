@@ -111,10 +111,22 @@ const lockZonesOfCity = (tx, cityId) => (cityId
  */
 
 const normalizeRing = (coordinates) =>
-    (Array.isArray(coordinates) ? coordinates : []).map((c) => ({
-        latitude: Number(c.latitude) || 0,
-        longitude: Number(c.longitude) || 0,
+    (Array.isArray(coordinates) ? coordinates : []).map((c, i) => ({
+        latitude: pointValue(c?.latitude, 90, 'latitude', i),
+        longitude: pointValue(c?.longitude, 180, 'longitude', i),
     }));
+
+/** One half of a boundary point. Refused when missing, not a number or off the map. */
+function pointValue(value, max, label, index) {
+    const n = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+    if (!Number.isFinite(n)) {
+        throw new ValidationError(`Point ${index + 1} of the boundary has no valid ${label}. Draw the zone again.`);
+    }
+    if (Math.abs(n) > max) {
+        throw new ValidationError(`Point ${index + 1} of the boundary is off the map: ${label} must be between -${max} and ${max}.`);
+    }
+    return n;
+}
 
 /**
  * Zones are flat: each city has its own zones and cohorts group them. Zones
@@ -571,9 +583,12 @@ export async function updateZone(id, body = {}, { adminId = null } = {}) {
         data.color = normalizeZoneColor(body.color);
     }
 
-    // A ring shorter than 3 points is ignored rather than saved — it would make
-    // the zone match nothing, and the database would refuse it anyway.
-    if (Array.isArray(body.coordinates) && body.coordinates.length >= 3) {
+    // Not sent (or null) keeps the boundary; one that is not a shape is refused,
+    // so the admin is never told it was saved.
+    if (body.coordinates !== undefined && body.coordinates !== null) {
+        if (!Array.isArray(body.coordinates) || body.coordinates.length < 3) {
+            throw new ValidationError('Draw at least 3 points for this zone');
+        }
         data.coordinates = normalizeRing(body.coordinates);
     }
 
@@ -665,37 +680,37 @@ async function restaurantsOutsideZone(zoneId) {
  * itself: riders who serve it, orders still being worked on there, small zones
  * inside it, and (for a main zone) restaurants in it.
  */
-export async function getZoneDependencies(id) {
+export async function getZoneDependencies(id, db = prisma) {
     if (!isId(id)) return null;
     const zoneId = String(id);
-    const zone = await prisma.foodZone.findUnique({
+    const zone = await db.foodZone.findUnique({
         where: { id: zoneId },
         select: { id: true, name: true, parentZoneId: true, deletedAt: true },
     });
     if (!zone || zone.deletedAt) return null;
 
     const [riders, ongoingOrders, smallZones, restaurants, cohort] = await Promise.all([
-        prisma.foodDeliveryPartner.count({
+        db.foodDeliveryPartner.count({
             where: { deletedAt: null, OR: [{ zoneId }, { serviceZoneIds: { has: zoneId } }] },
         }),
-        prisma.foodOrder.count({
+        db.foodOrder.count({
             where: {
                 orderStatus: { in: ONGOING_ORDER_STATUSES },
                 OR: [{ zoneId }, { restaurant: { zoneId } }],
             },
         }),
-        prisma.foodZone.count({ where: { parentZoneId: zoneId, deletedAt: null } }),
+        db.foodZone.count({ where: { parentZoneId: zoneId, deletedAt: null } }),
         // A small zone's restaurants go back to its main zone, so only a main
         // zone's restaurants stand in the way.
-        zone.parentZoneId ? 0 : prisma.foodRestaurant.count({ where: { zoneId, deletedAt: null } }),
-        cohortHoldingZone(zoneId),
+        zone.parentZoneId ? 0 : db.foodRestaurant.count({ where: { zoneId, deletedAt: null } }),
+        cohortHoldingZone(zoneId, db),
     ]);
     return { zone, riders, ongoingOrders, smallZones, restaurants, cohort };
 }
 
 /** The (not deleted) cohort a zone is in: { id, code, name }, or null. */
-async function cohortHoldingZone(zoneId) {
-    const link = await prisma.foodRiderCohortZone.findUnique({
+async function cohortHoldingZone(zoneId, db = prisma) {
+    const link = await db.foodRiderCohortZone.findUnique({
         where: { zoneId: String(zoneId) },
         select: { cohort: { select: { id: true, code: true, name: true, deletedAt: true } } },
     });
@@ -716,10 +731,40 @@ const isAre = (n) => (n === 1 ? 'is' : 'are');
  * restaurants move back to its main zone.
  */
 export async function deleteZone(id, { adminId = null } = {}) {
-    const deps = await getZoneDependencies(id);
-    if (!deps) return null;
-    const { zone } = deps;
+    if (!isId(id)) return null;
+    const archived = await prisma.$transaction(async (tx) => {
+        // Locked first, then checked: a cohort, rider or restaurant being given
+        // this zone right now either lands before the check or is refused.
+        await tx.$queryRaw`SELECT "id" FROM "food_zones" WHERE "id" = ${String(id)} FOR UPDATE`;
+        const deps = await getZoneDependencies(id, tx);
+        if (!deps) return null;
+        const { zone } = deps;
+        assertZoneDeletable(deps);
 
+        // updateMany keeps a sub-admin to their own cities.
+        const { count } = await tx.foodZone.updateMany({
+            where: { id: zone.id, deletedAt: null },
+            data: { deletedAt: new Date(), isActive: false },
+        });
+        if (!count) return null;
+        if (zone.parentZoneId) {
+            await tx.foodRestaurant.updateMany({ where: { zoneId: zone.id }, data: { zoneId: zone.parentZoneId } });
+        }
+        await logZoneAudit({
+            action: 'zone_deleted', zoneId: zone.id, adminId,
+            before: { name: zone.name, parentZoneId: zone.parentZoneId },
+        }, tx);
+        return { id: zone.id };
+    });
+    if (!archived) return null;
+
+    zoneWritten();
+    return archived;
+}
+
+/** Throws, naming everything that still depends on the zone. */
+function assertZoneDeletable(deps) {
+    const { zone } = deps;
     const blockers = [];
     if (deps.smallZones) {
         blockers.push(`it has ${plural(deps.smallZones, 'small zone')} (delete or move them first)`);
@@ -739,28 +784,6 @@ export async function deleteZone(id, { adminId = null } = {}) {
     if (blockers.length) {
         throw new ValidationError(`${zone.name} cannot be deleted yet: ${blockers.join('; ')}.`);
     }
-
-    const archived = await prisma.$transaction(async (tx) => {
-        // updateMany, so two deletes at once archive it once and the second
-        // gets null ("not found") rather than a second success.
-        const { count } = await tx.foodZone.updateMany({
-            where: { id: zone.id, deletedAt: null },
-            data: { deletedAt: new Date(), isActive: false },
-        });
-        if (!count) return false;
-        if (zone.parentZoneId) {
-            await tx.foodRestaurant.updateMany({ where: { zoneId: zone.id }, data: { zoneId: zone.parentZoneId } });
-        }
-        await logZoneAudit({
-            action: 'zone_deleted', zoneId: zone.id, adminId,
-            before: { name: zone.name, parentZoneId: zone.parentZoneId },
-        }, tx);
-        return true;
-    });
-    if (!archived) return null;
-
-    zoneWritten();
-    return { id: zone.id };
 }
 
 /**

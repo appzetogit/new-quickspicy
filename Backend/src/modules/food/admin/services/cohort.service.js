@@ -132,6 +132,13 @@ async function assertNameFree(db, cityId, name, exceptId = null) {
 const lockCity = (tx, cityId) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`food_rider_cohort:${cityId}`}))`;
 
 /**
+ * Holds zones for the rest of the transaction, so none can be deleted until it
+ * is saved. Returns them as they are once held: [{ id, deletedAt }].
+ */
+const holdZones = (tx, ids) => tx.$queryRaw`
+    SELECT "id", "deletedAt" FROM "food_zones" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR SHARE`;
+
+/**
  * Checks the zones picked for a cohort of `city` and returns their ids.
  * `keep` are zones the cohort already has: a zone switched off later stays.
  */
@@ -141,6 +148,7 @@ async function checkCohortZones(db, city, value, { cohortId = null, keep = new S
     if (ids.length < MIN_ZONES) throw new ValidationError('A cohort must contain a minimum of two zones.');
     if (ids.length > MAX_ZONES) throw new ValidationError(`A cohort can have at most ${MAX_ZONES} zones.`);
     if (ids.some((id) => !isId(id))) throw new ValidationError('Choose a valid zone.');
+    await holdZones(db, ids);
 
     const zones = await db.foodZone.findMany({
         where: { id: { in: ids } },
@@ -767,6 +775,34 @@ export function riderAssignmentOf(body = {}) {
         throw new ValidationError('A rider is assigned either a cohort or a zone, not both. Choose one.');
     }
     return { cohort, zone };
+}
+
+/**
+ * Saves a rider, holding the cohort and zones being given: one deleted since
+ * they were checked is refused, and one being given cannot be deleted until
+ * this is saved (the delete then sees the rider). Without it a rider could be
+ * left in a deleted cohort, where no zone's orders reach them.
+ *
+ * @param {string} riderId
+ * @param {object} data fields to save
+ * @param {object} [select]
+ */
+export async function saveRider(riderId, data, select) {
+    return prisma.$transaction(async (tx) => {
+        if (data.cohortId) {
+            const [cohort] = await tx.$queryRaw`
+                SELECT "deletedAt" FROM "food_rider_cohorts" WHERE "id" = ${data.cohortId} FOR SHARE`;
+            if (!cohort || cohort.deletedAt) throw new ValidationError('That cohort is no longer available. Choose another cohort.');
+        }
+        const zoneIds = [...new Set([data.zoneId, ...(data.serviceZoneIds || [])].filter(Boolean))];
+        if (zoneIds.length) {
+            const zones = await holdZones(tx, zoneIds);
+            if (zones.length !== zoneIds.length || zones.some((z) => z.deletedAt)) {
+                throw new ValidationError('That zone no longer exists. Choose another zone.');
+            }
+        }
+        return tx.foodDeliveryPartner.update({ where: { id: String(riderId) }, data, ...(select ? { select } : {}) });
+    });
 }
 
 /**

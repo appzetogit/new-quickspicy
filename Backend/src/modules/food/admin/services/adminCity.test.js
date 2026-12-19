@@ -25,7 +25,7 @@ test.after(async () => {
 });
 
 const zoneIn = async (city, n, extra = {}) => {
-    const result = await createZone({ name: `${tag} Zone ${n}`, cityId: city.id, coordinates: testPatch(60 + n).ring, ...extra });
+    const result = await createZone({ name: `${tag} Zone ${n}`, cityId: city.id, coordinates: testPatch(-10 - n).ring, ...extra });
     assert.ok(result.zone, result.error);
     created.zones.push(result.zone.id);
     return result.zone;

@@ -236,7 +236,7 @@ test('a created zone gets its derived boundary', async () => {
     assert.equal(row.hasBoundary, true, 'the trigger built the polygon');
 });
 
-test('editing the ring re-derives the boundary, a short ring is ignored', async () => {
+test('editing the ring re-derives the boundary, a short ring is refused', async () => {
     const { zone } = await createZone({
         ...inTestCity,
         name: `Editable ${stamp()}`,
@@ -258,11 +258,12 @@ test('editing the ring re-derives the boundary, a short ring is ignored', async 
     });
     assert.equal(widened.zone.coordinates.length, 4);
 
-    // A two-point ring would make the zone match nothing, so it is not applied.
-    const ignored = await updateZone(zone.id, {
+    // A two-point ring would make the zone match nothing, so it is refused.
+    await assert.rejects(() => updateZone(zone.id, {
         coordinates: [{ latitude: 1, longitude: 1 }, { latitude: 2, longitude: 2 }],
-    });
-    assert.equal(ignored.zone.coordinates.length, 4, 'the usable ring survives');
+    }), /at least 3 points/);
+    const kept = await prisma.foodZone.findUnique({ where: { id: zone.id } });
+    assert.equal(kept.coordinates.length, 4, 'the usable ring survives');
 });
 
 test('zones list, filter, and delete cleanly', async () => {

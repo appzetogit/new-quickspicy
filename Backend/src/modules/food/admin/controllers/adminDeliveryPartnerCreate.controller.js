@@ -6,7 +6,7 @@ import { findDeliveryPartnerByPhone } from '../../../../core/auth/onboardingGate
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { logRiderZoneChange, resolveRiderZones } from '../services/adminRiderCohort.service.js';
-import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf } from '../services/cohort.service.js';
+import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf, saveRider } from '../services/cohort.service.js';
 import { resolveRiderCity } from '../services/adminCity.service.js';
 
 /** Multipart sends booleans as strings. Missing means yes: approved at once. */
@@ -105,15 +105,26 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
             body,
             { createdByAdmin: true, adminId: req.user?.userId || null, approve, zoneId },
         );
-        if (serviceZoneIds.length || payType !== 'gig' || cohortId) {
-            await prisma.foodDeliveryPartner.update({
-                where: { id: partner.id },
-                data: {
+        if (zoneId || serviceZoneIds.length || payType !== 'gig' || cohortId) {
+            try {
+                await saveRider(partner.id, {
+                    ...(zoneId ? { zoneId } : {}),
                     ...(serviceZoneIds.length ? { serviceZoneIds } : {}),
                     ...(payType !== 'gig' ? { payType } : {}),
                     ...(cohortId ? { cohortId } : {}),
-                },
-            });
+                });
+            } catch (err) {
+                if (!(err instanceof ValidationError)) throw err;
+                // Their cohort or zone was deleted while this was being saved.
+                // The rider exists by now, so they wait in Join requests.
+                await prisma.foodDeliveryPartner.update({
+                    where: { id: partner.id },
+                    data: { status: 'pending', approvedAt: null, zoneId: null, serviceZoneIds: [], payType },
+                });
+                throw new ValidationError(
+                    `${partner.name} was added, but the ${cohortId ? 'cohort' : 'zone'} was deleted just now. Give them another one in Join requests, then approve them.`,
+                );
+            }
         }
         await logRiderZoneChange({}, { id: partner.id, zoneId, serviceZoneIds }, req.user?.userId || null);
         if (cohortId) await logRiderCohortChange(partner.id, null, cohortId, req.user?.userId || null);

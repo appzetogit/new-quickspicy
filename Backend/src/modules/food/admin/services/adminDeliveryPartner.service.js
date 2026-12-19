@@ -8,7 +8,7 @@ import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
 import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCohort.service.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
-import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf, cohortLabels, tellRiderAreaChanged } from './cohort.service.js';
+import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf, cohortLabels, saveRider, tellRiderAreaChanged } from './cohort.service.js';
 import { resolveRiderCity } from './adminCity.service.js';
 import { riderGpsFreshSince } from '../../shared/riderServiceArea.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
@@ -792,13 +792,18 @@ export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } 
     }
 
     Object.assign(data, await editableRiderFields(partner, more));
+    const hadZones = [partner.zoneId, ...(partner.serviceZoneIds || [])];
+    if (partner.deletedAt && ((data.cohortId && data.cohortId !== partner.cohortId)
+        || [data.zoneId, ...(data.serviceZoneIds || [])].some((z) => z && !hadZones.includes(z)))) {
+        throw new ValidationError("This rider's account is deleted, so they can't be given a zone or cohort.");
+    }
     // Replacement document photos, uploaded once every field above is valid.
     Object.assign(data, await uploadRiderPhotos(files));
 
     if (!Object.keys(data).length) return partner;
 
     try {
-        const updated = await prisma.foodDeliveryPartner.update({ where: { id: partner.id }, data });
+        const updated = await saveRider(partner.id, data);
         await logRiderZoneChange(partner, updated, adminId);
         if (data.cohortId !== undefined) await logRiderCohortChange(partner.id, partner.cohortId, updated.cohortId, adminId);
         await tellRiderAreaChanged(partner, updated);
