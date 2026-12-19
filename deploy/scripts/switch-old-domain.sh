@@ -22,7 +22,7 @@ BEFORE=$(mktemp)
 cp "$SITE" "$BEFORE"
 if [ "$1" != old ]; then
   install -d /srv/old-quick/update
-  install -m 644 "$HERE/old-domain/app-update.html" "$HERE/../Frontend/public/brand/logo-full.svg" /srv/old-quick/update/
+  install -m 644 "$HERE/old-domain/app-update.html" "$HERE/old-domain/old-page-reload.js" "$HERE/../Frontend/public/brand/logo-full.svg" /srv/old-quick/update/
   mv /srv/old-quick/update/logo-full.svg /srv/old-quick/update/app-update-logo.svg
   cp "$HERE/old-domain/nginx-site-$1.conf" "$SITE"
 else
