@@ -3,8 +3,8 @@
 # "update the app" page (deploy/old-domain).
 #
 #   switch-old-domain.sh update    everyone sees the update page
-#   switch-old-domain.sh customers customers see it; old restaurant and rider
-#                                  screens stay, to finish the last orders
+#   switch-old-domain.sh keep-admin
+#                                  the same, but the old admin still opens
 #   switch-old-domain.sh old       back to the old website
 #
 # Takes effect at once and only touches this one site. A config nginx refuses
@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SITE=/srv/old-quick/nginx-site.conf
 OLD=/srv/old-quick/nginx-site-old-website.conf
 
-case "${1:-}" in update|customers|old) ;; *) sed -n '2,12p' "$0"; exit 1 ;; esac
+case "${1:-}" in update|keep-admin|old) ;; *) sed -n '2,12p' "$0"; exit 1 ;; esac
 
 # Keep the old website's config the first time, before anything replaces it.
 [ -f "$OLD" ] || { grep -q 'root /srv/old-quick/web;' "$SITE" && cp "$SITE" "$OLD"; }
