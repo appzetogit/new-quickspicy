@@ -4,15 +4,19 @@
 #   move-old-app.sh practice [migration options]
 #       Fresh export into a throwaway database. The old app is only read and the
 #       live database is only dumped. Run it again right before going live.
+#   move-old-app.sh copy --yes-replace-live [migration options]
+#       Fills the new app with the old data while the old app keeps taking
+#       orders. Nothing real may be created in the new app until "live" is run:
+#       each run replaces everything the last one wrote.
 #   move-old-app.sh live --yes-replace-live [migration options]
-#       The real move. Stops the old app, exports, backs up, stops the new app,
+#       The final move. Stops the old app, exports, backs up, stops the new app,
 #       migrates, starts the new app. On any failure the live database is as it
 #       was (the migration is one transaction) and both apps are started again.
 #
 # Migration options: see Backend/scripts/migrate-old-quickspicy.mjs, e.g.
 #   --restaurants=settled|carry  --owed=<csv>  --rider-cash=carry|zero
 #
-# The live run replaces the new app's customers, restaurants, riders, orders,
+# Copy and live replace the new app's customers, restaurants, riders, orders,
 # zones and cohorts. Admins, settings, fees, pages and banners stay.
 set -euo pipefail
 umask 077
@@ -22,8 +26,8 @@ MODE=${1:-}
 shift || true
 case "$MODE" in
   practice) ;;
-  live) [ "${1:-}" = "--yes-replace-live" ] || { echo "STOP: live needs --yes-replace-live"; exit 1; }; shift ;;
-  *) sed -n '2,17p' "$0"; exit 1 ;;
+  copy|live) [ "${1:-}" = "--yes-replace-live" ] || { echo "STOP: $MODE needs --yes-replace-live"; exit 1; }; shift ;;
+  *) sed -n '2,21p' "$0"; exit 1 ;;
 esac
 
 NEW=/var/www/new-quick
@@ -42,12 +46,13 @@ PG="postgresql://newquick:$(cat /root/.secrets/newquick-db.pass)@127.0.0.1:5432"
 OLD_STOPPED=0; NEW_STOPPED=0; DONE=0
 finish() {
   local code=$?
-  if [ "$MODE" = practice ]; then
+  if [ "$MODE" = practice ] && [ -z "${KEEP_DB:-}" ]; then
     (cd / && runuser -u postgres -- dropdb --if-exists "$PRACTICE_DB") || true
   fi
   if [ "$NEW_STOPPED" = 1 ]; then pm2 start nq-api nq-socket nq-scheduler nq-worker > /dev/null && say "new app started"; fi
   if [ "$DONE" = 0 ] && [ "$OLD_STOPPED" = 1 ]; then pm2 start backend > /dev/null && say "old app started again"; fi
-  [ "$DONE" = 1 ] && say "FINISHED. Log and reports: $W" || say "FAILED (exit $code). The live database was not changed. Log: $W/run.log"
+  [ "$DONE" = 1 ] && say "FINISHED. Log and reports: $W" && return
+  say "FAILED (exit $code). The live database was not changed. Log: $W/run.log"
 }
 trap finish EXIT
 
@@ -67,7 +72,7 @@ say "Exporting the old data"
 for c in $COLLECTIONS; do mongoexport --quiet --uri="$URI" -c "$c" -o "$W/json/$c.jsonl"; done
 say "  orders $(wc -l < "$W/json/orders.jsonl"), customers $(wc -l < "$W/json/users.jsonl")"
 
-if [ "$MODE" = live ]; then
+if [ "$MODE" != practice ]; then
   say "Stopping the new app"
   NEW_STOPPED=1; pm2 stop nq-api nq-socket nq-scheduler nq-worker > /dev/null
 fi
