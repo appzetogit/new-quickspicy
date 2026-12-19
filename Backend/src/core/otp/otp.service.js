@@ -28,7 +28,7 @@ export const resolveSmsProvider = () => {
         return {
             name: 'sms_india_hub', source: 'env',
             apiKey: config.smsApiKey, senderId: config.smsSenderId,
-            username: config.smsIndiaHubUsername, dltTemplateId: config.smsDltTemplateId,
+            username: config.smsIndiaHubUsername, dltTemplateId: config.smsDltTemplateId, dltEntityId: config.smsDltEntityId,
             template: process.env.SMS_OTP_TEMPLATE || DEFAULT_INDIA_HUB_TEMPLATE,
         };
     }
@@ -96,7 +96,7 @@ const sendSmsViaIndiaHub = async (provider, phone, otp) => {
         const message = fillTemplate(provider.template, otp);
 
         // SMS India Hub HTTP GET API — query param names are case-sensitive per SOP
-        const url = new URL('http://cloud.smsindiahub.in/vendorsms/pushsms.aspx');
+        const url = new URL('https://cloud.smsindiahub.in/vendorsms/pushsms.aspx');
         url.searchParams.append('APIKey', provider.apiKey);
         url.searchParams.append('sid', provider.senderId);
         url.searchParams.append('msisdn', msisdn);
@@ -108,6 +108,11 @@ const sendSmsViaIndiaHub = async (provider, phone, otp) => {
         }
         if (provider.dltTemplateId) {
             url.searchParams.append('DLT_TE_ID', provider.dltTemplateId);
+            // The old Quick Spicy app sends it under this name.
+            url.searchParams.append('templateid', provider.dltTemplateId);
+        }
+        if (provider.dltEntityId) {
+            url.searchParams.append('entityid', provider.dltEntityId);
         }
 
         logger.info(`[SMS] Sending OTP to ${msisdn} via SMS India Hub...`);
