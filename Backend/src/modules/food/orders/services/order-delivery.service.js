@@ -936,11 +936,15 @@ export async function confirmPickupDelivery(orderId, deliveryPartnerId, billImag
     throw new ValidationError(`Order is already at status '${from}'. Cannot re-mark as '${nextStatus}'.`);
   }
 
-  // Pre-generate the handover OTP so the customer sees it as soon as food is on the way.
+  // The code is made when the order is placed (older orders get one here). From
+  // now on the customer sees it and the rider needs it: always arm the check,
+  // or an order that already has its code could be completed without it.
   const existingOtp = String(row.deliveryOtp || '').trim();
-  const otpPatch = existingOtp
-    ? {}
-    : { deliveryOtp: generateFourDigitDeliveryOtp(), dropOtpRequired: true, dropOtpVerified: false };
+  const otpPatch = {
+    ...(existingOtp ? {} : { deliveryOtp: generateFourDigitDeliveryOtp() }),
+    dropOtpRequired: true,
+    dropOtpVerified: false,
+  };
 
   // Only from the state read above, for this rider: a cancel in between is
   // not overwritten, and a second tap does not re-run the pickup.
@@ -1011,7 +1015,7 @@ export async function confirmReachedDropDelivery(orderId, deliveryPartnerId, at 
   if (!alreadyAtDrop) await assertRiderWithinReach(deliveryPartnerId, at, { lat: row.addrLat, lng: row.addrLng }, "customer's location");
   const fromPhase = row.deliveryStatus || row.deliveryPhase || row.orderStatus || '';
 
-  // Never regenerate an OTP the customer may already be displaying. It is issued at
+  // Never regenerate an OTP the customer may already be displaying. It is shown from
   // pickup (getDropOtpUser exposes it from 'picked_up' onwards), so re-rolling it
   // here invalidated the code the customer reads out — the rider then got "Invalid OTP".
   const existingOtp = String(row.deliveryOtp || '').trim();

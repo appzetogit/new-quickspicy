@@ -53,6 +53,8 @@ import {
   sanitizeOrderForExternal,
   sanitizeOrderForRestaurant,
   toRestaurantView,
+  withoutHandoverCode,
+  generateFourDigitDeliveryOtp,
   sanitizeOrderForDeliveryPartner,
   notifyOwnersSafely,
   notifyOwnersActionableAlert,
@@ -792,7 +794,9 @@ async function createOrderRow(data) {
         const duplicate = await findDuplicateOrder(tx, data);
         if (duplicate) return { ...duplicate, duplicate: true };
         return tx.foodOrder.create({
-          data: { ...data, order_id: displayId, orderId: displayId },
+          // The handover code exists from the start so admin can see it; the
+          // customer gets it at pickup, when dropOtpRequired is switched on.
+          data: { ...data, order_id: displayId, orderId: displayId, deliveryOtp: generateFourDigitDeliveryOtp() },
           include: orderInclude,
         });
       });
@@ -1773,6 +1777,7 @@ export async function getOrderById(
 
   if (admin) {
     const out = normalizeOrderForClient(order);
+    out.deliveryOtp = row.deliveryOtp || "";
     out.transaction = await buildAdminTransactionView(order.id);
     out.orderCohort = (await orderCohortsOf([row])).get(row.id) || null;
     out.zoneName = (await orderZoneNamesOf([row])).get(row.id);
@@ -1805,11 +1810,11 @@ export async function getOrderById(
     const drop = order.deliveryVerification?.dropOtp || {};
     const secret = String(order.deliveryOtp || "").trim();
     const out = normalizeOrderForClient(order);
-    delete out.deliveryOtp;
     out.deliveryVerification = {
       dropOtp: { required: Boolean(drop.required), verified: Boolean(drop.verified) },
     };
-    if (!drop.verified && secret) out.handoverOtp = secret;
+    // Required is switched on at pickup; before that the code stays hidden.
+    if (drop.required && !drop.verified && secret) out.handoverOtp = secret;
 
     // deliveryState.currentLocation comes from the order's own rider position,
     // which is only written once the rider emits an update FOR THIS ORDER — so
@@ -2057,6 +2062,7 @@ export async function resyncState(userId, role) {
     const out = normalizeOrderForClient(order);
     if (
       (order.deliveryPhase === "at_drop" || order.orderStatus === "picked_up") &&
+      order.deliveryVerification?.dropOtp?.required &&
       !order.deliveryVerification?.dropOtp?.verified &&
       order.deliveryOtp
     ) {
@@ -2411,7 +2417,7 @@ export async function updateOrderInstructions(orderId, userId, instructions) {
     data: { deliveryInstructions: String(instructions || "").trim() },
     include: orderInclude,
   });
-  return toOrder(updated);
+  return withoutHandoverCode(toOrder(updated));
 }
 
 // ----- Restaurant -----
@@ -3200,6 +3206,7 @@ export async function listOrdersAdmin(query) {
       ...normalizeOrderForClient(order),
       orderCohort: cohorts.get(rows[i].id) || null,
       zoneName: zoneNames.get(rows[i].id),
+      deliveryOtp: rows[i].deliveryOtp || '',
     })),
     total,
     page,

@@ -39,6 +39,18 @@ export function generateFourDigitDeliveryOtp() {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
+/**
+ * The order without the customer's handover code. The code exists from the
+ * moment the order is placed, so anything sent to a customer, restaurant or
+ * rider must drop it: the customer gets it as handoverOtp once the rider has
+ * the food, and only the admin screens put deliveryOtp back.
+ */
+export function withoutHandoverCode(order) {
+  if (!order) return order;
+  const { deliveryOtp: _code, ...rest } = order;
+  return rest;
+}
+
 export function sanitizeOrderForExternal(orderDoc) {
   const o = { ...(orderDoc || {}) };
   delete o.deliveryOtp;
@@ -154,7 +166,7 @@ export function toRestaurantContact(order) {
 
 /** Everything a restaurant is shown: its own prices, and gift orders tidied. */
 export function toRestaurantView(order) {
-  return toRestaurantContact(toRestaurantPrices(order));
+  return withoutHandoverCode(toRestaurantContact(toRestaurantPrices(order)));
 }
 
 export function sanitizeOrderForRestaurant(orderDoc) {
@@ -487,7 +499,7 @@ export function normalizeOrderForClient(orderDoc) {
   };
 
   return {
-    ...order,
+    ...withoutHandoverCode(order),
     orderMongoId: mongoId,
     orderId: displayId,
     status: order?.orderStatus || order?.status || "",
