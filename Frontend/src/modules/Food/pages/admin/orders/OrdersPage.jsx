@@ -1250,6 +1250,7 @@ Reason (required, shown to the restaurant and the customer):`,
     try {
       setProcessingActionOrderId(order.id || order.orderId)
       await adminAPI.markOrderDelivered(orderIdToUse)
+      toast.success(`Order ${order.orderId} marked as delivered`)
       await fetchOrdersRef.current({ silent: true, withRingCheck: false, force: true })
     } catch (error) {
       debugError("Error marking order as delivered:", error)

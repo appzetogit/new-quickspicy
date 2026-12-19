@@ -314,6 +314,10 @@ const readableApiError = (err) => {
  */
 const notifyApiError = (err) => {
   if (err?.config?.suppressErrorToast) return;
+  // A request the page itself dropped for a newer one is not a failure. An
+  // admin marking an order delivered refreshes the list twice (the action and
+  // the socket), and the first, cancelled, read "Something went wrong".
+  if (axios.isCancel(err)) return;
   const message = readableApiError(err);
   err.userMessage = message;
   const id = `api-error-${message.slice(0, 60).replace(/\s+/g, "-").toLowerCase()}`;
