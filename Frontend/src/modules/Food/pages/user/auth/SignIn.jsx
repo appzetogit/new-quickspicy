@@ -6,7 +6,7 @@ import { Button } from "@food/components/ui/button"
 import { Input } from "@food/components/ui/input"
 import { authAPI } from "@food/api"
 import { motion } from "framer-motion"
-import loginBanner from "@food/assets/loginbanner.png"
+import loginBanner from "@food/assets/loginbanner.webp"
 import logoImg from "@food/assets/quickspicy-logo.png"
 const debugLog = (...args) => { }
 const debugWarn = (...args) => { }

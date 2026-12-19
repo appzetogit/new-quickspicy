@@ -104,7 +104,7 @@ import {
 } from "@food/components/ui/dropdown-menu";
 import { useDeliveryLocation } from "@food/context/DeliveryLocationContext";
 import brandLogo from "@food/assets/quickspicy-logo.png";
-import offerImage from "@food/assets/offerimage.png";
+import offerImage from "@food/assets/offerimage.webp";
 import api, { restaurantAPI, adminAPI } from "@food/api";
 import { usePublicAppConfig } from "@food/context/PublicAppConfigContext";
 import { API_BASE_URL } from "@food/api/config";
@@ -120,9 +120,9 @@ import ServicePauseNotice from "@food/components/user/ServicePauseNotice";
 
 // Explore More Icons
 import exploreOffers from "@food/assets/explore more icons/offers.png";
-import exploreGourmet from "@food/assets/explore more icons/gourmet.png";
+import exploreGourmet from "@food/assets/explore more icons/gourmet.webp";
 import exploreTop10 from "@food/assets/explore more icons/top 10.png";
-import exploreCollection from "@food/assets/explore more icons/collection.png";
+import exploreCollection from "@food/assets/explore more icons/collection.webp";
 import RestaurantTagPills from "@food/components/user/RestaurantTagPills";
 
 // Banner images for hero carousel - will be fetched from API
@@ -855,9 +855,6 @@ export default function Home() {
   const restaurantsDataRef = useRef(restaurantsData);
   const [realCategories, setRealCategories] = useState([]);
   const [loadingRealCategories, setLoadingRealCategories] = useState(true);
-  const [menuCategories, setMenuCategories] = useState([]);
-  const [loadingMenuCategories, setLoadingMenuCategories] = useState(false);
-  const [, setRestaurantDietMeta] = useState({});
   const [showAllCategoriesModal, setShowAllCategoriesModal] = useState(false);
   const [availabilityTick, setAvailabilityTick] = useState(Date.now());
   const RESTAURANTS_BATCH_SIZE = 9;
@@ -908,17 +905,6 @@ export default function Home() {
         .replace(/(^-|-$)/g, ""),
     [],
   );
-
-  // Stable list of restaurant ids for menu-category union so we don't refetch menus
-  // when `restaurantsData` changes for reasons like distance recalculation or outletTimings enrichment.
-  const menuUnionRestaurantIdsKey = useMemo(() => {
-    if (!Array.isArray(restaurantsData) || restaurantsData.length === 0) return "";
-    return restaurantsData
-      .map((r) => String(r?.restaurantId || r?.id || "").trim())
-      .filter(Boolean)
-      .sort()
-      .join(",");
-  }, [restaurantsData]);
 
   const normalizeImageUrl = useCallback(
     (imageUrl) => {
@@ -1292,9 +1278,8 @@ export default function Home() {
 
   const displayCategories = useMemo(() => {
     if (realCategories.length > 0) return realCategories;
-    if (menuCategories.length > 0) return menuCategories;
     return normalizedLandingCategories;
-  }, [menuCategories, realCategories, normalizedLandingCategories]);
+  }, [realCategories, normalizedLandingCategories]);
 
   // Swipe functionality for hero banner carousel
   const touchStartX = useRef(0);
@@ -1592,7 +1577,7 @@ export default function Home() {
   const gsapAnimationsRef = useRef([]);
   // Show skeletons immediately while loading — delayed toggles caused visible layout swap (CLS).
   const showBannerSkeleton = loadingBanners;
-  const showCategorySkeleton = loadingRealCategories || loadingMenuCategories;
+  const showCategorySkeleton = loadingRealCategories;
   const showExploreSkeleton = loadingLandingConfig;
   const showRestaurantSkeleton = isLoadingFilterResults || loadingRestaurants;
   // Safely get profile context - handle case when ProfileProvider is not available
@@ -1800,8 +1785,6 @@ export default function Home() {
   const [activeScrollSection, setActiveScrollSection] = useState("sort");
   const rightContentRef = useRef(null);
   const restaurantsRequestSeqRef = useRef(0);
-  const menuUnionRequestSeqRef = useRef(0);
-  const menuUnionCacheRef = useRef(new Map());
 
   // Scroll tracking effect
   useEffect(() => {
@@ -2374,179 +2357,6 @@ export default function Home() {
     effectiveLocation?.longitude,
     effectiveLocation?.coordinates?.[0],
     effectiveLocation?.coordinates?.[1],
-  ]);
-
-  // IMPORTANT:
-  // Homepage should avoid eager N+1 menu requests. We only resolve menu metadata
-  // when the UI truly needs it: Veg Mode is enabled, or admin categories are unavailable.
-  useEffect(() => {
-    const restaurantIds = menuUnionRestaurantIdsKey
-      ? menuUnionRestaurantIdsKey.split(",").filter(Boolean)
-      : [];
-    const shouldFetchMenuMeta = vegMode || realCategories.length === 0;
-
-    const fetchMenuCategories = async () => {
-      const requestSeq = ++menuUnionRequestSeqRef.current;
-
-      if (!menuUnionRestaurantIdsKey || !shouldFetchMenuMeta) {
-        setMenuCategories([]);
-        setRestaurantDietMeta({});
-        setLoadingMenuCategories(false);
-        return;
-      }
-
-      setLoadingMenuCategories(true);
-      try {
-        const categoryMap = new Map();
-        const menuCache = menuUnionCacheRef.current;
-        const menuResponses = [];
-
-        for (let index = 0; index < restaurantIds.length; index += 4) {
-          const batchIds = restaurantIds.slice(index, index + 4);
-          const batchResponses = await Promise.all(
-            batchIds.map(async (id) => {
-              if (!id) return { id: null, menu: null };
-
-              if (menuCache.has(id)) {
-                return { id, menu: menuCache.get(id) };
-              }
-
-              try {
-                const response = await restaurantAPI.getMenuByRestaurantId(id);
-                const menu = response?.data?.data?.menu || null;
-                menuCache.set(id, menu);
-                return { id, menu };
-              } catch {
-                menuCache.set(id, null);
-                return { id, menu: null };
-              }
-            }),
-          );
-
-          if (requestSeq !== menuUnionRequestSeqRef.current) return;
-          menuResponses.push(...batchResponses);
-        }
-
-        if (requestSeq !== menuUnionRequestSeqRef.current) return;
-
-        const nextDietMeta = {};
-
-        menuResponses.forEach(({ id, menu }) => {
-          let hasVeg = false;
-          let hasNonVeg = false;
-          let hasEgg = false;
-          const sections = Array.isArray(menu?.sections) ? menu.sections : [];
-          sections.forEach((section) => {
-            const sectionItems = Array.isArray(section?.items)
-              ? section.items
-              : [];
-            sectionItems.forEach((item) => {
-              const foodType = String(item?.foodType || "")
-                .trim()
-                .toLowerCase();
-              if (foodType === "veg") hasVeg = true;
-              if (foodType === "egg") hasEgg = true; // Egg is not veg
-              if (
-                foodType === "non-veg" ||
-                foodType === "non veg" ||
-                foodType === "nonveg"
-              )
-                hasNonVeg = true;
-            });
-
-            const subsections = Array.isArray(section?.subsections)
-              ? section.subsections
-              : [];
-            subsections.forEach((subsection) => {
-              const subsectionItems = Array.isArray(subsection?.items)
-                ? subsection.items
-                : [];
-              subsectionItems.forEach((item) => {
-                const foodType = String(item?.foodType || "")
-                  .trim()
-                  .toLowerCase();
-                if (foodType === "veg") hasVeg = true;
-                if (foodType === "egg") hasEgg = true; // Egg is not veg
-                if (
-                  foodType === "non-veg" ||
-                  foodType === "non veg" ||
-                  foodType === "nonveg"
-                )
-                  hasNonVeg = true;
-              });
-            });
-
-            const categoryName = String(section?.name || "").trim();
-            if (!categoryName) return;
-
-            const slug = slugifyCategory(categoryName);
-            if (!slug) return;
-
-            let image = "";
-            if (Array.isArray(section?.items) && section.items.length > 0) {
-              image = normalizeImageUrl(section.items[0]?.image);
-            }
-            if (!image && Array.isArray(section?.subsections)) {
-              for (const subsection of section.subsections) {
-                if (
-                  Array.isArray(subsection?.items) &&
-                  subsection.items.length > 0
-                ) {
-                  image = normalizeImageUrl(subsection.items[0]?.image);
-                  if (image) break;
-                }
-              }
-            }
-
-            if (!categoryMap.has(slug)) {
-              categoryMap.set(slug, {
-                id: slug,
-                name: categoryName,
-                slug,
-                label: categoryName,
-                image: image || "",
-              });
-            } else if (image && !categoryMap.get(slug).image) {
-              categoryMap.get(slug).image = image;
-            }
-          });
-
-          if (id) {
-            nextDietMeta[id] = {
-              hasVeg,
-              hasNonVeg,
-              hasEgg,
-              isPureVeg: hasVeg && !hasNonVeg && !hasEgg,
-            };
-          }
-        });
-
-        const categories = Array.from(categoryMap.values())
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map((category, index) => ({
-            ...category,
-            image:
-              category.image ||
-              foodImages[index % foodImages.length] ||
-              foodImages[0],
-          }));
-
-        setMenuCategories(categories);
-        setRestaurantDietMeta(nextDietMeta);
-      } finally {
-        if (requestSeq === menuUnionRequestSeqRef.current) {
-          setLoadingMenuCategories(false);
-        }
-      }
-    };
-
-    fetchMenuCategories();
-  }, [
-    menuUnionRestaurantIdsKey,
-    normalizeImageUrl,
-    realCategories.length,
-    slugifyCategory,
-    vegMode,
   ]);
 
   const matchesVegMode = useCallback(
