@@ -574,7 +574,7 @@ export default function Cohorts() {
           <Layers className="h-6 w-6 text-[#E64100]" />
           <div>
             <h1 className="text-xl font-semibold text-slate-900">Cohort Management</h1>
-            <p className="text-sm text-slate-600">Group two or more zones of a city. Riders in a cohort get orders from its zones only.</p>
+            <p className="text-sm text-slate-600">Group two or more zones of a city. Riders in a cohort get orders from all its zones. A rider given one zone instead gets that zone's orders only.</p>
           </div>
         </div>
         <select

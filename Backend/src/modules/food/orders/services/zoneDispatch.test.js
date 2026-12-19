@@ -191,6 +191,11 @@ test('each zone in its own cohort: the order stays with the Central cohort', asy
     assert.deepEqual(await asked(id), [inA.id]);
 
     await online(inA, false);
+    // The cohort's rider is away: a rider given Central itself is asked.
+    const centralOnly = await rider('Central, no cohort', 0.9, { zoneId: central });
+    assert.deepEqual(await asked(await acceptedOrder()), [centralOnly.id]);
+    await online(centralOnly, false);
+
     const waiting = await acceptedOrder();
     await tryAutoAssign(waiting, { attempt: 4 });
     assert.deepEqual(await offersOf(waiting), [], 'waits for an admin, never another cohort');

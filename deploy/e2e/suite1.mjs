@@ -291,15 +291,15 @@ await scenario('Cohorts', 'a West rider can serve any West zone (NW order)', asy
   check(await offerTo('SW1', id), 'SW1 (West) got no NW offer');
   await finish(id, 'SW1', u);
 });
-await scenario('Cohorts', 'a rider with no cohort gets no cohort-zone orders', async () => {
+await scenario('Cohorts', 'a rider given a zone gets its orders though the zone is in a cohort', async () => {
   await allOffline();
   const u = await newCustomer();
-  await riderOnline(R.SW2, world.restaurants.SW.point); // no cohort
+  await riderOnline(R.SW2, world.restaurants.SW.point); // no cohort, zone SW
   const id = placed(await placeOrder(u, { restaurant: world.restaurants.SW, food: world.foods.SW.main, at: near(P.SW) }));
   await confirm(id, 'SW');
   const hit = await offerTo('SW2', id, 8000);
   await must(u.token, 'PATCH', `/food/orders/${id}/cancel`, { reason: 'e2e' }).catch(() => null);
-  check(!hit, 'a rider with no cohort was offered a cohort zone order');
+  check(hit, 'the rider of that zone was not offered its order');
 });
 await scenario('Cohorts', 'admin manual assign across cohorts is refused, even with a reason', async () => {
   await allOffline();

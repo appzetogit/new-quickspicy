@@ -56,7 +56,7 @@ async function alertNoServingRider(orderId, order, zoneId, cohort, zoneInactive 
     type = 'admin_alert_cohort_inactive';
   } else if (cohort) {
     title = `No rider available in cohort ${cohort.name}`;
-    body = `${ref} is waiting: no rider of cohort ${cohort.name} (${cohort.code}) who can take it is online nearby. Orders are not sent to other cohorts' riders, so assign one by hand if needed.`;
+    body = `${ref} is waiting: no rider of cohort ${cohort.name} (${cohort.code}) or of its zone who can take it is online nearby. Orders are not sent to other cohorts' riders, so assign one by hand if needed.`;
     type = 'admin_alert_no_cohort_rider';
   } else {
     const zoneName = zone.zoneName || zone.name || 'its zone';
@@ -588,8 +588,8 @@ export async function tryAutoAssign(orderId, options = {}) {
       );
     }
 
-    // A zone in a cohort only takes that cohort's riders (none at all while the
-    // cohort is switched off); any other zone skips riders who were given
+    // A zone in a cohort takes that cohort's riders and riders given that zone
+    // (none at all while the cohort is switched off); any other zone skips riders who were given
     // other zones. See shared/riderServiceArea.js.
     const orderZoneId = row.zoneId || row.restaurant?.zoneId;
     const { blocked: outsideZone, cohort, zoneInactive } = await riderZoneVerdicts(orderZoneId, candidateIds);

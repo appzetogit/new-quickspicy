@@ -72,7 +72,7 @@ Zone creates, edits and deletes, and every change to a rider's zones, are writte
 
 ## Cohorts — `system_settings` (reads also `delivery_management`)
 
-A cohort is **two or more zones of one city** run together for delivery (Dec 2026, Cohort user stories). Any zones can be grouped: zones drawn on their own and small zones drawn inside another zone; no main zone is needed. Riders mapped to a cohort get orders from every zone in it and every small zone inside one of them, and **never** from another cohort's zones, however close. An order's cohort is its zone's, else that of the zone it is drawn inside. Screen: Admin → Cohorts (`/admin/food/cohorts`).
+A cohort is **two or more zones of one city** run together for delivery (Dec 2026, Cohort user stories). Any zones can be grouped: zones drawn on their own and small zones drawn inside another zone; no main zone is needed. Riders mapped to a cohort get orders from every zone in it and every small zone inside one of them, and **never** from another cohort's zones, however close. A rider with no cohort who was given one of those zones gets that zone's orders only. An order's cohort is its zone's, else that of the zone it is drawn inside. Screen: Admin → Cohorts (`/admin/food/cohorts`).
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|

@@ -1561,7 +1561,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                 {String(detailsFor?.cohortId || "") !== String(detailsForm.cohortId || "") ? (
                   <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-normal text-amber-800">
                     This rider's cohort will change. From their next order they only get orders from the new cohort's zones
-                    {detailsForm.cohortId ? "" : " (none: only zones in no cohort)"}. Not possible while they have an order in progress.
+                    {detailsForm.cohortId ? "" : " (none: only the zone you choose for them)"}. Not possible while they have an order in progress.
                   </p>
                 ) : null}
               </div>

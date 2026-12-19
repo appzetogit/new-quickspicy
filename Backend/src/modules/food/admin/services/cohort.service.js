@@ -17,8 +17,8 @@ import { notifyOwnersSafely } from '../../orders/services/order.helpers.js';
  *   (FoodRiderCohortZone has one row per zone); a zone's small zones come with
  *   it, and a zone and the zones inside it are never split across cohorts.
  * - A rider is in at most one cohort (FoodDeliveryPartner.cohortId). Dispatch
- *   then only offers them orders of zones in their cohort, plus zones in no
- *   cohort; see shared/riderServiceArea.js.
+ *   then only offers them orders of zones in their cohort. Riders given a
+ *   zone instead keep getting that zone's orders; see shared/riderServiceArea.js.
  * - Switching a cohort off stops new orders being offered automatically in its
  *   zones; orders already given out carry on. Deleting archives it (deletedAt),
  *   frees its zones and is refused while riders are in it or orders it was
@@ -421,32 +421,6 @@ export async function listCohortZoneOptions(query = {}) {
 
 // ----- changing ----------------------------------------------------------------
 
-/**
- * Riders set to one of these zones but in no cohort. Once a zone is in a cohort
- * only the cohort's riders get its orders, so these silently stop getting any:
- * the admins are told who to move in.
- */
-async function ridersLeftOutOf(cohort, zoneIds) {
-    if (!zoneIds.length) return [];
-    const riders = await prisma.foodDeliveryPartner.findMany({
-        where: {
-            cohortId: null, deletedAt: null, status: 'approved',
-            OR: [{ zoneId: { in: zoneIds } }, { serviceZoneIds: { hasSome: zoneIds } }],
-        },
-        select: { id: true, name: true },
-        orderBy: { name: 'asc' },
-    });
-    if (riders.length) {
-        const names = riders.slice(0, 5).map((r) => r.name).join(', ') + (riders.length > 5 ? ` and ${riders.length - 5} more` : '');
-        await notifyOwnersSafely([{ ownerType: 'ADMIN', ownerId: 'GLOBAL' }], {
-            title: `Riders not in cohort ${cohort.name}`,
-            body: `${names}: set to a zone of ${cohort.name} (${cohort.code}) but not in the cohort, so they get no orders there. Edit each rider and choose the cohort.`,
-            data: { type: 'admin_alert_riders_left_out', cohortId: cohort.id },
-        }).catch((err) => logger.warn(`[Cohorts] left-out riders alert failed: ${err?.message || err}`));
-    }
-    return riders;
-}
-
 export async function createCohort(body = {}, { adminId = null } = {}) {
     const city = await loadCity(body.cityId, { mustBeActive: true });
     const name = cleanName(body.name);
@@ -474,8 +448,7 @@ export async function createCohort(body = {}, { adminId = null } = {}) {
         before: null,
         after: { code: created.code, name: created.name, cityId: city.id, zones: zoneNames(created), isActive },
     });
-    const ridersLeftOut = await ridersLeftOutOf(created, created.zones.map((l) => l.zone.id));
-    return { cohort: serialize(created), ridersLeftOut };
+    return { cohort: serialize(created) };
 }
 
 /**
@@ -586,7 +559,6 @@ export async function updateCohort(id, body = {}, { adminId = null } = {}) {
         // moved to another cohort or the cohort is switched back on.
         ridersToReassign: !after.isActive ? riderCount : 0,
         ridersTold,
-        ridersLeftOut: await ridersLeftOutOf(after, added),
     };
 }
 

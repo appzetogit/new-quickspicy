@@ -158,20 +158,28 @@ test('editing: rename keeps the code, at least two zones stay, an old copy is re
     }
 });
 
-test('putting a zone in a cohort names the riders it leaves without orders', async () => {
+test('a rider given a zone keeps its orders when the zone is in a cohort, and gets no other zone of it', async () => {
     const one = await makeZone('L One', cityA);
     const two = await makeZone('L Two', cityA);
-    const three = await makeZone('L Three', cityA);
-    const left = await makeRider({ zoneId: one.id });
-    const later = await makeRider({ zoneId: three.id });
-    const res = await cohorts.createCohort({ cityId: cityA.id, name: `${tag} Left out`, zoneIds: [one.id, two.id] });
-    created.cohorts.push(res.cohort.id);
-    assert.deepEqual(res.ridersLeftOut.map((r) => r.id), [left.id]);
-    const more = await cohorts.updateCohort(res.cohort.id, { zoneIds: [one.id, two.id, three.id] });
-    assert.deepEqual(more.ridersLeftOut.map((r) => r.id), [later.id], 'only for the zones just added');
+    const small = await makeZone('L Two Small', cityA, { parentZoneId: two.id });
+    const c = await create({ name: `${tag} L Cohort`, zoneIds: [one.id, two.id] });
+    const shared = await makeRider({ cohortId: c.id });
+    const oneOnly = await makeRider({ zoneId: one.id });
+    const both = await makeRider({ zoneId: one.id, serviceZoneIds: [two.id] });
+    const noZone = await makeRider({});
+    const ids = [shared.id, oneOnly.id, both.id, noZone.id];
+    const allowed = async (zoneId) => {
+        const out = await ridersOutsideZone(zoneId, ids);
+        return ids.filter((id) => !out.has(id));
+    };
+    assert.deepEqual(await allowed(one.id), [shared.id, oneOnly.id, both.id]);
+    assert.deepEqual(await allowed(two.id), [shared.id, both.id]);
+    assert.deepEqual(await allowed(small.id), [shared.id], 'a small zone needs a rider of its own or of the cohort');
+    await cohorts.updateCohort(c.id, { isActive: false });
+    assert.deepEqual(await allowed(one.id), [], 'a switched-off cohort takes nobody');
 });
 
-test('dispatch: a cohort zone only goes to its own riders; other zones by the usual rules', async () => {
+test('dispatch: a cohort zone goes to its cohort, not other riders; other zones by the usual rules', async () => {
     const north = await makeZone('D North', cityA);
     const east = await makeZone('D East', cityA);
     const south = await makeZone('D South', cityA);
@@ -220,7 +228,8 @@ test('dispatch: a cohort zone only goes to its own riders; other zones by the us
 
     // Zone membership changes apply to the next check.
     await cohorts.updateCohort(b.id, { zoneIds: [south.id, west.id, loose.id] });
-    assert.equal((await ridersOutsideZone(loose.id, [none.id])).has(none.id), true);
+    assert.equal((await ridersOutsideZone(loose.id, [none.id])).size, 0, 'given that zone: still theirs');
+    assert.equal((await ridersOutsideZone(west.id, [none.id])).has(none.id), true, 'but not the rest of the cohort');
     assert.equal((await ridersOutsideZone(loose.id, [ramesh.id])).size, 0);
     await cohorts.updateCohort(b.id, { zoneIds: [south.id, west.id] });
 
@@ -292,7 +301,8 @@ test('deleting: refused with riders or orders under way, then archived and its z
 
     // The zones can go into a new cohort, and the old name is free.
     await create({ name: `${tag} To Delete`, zoneIds: [z1.id, z2.id] });
-    assert.equal((await ridersOutsideZone(z1.id, [rider.id])).has(rider.id), true);
+    const ofZ1 = async (zoneId) => (await ridersOutsideZone(zoneId, [rider.id])).has(rider.id);
+    assert.deepEqual([await ofZ1(z1.id), await ofZ1(z2.id)], [false, true], 'keeps their own zone only');
 });
 
 test('a cohort of small zones: their riders only, never split from the zone around them', async () => {

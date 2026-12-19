@@ -7,8 +7,8 @@ import { adminAPI } from "@food/api"
  * Lists the active cohorts of the rider's city (plus their current cohort if
  * it was switched off since, so it still shows). Below it, read-only: the
  * cohort's ID, zones, status, and whether the rider is assigned. A rider in a
- * cohort gets orders from its zones only; a rider with none only gets orders
- * from zones that are in no cohort.
+ * cohort gets orders from its zones only; a rider with none gets the
+ * orders of the zone they were given.
  *
  * value: cohortId ("" for none). onChange(cohortId, cohort|null).
  * onCohorts(list) hands the loaded list to the form (to narrow its zones).
@@ -98,7 +98,7 @@ export default function RiderCohortPicker({ cities = [], cityName, value, curren
           <div><span className="text-slate-500">Assignment: </span><span className="text-emerald-700">Assigned</span></div>
         </div>
       ) : (
-        <p className="text-xs text-amber-700">Unassigned: gets no orders from zones that are in a cohort.</p>
+        <p className="text-xs text-amber-700">No cohort: gets orders only from the zone chosen for this rider.</p>
       )}
       {loadError ? <p className="text-xs text-red-600">{loadError}</p> : null}
       {error ? <p className="text-xs text-red-600">{error}</p> : null}

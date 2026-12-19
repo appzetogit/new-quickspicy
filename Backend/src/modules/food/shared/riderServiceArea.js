@@ -10,9 +10,11 @@ import { loadZoneTree } from './zoneHierarchy.js';
  *
  * 1. Cohorts. A cohort is two or more zones of one city, small zones included
  *    (FoodRiderCohort). An order whose zone (or the zone it is drawn inside)
- *    is in a cohort only goes to riders mapped to that cohort -- who serve
- *    every zone of it -- never to another cohort's
- *    riders however close, and never to riders with no cohort. A cohort that
+ *    is in a cohort goes to riders mapped to that cohort -- who serve every
+ *    zone of it -- and to riders with no cohort who were given that very zone
+ *    (they get its orders only, not the rest of the cohort's). Never to
+ *    another cohort's riders however close, nor to riders given no zone or
+ *    another zone. A cohort that
  *    is switched off takes nobody: its orders wait for an admin.
  *    The other way round too: a rider in a cohort only gets orders from their
  *    cohort's zones -- never from a zone in no cohort (a Bhopal cohort rider
@@ -158,13 +160,17 @@ export async function riderZoneVerdicts(zoneId, partnerIds = []) {
         return { blocked, cohort };
     }
     const byId = new Map(riders.map((r) => [r.id, r]));
-    const accepted = restricts ? await zonesThatServe(zoneId) : null;
+    const accepted = restricts || cohort ? await zonesThatServe(zoneId) : null;
 
     for (const id of ids) {
         const rider = byId.get(id);
         if (cohort) {
             if (!cohort.isActive) { blocked.set(id, RIDER_BLOCK.COHORT_INACTIVE); continue; }
-            if (!rider?.cohortId) { blocked.set(id, RIDER_BLOCK.NO_COHORT); continue; }
+            if (!rider?.cohortId) {
+                // Given this zone itself: its orders are theirs, cohort or not.
+                if (!zonesOfRider(rider).some((z) => accepted.has(z))) blocked.set(id, RIDER_BLOCK.NO_COHORT);
+                continue;
+            }
             if (rider.cohortId !== cohort.id) { blocked.set(id, RIDER_BLOCK.OTHER_COHORT); continue; }
             // In the cohort: every zone of it, and every zone inside one, is theirs.
             continue;
@@ -213,7 +219,7 @@ export function riderBlockText(reason, cohort) {
         case RIDER_BLOCK.ZONE_INACTIVE: return 'The zone is switched off';
         case RIDER_BLOCK.COHORT_INACTIVE: return `Cohort ${name} is switched off`;
         case RIDER_BLOCK.OTHER_COHORT: return `In another cohort, not ${name}`;
-        case RIDER_BLOCK.NO_COHORT: return `Not in cohort ${name}`;
+        case RIDER_BLOCK.NO_COHORT: return `Not in cohort ${name}, nor given this zone`;
         case RIDER_BLOCK.NOT_IN_ZONE: return "Doesn't serve this zone";
         case RIDER_BLOCK.OUTSIDE_COHORT: return 'In a cohort that does not include this zone';
         default: return '';
