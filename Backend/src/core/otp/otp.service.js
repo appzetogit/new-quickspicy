@@ -152,7 +152,15 @@ const sendSmsViaIndiaHub = async (provider, phone, otp) => {
     }
 };
 
+/** A store reviewer's number (REVIEW_LOGIN_PHONES), however it was typed. */
+export const isReviewPhone = (phone) => {
+    const digits = String(phone || '').replace(/\D/g, '');
+    const ten = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
+    return config.reviewLoginPhones.includes(ten);
+};
+
 export const createOrUpdateOtp = async (phone) => {
+    const review = isReviewPhone(phone);
     const existing = await prisma.foodOtp.findUnique({ where: { phone } });
     const now = new Date();
 
@@ -163,7 +171,8 @@ export const createOrUpdateOtp = async (phone) => {
     });
     const windowStartedAt = decision.windowStartedAt;
 
-    if (!decision.allowed) {
+    // A reviewer trying again and again costs no SMS and must not be locked out.
+    if (!decision.allowed && !review) {
         logger.warn(
             `OTP rate limit exceeded for phone ${phone} — retry in ${decision.retryAfterSeconds}s`,
         );
@@ -174,7 +183,9 @@ export const createOrUpdateOtp = async (phone) => {
     }
 
     let otp;
-    if (config.useDefaultOtp) {
+    if (review) {
+        otp = config.reviewLoginOtp;
+    } else if (config.useDefaultOtp) {
         otp = '1234';
         logger.info(`Default OTP mode enabled – OTP is ${otp} for phone ${phone}`);
     } else {
@@ -220,8 +231,8 @@ export const createOrUpdateOtp = async (phone) => {
         },
     });
 
-    // Only send SMS if not in default OTP mode
-    if (!config.useDefaultOtp) {
+    // Only send SMS if not in default OTP mode, and never to a review number
+    if (!config.useDefaultOtp && !review) {
         await loadThirdPartyCredentials();
         const provider = resolveSmsProvider();
         if (!provider) logger.error(`No SMS service is set up (env or admin → 3rd Party), so the OTP for ${phone} was not sent`);

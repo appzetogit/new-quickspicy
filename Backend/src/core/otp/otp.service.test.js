@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { prisma } from '../../config/prisma.js';
-import { createOrUpdateOtp, verifyOtp } from './otp.service.js';
+import { config } from '../../config/env.js';
+import { createOrUpdateOtp, isReviewPhone, verifyOtp } from './otp.service.js';
 import { findOrCreateUserByPhone } from '../users/user.service.js';
 import { hashAdminPassword, compareAdminPassword } from '../auth/adminPassword.util.js';
 import { uniquePhone } from '../../utils/testIds.js';
@@ -108,6 +109,31 @@ test('an expired code is refused', async () => {
     });
 
     assert.deepEqual(await verifyOtp(p, code), { valid: false, reason: 'OTP expired' });
+});
+
+test('a store review number always gets its fixed code and no SMS; others get both', async () => {
+    const review = phone();
+    const normal = phone();
+    const before = { ...config };
+    const realFetch = globalThis.fetch;
+    const sentTo = [];
+    globalThis.fetch = async (url) => { sentTo.push(new URL(url).searchParams.get('msisdn')); return new Response('{"ErrorCode":"000"}'); };
+    Object.assign(config, { useDefaultOtp: false, reviewLoginPhones: [review], reviewLoginOtp: '1234', smsApiKey: 'k', smsSenderId: 's' });
+    try {
+        // Past the per-phone limit too: a reviewer must never be locked out.
+        for (let i = 0; i < (config.otpRateLimit || 3) + 3; i += 1) assert.equal(await issue(review), '1234');
+        assert.equal((await verifyOtp(review, '4321')).valid, false, 'a wrong code is still refused');
+        assert.equal((await verifyOtp(review, '1234')).valid, true);
+        assert.deepEqual(sentTo, [], 'no SMS to the review number');
+
+        await issue(normal);
+        assert.deepEqual(sentTo, [`91${normal}`], 'everyone else still gets one');
+        for (const typed of [review, `+91 ${review}`, `91${review}`]) assert.equal(isReviewPhone(typed), true, typed);
+        for (const other of [normal, '', null, `${review}1`, review.slice(1)]) assert.equal(isReviewPhone(other), false, String(other));
+    } finally {
+        Object.assign(config, before);
+        globalThis.fetch = realFetch;
+    }
 });
 
 test('finding a customer by phone is idempotent under concurrency', async () => {
