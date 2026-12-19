@@ -78,11 +78,14 @@
     update.addEventListener('click', function (event) { event.preventDefault(); openStore(app[os]) })
     actions.appendChild(update)
   } else {
-    $('title').textContent = 'Quick Spicy has moved'
-    $('text').textContent = 'Use our new website. Log in with the same phone number.'
+    // A computer: offer every store that has the new app.
+    var stores = os !== 'web' ? [] : [['android', 'Get the Android app'], ['ios', 'Get the iPhone app']].filter(function (s) { return LIVE[who][s[0]] })
+    $('title').textContent = stores.length ? 'Quick Spicy has a new app' : 'Quick Spicy has moved'
+    $('text').textContent = (stores.length ? 'Get or update the app, or use our new website.' : 'Use our new website.') + ' Log in with the same phone number.'
     $('hint').textContent = ''
+    stores.forEach(function (s) { actions.appendChild(link(s[1], app[s[0]], true)) })
   }
-  actions.appendChild(link(app.webLabel, app.web, !live))
+  actions.appendChild(link(app.webLabel, app.web, !actions.children.length))
 
   // Inside the old apps no way of opening a link reports failure, so each is
   // judged by whether the app lost the foreground.
