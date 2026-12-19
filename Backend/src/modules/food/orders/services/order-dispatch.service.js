@@ -2,7 +2,6 @@ import { prisma } from '../../../../config/prisma.js';
 import { toOrder, orderInclude } from '../order.mapper.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
-import { config } from '../../../../config/env.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 import {
@@ -260,8 +259,7 @@ export function orderCollectsCash(order) {
  * used to load every online rider in the country and measure each one here on
  * every dispatch round.
  *
- * Same rules as before: approved riders (pending ones too outside production),
- * a GPS fix no older than DISPATCH_STALE_GPS_MS, within maxKm. No coordinates
+ * Approved riders only, in every environment, with a GPS fix no older than DISPATCH_STALE_GPS_MS, within maxKm. No coordinates
  * means no fallback to riders elsewhere (the cross-zone bug).
  */
 async function listNearbyOnlineDeliveryPartners(restaurant, { maxKm = 15, limit = 25 } = {}) {
@@ -271,8 +269,6 @@ async function listNearbyOnlineDeliveryPartners(restaurant, { maxKm = 15, limit 
     // Without restaurant coords we cannot safely match riders by zone/proximity.
     return { partners: [] };
   }
-
-  const allowedStatuses = config.nodeEnv === 'production' ? ['approved'] : ['approved', 'pending'];
 
   // A rider is only dropped for staleness after this long WITHOUT any GPS ping.
   //
@@ -289,7 +285,7 @@ async function listNearbyOnlineDeliveryPartners(restaurant, { maxKm = 15, limit 
              ST_Distance("lastLocation", ST_MakePoint(${rLng}, ${rLat})::geography) / 1000 AS "distanceKm"
       FROM "food_delivery_partners"
       WHERE "availabilityStatus"::text = 'online'
-        AND "status"::text = ANY(${allowedStatuses})
+        AND "status"::text = 'approved'
         AND "lastLocation" IS NOT NULL
         AND "lastLocationAt" > ${freshSince}
         AND ST_DWithin("lastLocation", ST_MakePoint(${rLng}, ${rLat})::geography, ${radiusMeters})
@@ -305,7 +301,7 @@ async function listNearbyOnlineDeliveryPartners(restaurant, { maxKm = 15, limit 
         SELECT COUNT(*)::int AS "online",
                COUNT(*) FILTER (WHERE "lastLocation" IS NULL OR "lastLocationAt" IS NULL OR "lastLocationAt" <= ${freshSince})::int AS "stale"
         FROM "food_delivery_partners"
-        WHERE "availabilityStatus"::text = 'online' AND "status"::text = ANY(${allowedStatuses})
+        WHERE "availabilityStatus"::text = 'online' AND "status"::text = 'approved'
     `;
     if (stale > 0) {
       logger.warn(
@@ -781,6 +777,8 @@ async function resetDispatchAndRehunt(row, activeStatuses) {
     return true;
   });
   if (!reset) throw new ValidationError('A delivery partner has already accepted this order.');
+  // Whoever had the popup open loses it now; they may be asked again.
+  await withdrawOpenOffer(row).catch((err) => logger.warn(`Closing the offer on ${row.id} failed: ${err?.message || err}`));
 
   await tryAutoAssign(row.id);
   return { success: true };
@@ -790,7 +788,7 @@ export async function resendDeliveryNotificationRestaurant(orderId, restaurantId
   const identity = buildOrderIdentityFilter(orderId);
   const row = await prisma.foodOrder.findFirst({
     where: { ...identity, restaurantId: String(restaurantId) },
-    select: { id: true, orderStatus: true, dispatchStatus: true },
+    select: { id: true, orderStatus: true, dispatchStatus: true, dispatchDeliveryPartnerId: true, dispatchAcceptedAt: true },
   });
   if (!row) throw new NotFoundError('Order not found');
 
@@ -801,7 +799,7 @@ export async function resendDeliveryNotificationAdmin(orderId) {
   const identity = buildOrderIdentityFilter(orderId);
   const row = await prisma.foodOrder.findFirst({
     where: identity,
-    select: { id: true, orderStatus: true, dispatchStatus: true },
+    select: { id: true, orderStatus: true, dispatchStatus: true, dispatchDeliveryPartnerId: true, dispatchAcceptedAt: true },
   });
   if (!row) throw new NotFoundError('Order not found');
 

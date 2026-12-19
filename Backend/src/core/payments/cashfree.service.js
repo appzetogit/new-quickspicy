@@ -262,6 +262,9 @@ export async function createCashfreeLink({ linkId, amountPaise, purpose, custome
 
 export const fetchCashfreeLink = (linkId) => call('GET', `/links/${enc(linkId)}`);
 
+/** Stops a link taking money. Cashfree refuses it once the link is paid or over. */
+export const cancelCashfreeLink = (linkId) => call('POST', `/links/${enc(linkId)}/cancel`);
+
 /**
  * A link's state as our QR flow reads it: 'paid' only when the whole amount
  * arrived (partial payments are off, and checked anyway), 'failed' once it

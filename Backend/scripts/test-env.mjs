@@ -15,6 +15,9 @@ process.env.JWT_ACCESS_SECRET ??= 'test-access-secret';
 process.env.JWT_REFRESH_SECRET ??= 'test-refresh-secret';
 process.env.USE_DEFAULT_OTP ??= 'true';
 
+// Tests place the same order several times in a row on purpose.
+process.env.ORDER_DUPLICATE_WINDOW_SECONDS ??= '0';
+
 // Forced, not defaulted. A test that queues an order job on a real Redis hands
 // it to whatever worker is running there -- the live one, on the server -- and
 // the open queue connection keeps the test process from exiting.

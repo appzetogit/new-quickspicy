@@ -309,6 +309,18 @@ export const hasRiderPayoutDetails = ({ paymentMethod = 'bank_transfer', upiId, 
  * Submit a new withdrawal request for a delivery partner.
  */
 export const requestDeliveryWithdrawal = async (deliveryPartnerId, payload) => {
+    // One at a time per rider: two taps at once both read the same balance and
+    // made two payable requests for the same money. The lock is held until the
+    // first request is saved, so the second one sees it.
+    const { withdrawal, alert } = await prisma.$transaction(async (lock) => {
+        await lock.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rider_withdrawal:${deliveryPartnerId}`}))`;
+        return createDeliveryWithdrawal(deliveryPartnerId, payload);
+    }, { timeout: 20_000, maxWait: 10_000 });
+    alertAdmins(alert);
+    return withdrawal;
+};
+
+const createDeliveryWithdrawal = async (deliveryPartnerId, payload) => {
     const amount = Number(payload?.amount);
     const { bankDetails, paymentMethod = 'bank_transfer' } = payload;
 
@@ -424,16 +436,16 @@ export const requestDeliveryWithdrawal = async (deliveryPartnerId, payload) => {
         return created;
     });
 
-    alertAdmins({
+    const alert = {
         title: 'New delivery partner withdrawal request',
         body: `${partner.name || 'A delivery partner'} (${riderDisplayId(partnerId)}) requested \u20b9${amount.toLocaleString('en-IN')}.`,
         data: {
             type: 'withdrawal_request', subType: 'delivery', withdrawalId: withdrawal.id,
             partnerId, amount: String(amount), link: '/admin/food/delivery-withdrawal',
         },
-    });
+    };
 
-    return withdrawal;
+    return { withdrawal, alert };
 };
 
 export const createDeliveryCashDepositOrder = async (deliveryPartnerId, amountInr) => {

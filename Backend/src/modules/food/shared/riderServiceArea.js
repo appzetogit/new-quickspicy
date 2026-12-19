@@ -49,12 +49,6 @@ export const RIDER_BLOCK = Object.freeze({
     OUTSIDE_COHORT: 'outside_cohort',
 });
 
-/** Cohort reasons: the ones a rider accepting an offer is re-checked for. */
-export const COHORT_BLOCKS = new Set([
-    RIDER_BLOCK.ZONE_INACTIVE, RIDER_BLOCK.COHORT_INACTIVE, RIDER_BLOCK.OTHER_COHORT, RIDER_BLOCK.NO_COHORT,
-    RIDER_BLOCK.OUTSIDE_COHORT,
-]);
-
 /**
  * A rider in a cohort used outside it: never allowed, not even by an admin
  * assigning by hand (AC-30). Riders with no cohort may still be lent to a

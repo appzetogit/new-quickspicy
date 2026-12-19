@@ -294,6 +294,26 @@ export async function updateDeliveryWithdrawalStatus(
                 data: { lockedAmount: { decrement: Math.min(locked, amount) } },
             });
         }
+
+        // The request had posted the rider's earnings to the ledger so it could
+        // be debited. Left there after a rejection, that credit kept the money
+        // withdrawable even once a weekly statement had paid it.
+        if (next === 'rejected') {
+            const sync = await tx.transaction.findUnique({ where: { idempotencyKey: `earnings_sync:${id}` } });
+            const after = sync ? await tx.wallet.findUnique({ where: walletKey }) : null;
+            const free = Number(after?.balance || 0) - Number(after?.lockedAmount || 0);
+            const back = Math.min(Number(sync?.amount) || 0, free);
+            if (back > 0) {
+                await recordTransaction(
+                    {
+                        entityType: 'deliveryBoy', entityId: claimed.deliveryPartnerId, type: 'debit', amount: back,
+                        description: 'Earnings sync reversed: withdrawal rejected', category: 'adjustment',
+                        idempotencyKey: `earnings_sync_reversed:${id}`, metadata: { withdrawalId: String(id) },
+                    },
+                    { client: tx },
+                );
+            }
+        }
     });
 
     const updated = await prisma.foodDeliveryWithdrawal.findUnique({

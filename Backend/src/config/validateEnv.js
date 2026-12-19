@@ -65,6 +65,7 @@ export const panelCoverage = ({ thirdParty = {}, firebase = {} } = {}) => {
     const hub = on('sms_india_hub');
     const twilio = on('twilio');
     return {
+        cashfree: Boolean(on('cashfree')?.appId && on('cashfree')?.secretKey),
         razorpayKeyId: Boolean(razorpay?.keyId),
         razorpayKeySecret: Boolean(razorpay?.keySecret),
         razorpayWebhookSecret: Boolean(razorpay?.webhookSecret),
@@ -161,7 +162,12 @@ export const findConfigProblems = (cfg = config, panel = null) => {
     }
 
     if (isProduction) {
+        // One online gateway is enough: with Cashfree set up (its webhooks are
+        // signed with the same secret key) the Razorpay keys are not needed.
+        const cashfree = panel?.cashfree
+            || Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY);
         for (const [name, read, consequence, panelKey] of PRODUCTION_SECRETS) {
+            if (cashfree && String(panelKey).startsWith('razorpay')) continue;
             if (read(cfg) || panel?.[panelKey]) continue;
             problems.push(`${name} is not set, nor saved in ${PANEL_PLACE[panelKey]} — ${consequence}.`);
         }

@@ -9,6 +9,9 @@ const stamp = () => new Date().toLocaleTimeString();
 // Taking a single argument meant `logger.error('upload failed:', err)` printed
 // the message and dropped the error — which is the half worth having.
 export const logger = {
+    // Off unless LOG_DEBUG is set. Calls to it used to throw, which lost the
+    // rider's location update they were made from.
+    debug: (...args) => { if (!quiet && process.env.LOG_DEBUG === 'true') console.log(`[DEBUG] ${stamp()}:`, ...args); },
     info: (...args) => { if (!quiet) console.log(`✅ [INFO] ${stamp()}:`, ...args); },
     error: (...args) => { if (!quiet) console.error(`❌ [ERROR] ${stamp()}:`, ...args); },
     warn: (...args) => { if (!quiet) console.warn(`⚠️ [WARN] ${stamp()}:`, ...args); }

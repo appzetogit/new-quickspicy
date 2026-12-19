@@ -88,7 +88,8 @@ const sendSmsViaIndiaHub = async (provider, phone, otp) => {
     try {
         // Normalize phone: strip non-digits, ensure 91 country code prefix
         const digits = String(phone || '').replace(/\D/g, '');
-        const msisdn = digits.startsWith('91') ? digits : `91${digits}`;
+        // By length, not by prefix: a 10-digit number can itself start with 91.
+        const msisdn = digits.length === 10 ? `91${digits}` : digits;
 
         // EXACT DLT TEMPLATE provided by user:
         // "Welcome to the ##var## powered by SMSINDIAHUB. Your OTP for registration is ##var##"

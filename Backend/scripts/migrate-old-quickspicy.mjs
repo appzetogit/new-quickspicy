@@ -230,6 +230,7 @@ const riderById = byId(old.riders);
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const timingOf = new Map(old.timings.map((t) => [t.restaurantId, t]));
 const nameKeys = new Set();
+let noHours = 0;
 const DOC = (x) => media(x) || null;
 for (const r of old.restaurants) {
     const s3 = r.onboarding?.step3 || {};
@@ -273,16 +274,23 @@ for (const r of old.restaurants) {
         rejectionReason: status === 'rejected' ? str(r.rejectionReason) || 'Switched off in the old app' : null,
         deletedAt: r.deletedAt || null, onboardingFeePaid: true, ...stamps(r),
     });
-    if (times.length) {
+    // Always a row: without one the lists and the checkout fall back differently.
+    // A day the old timings do not mention follows the restaurant's open days.
+    const openOn = new Set((r.openDays || []).map((d) => DAYS[str(d).slice(0, 3).toLowerCase()]).filter(Boolean));
+    if (status === 'approved' && !times.length && !(opening && closing)) noHours += 1;
+    {
+        const saved = timingOf.get(r._id);
         put('food_restaurant_outlet_timings', {
-            id: timingOf.get(r._id)._id, restaurantId: r._id, ...stamps(timingOf.get(r._id)),
+            id: saved?._id || hashId('timings', r._id), restaurantId: r._id, ...stamps(saved || r),
             timings: Object.values(DAYS).map((day) => {
                 const t = times.find((x) => x.day === day) || {};
-                return { day, isOpen: t.isOpen !== false, openingTime: clock(t.openingTime) || opening || '09:00', closingTime: clock(t.closingTime) || closing || '22:00' };
+                return { day, isOpen: t.isOpen === undefined ? !openOn.size || openOn.has(day) : t.isOpen !== false, openingTime: clock(t.openingTime) || opening || '09:00', closingTime: clock(t.closingTime) || closing || '22:00' };
             }),
         });
     }
 }
+
+note('Active restaurants with no hours in the old app, given 09:00-22:00', noHours);
 
 // ----- commission. The old app charged 10% when a restaurant had no rule of its own.
 const DEFAULT_COMMISSION = 10;

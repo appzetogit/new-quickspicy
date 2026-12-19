@@ -161,6 +161,7 @@ export async function getOutletTimingsMapForRestaurants(restaurantIds = [], opti
     for (const doc of docs) {
         map.set(doc.restaurantId, toClientShape(doc));
     }
+    map.saved = new Set(docs.map((d) => d.restaurantId));
     return map;
 }
 
@@ -173,11 +174,24 @@ export async function attachOutletTimingsToRestaurants(restaurants = [], options
         { useDefaults },
     );
 
+    // No saved timings: the restaurant's own hours, as checkout uses, before the
+    // 09:00-22:00 default. An evening kitchen was listed open all morning.
+    const ownHours = (r) => {
+        if (!useDefaults || map.saved?.has(String(r._id || r.id || r.restaurantId || ''))) return null;
+        if (parseTimeToMinutes(r.openingTime) === null || parseTimeToMinutes(r.closingTime) === null) return null;
+        const days = new Set((r.openDays || []).map(normalizeDay).filter(Boolean));
+        return toClientShape({
+            timings: DAY_NAMES.map((day) => ({
+                day, isOpen: !days.size || days.has(day), openingTime: r.openingTime, closingTime: r.closingTime,
+            })),
+        });
+    };
+
     return restaurants.map((r) => {
         const key = String(r._id || r.id || r.restaurantId || '');
         return {
             ...r,
-            outletTimings: map.get(key) || null
+            outletTimings: ownHours(r) || map.get(key) || null
         };
     });
 }

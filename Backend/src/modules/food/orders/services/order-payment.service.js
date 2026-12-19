@@ -8,13 +8,14 @@ import {
 } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
 import {
+  cancelRazorpayPaymentLink,
   createPaymentLink,
   fetchRazorpayPaymentLink,
   isRazorpayConfigured,
 } from '../helpers/razorpay.helper.js';
 import * as foodTransactionService from './foodTransaction.service.js';
 import { activeOnlineGateway } from '../../../../core/payments/gateway.js';
-import { cashfreeLinkOutcome, createCashfreeLink, fetchCashfreeLink, isCashfreeConfigured } from '../../../../core/payments/cashfree.service.js';
+import { cancelCashfreeLink, cashfreeLinkOutcome, createCashfreeLink, fetchCashfreeLink, isCashfreeConfigured } from '../../../../core/payments/cashfree.service.js';
 import { companyUpiForCollection, companyUpiQr, recordUpiCollectionStarted } from './companyCollection.service.js';
 import {
   buildOrderIdentityFilter,
@@ -106,6 +107,26 @@ export async function syncRazorpayQrPayment(orderDoc) {
   return updatedTx?.payment || payment;
 }
 
+/**
+ * Closes a doorstep QR at the gateway and reads it one last time. Without this
+ * a replaced or abandoned QR could still be paid for an hour, and nothing
+ * looked at it again: the customer paid twice.
+ *
+ * @returns {Promise<boolean>} true when it turned out to be paid
+ */
+async function closeOpenQr(order, payment) {
+  const { paymentLinkId, provider } = payment.qr;
+  try {
+    if (provider === 'cashfree') await cancelCashfreeLink(paymentLinkId);
+    else await cancelRazorpayPaymentLink(paymentLinkId);
+  } catch (err) {
+    // Refused when it is already paid or over; the read below says which.
+    logger.warn(`[QrSync] Could not cancel link ${paymentLinkId}: ${err?.error?.description || err?.message || err}`);
+  }
+  const after = await syncRazorpayQrPayment(order);
+  return String(after?.status || '').toLowerCase() === 'paid';
+}
+
 export async function createCollectQr(orderId, deliveryPartnerId, customerInfo = {}) {
   const row = await prisma.foodOrder.findFirst({
     where: orderIdentity(orderId),
@@ -131,6 +152,21 @@ export async function createCollectQr(orderId, deliveryPartnerId, customerInfo =
   // No gateway, or the admin chose it: a UPI QR for the company's own account
   // (companyCollection.service.js). Confirmed by the rider, reconciled by finance.
   const companyUpi = await companyUpiForCollection();
+
+  // A QR was already raised for this order: it may have been paid while the
+  // rider went back. Still open for the same amount, the same one is shown
+  // again; otherwise it is closed before a new one replaces it.
+  if (payment.qr?.paymentLinkId) {
+    const current = await syncRazorpayQrPayment(order) || payment;
+    if (current.status === 'paid') throw new ValidationError('Order already paid');
+    const until = current.qr?.expiresAt ? new Date(current.qr.expiresAt) : null;
+    const open = current.status === 'pending_qr' && (!until || until.getTime() > Date.now() + 2 * 60 * 1000);
+    if (open && !companyUpi && current.qr?.shortUrl && Number(current.amountDue) === Number(amountDue)) {
+      return { ...(current.qr.provider ? { provider: current.qr.provider } : {}), shortUrl: current.qr.shortUrl, imageUrl: current.qr.imageUrl || current.qr.shortUrl, amount: amountDue, expiresAt: until };
+    }
+    if (current.status !== 'failed' && await closeOpenQr(order, payment)) throw new ValidationError('Order already paid');
+  }
+
   if (companyUpi) {
     return startCompanyUpiCollect({ row, order, tx, deliveryPartnerId, amountDue, companyUpi });
   }
@@ -554,6 +590,10 @@ export async function switchToCash(orderId, deliveryPartnerId) {
     throw new ValidationError('Online-paid orders cannot be switched to cash collection');
   }
   if (String(order.payment?.status || '').toLowerCase() === 'paid') {
+    throw new ValidationError('Order is already paid');
+  }
+  // Closed at the gateway first, so it can't be paid after the cash is taken.
+  if (order.payment?.qr?.paymentLinkId && await closeOpenQr(order, order.payment)) {
     throw new ValidationError('Order is already paid');
   }
 

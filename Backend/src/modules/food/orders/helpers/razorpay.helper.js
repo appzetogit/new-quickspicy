@@ -218,6 +218,13 @@ export async function fetchRazorpayPaymentLink(paymentLinkId) {
     return instance.paymentLink.fetch(String(paymentLinkId));
 }
 
+/** Stops a link taking money. Razorpay refuses it once the link is paid or over. */
+export async function cancelRazorpayPaymentLink(paymentLinkId) {
+    const instance = getRazorpayInstance();
+    if (!instance) throw new Error('Razorpay not configured');
+    return instance.paymentLink.cancel(String(paymentLinkId));
+}
+
 /**
  * ✅ NEW: Initiate a refund for a successful payment.
  * NON-BREAKING Extension for automated cancellation refunds.

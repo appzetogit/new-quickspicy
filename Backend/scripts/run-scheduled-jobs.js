@@ -3,7 +3,7 @@ import { connectDB, disconnectDB } from '../src/config/prisma.js';
 import { connectRedis, closeRedis } from '../src/config/redis.js';
 import { config } from '../src/config/env.js';
 import { expireExpiredOffers } from '../src/modules/food/admin/services/admin.service.js';
-import { syncExpiredFssaiNotifications } from '../src/modules/food/restaurant/services/fssaiExpiry.service.js';
+import { syncExpiredFssaiNotifications, syncExpiringFssaiWarnings } from '../src/modules/food/restaurant/services/fssaiExpiry.service.js';
 import { runBillingCatchUp } from '../src/modules/food/restaurant/services/subscriptionBilling.service.js';
 import { expireStalledOrders } from '../src/modules/food/orders/services/order-expiry.service.js';
 import { logger } from '../src/utils/logger.js';
@@ -84,6 +84,29 @@ const start = async () => {
             } catch (err) {
                 logger.error(`Order expiry error: ${err.message}`);
             }
+            // These three ran only inside the API server, whose background jobs
+            // are off on this deployment, so they never ran at all.
+            try {
+                // Refunds left pending: a webhook that never came, a gateway call that timed out.
+                const { reconcilePendingRefunds } = await import('../src/modules/food/orders/services/order-refund.service.js');
+                await reconcilePendingRefunds();
+            } catch (err) {
+                logger.error(`Refund sweep error: ${err.message}`);
+            }
+            try {
+                // Manual dispatch: remind admins of orders still waiting for a rider.
+                const { remindStaleManualQueue } = await import('../src/modules/food/orders/services/manualDispatch.service.js');
+                await remindStaleManualQueue();
+            } catch (err) {
+                logger.error(`Manual dispatch reminder error: ${err.message}`);
+            }
+            try {
+                // Trips picked up hours ago that nobody marked delivered.
+                const { autoDeliverStaleOrders } = await import('../src/modules/food/orders/services/order.service.js');
+                await autoDeliverStaleOrders();
+            } catch (err) {
+                logger.error(`Auto-deliver sweep error: ${err.message}`);
+            }
             try {
                 // One-time "sorry, your order is delayed" for orders more than
                 // 10 minutes past the time they were promised.
@@ -105,6 +128,8 @@ const start = async () => {
         const runFssaiExpirySync = async () => {
             try {
                 await syncExpiredFssaiNotifications();
+                // 30 days ahead: warn the owner and admins once per licence.
+                await syncExpiringFssaiWarnings();
             } catch (err) {
                 logger.error(`FSSAI expiry sync error: ${err.message}`);
             }

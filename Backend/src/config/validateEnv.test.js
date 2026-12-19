@@ -90,6 +90,16 @@ test('keys saved and switched on in the admin panel stand in for missing env var
     assert.equal(panelCoverage({ firebase: { serviceAccountCredential: '{"apiKey":"x"}' } }).firebase, false);
 });
 
+test('Cashfree alone is enough: production starts without Razorpay keys', () => {
+    const noRazorpay = complete({ razorpayKeyId: undefined, razorpayKeySecret: undefined, razorpayWebhookSecret: undefined });
+    const cashfree = { enabled: true, appId: 'app', secretKey: 'secret' };
+    assert.deepEqual(findConfigProblems(noRazorpay, panelCoverage({ thirdParty: { cashfree } })), []);
+    // Switched off, or half filled in, it does not count.
+    for (const bad of [{ ...cashfree, enabled: false }, { ...cashfree, secretKey: '' }]) {
+        assert.equal(findConfigProblems(noRazorpay, panelCoverage({ thirdParty: { cashfree: bad } })).length, 3);
+    }
+});
+
 test('either form of the Firebase credential satisfies the check', () => {
     const viaPath = complete({ firebaseServiceAccount: undefined, firebaseServiceAccountPath: '/x.json' });
     assert.deepEqual(findConfigProblems(viaPath), []);

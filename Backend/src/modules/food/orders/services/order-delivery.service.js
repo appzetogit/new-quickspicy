@@ -34,7 +34,7 @@ import {
 import { refreshOrderEta, estimateDriveMinutes } from './eta.service.js';
 import { toFix } from '../../delivery/services/riderFix.js';
 import { applySalariedPayRuleSafely } from '../../delivery/services/salariedIncentive.service.js';
-import { riderZoneVerdicts, riderBlockText, COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
+import { riderZoneVerdicts, riderBlockText } from '../../shared/riderServiceArea.js';
 
 /**
  * The restaurant fields the rider app needs.
@@ -444,12 +444,12 @@ async function assertCashLimitAllows(deliveryPartnerId, order) {
 }
 
 /**
- * Checked again when a rider accepts: their cohort may have changed, or the
- * cohort been switched off, since the order was offered. A rider an admin
+ * Checked again when a rider accepts: their zone or cohort may have changed, or
+ * been switched off, since the order was offered. A rider an admin
  * assigned by hand (awaitingManualAt set; possibly an override with a reason)
  * is not re-checked.
  */
-async function assertRiderStillInCohort(orderId, partnerId) {
+async function assertRiderStillServesZone(orderId, partnerId) {
   const row = await prisma.foodOrder.findUnique({
     where: { id: orderId },
     select: { zoneId: true, awaitingManualAt: true, restaurant: { select: { zoneId: true } } },
@@ -457,7 +457,7 @@ async function assertRiderStillInCohort(orderId, partnerId) {
   if (!row || row.awaitingManualAt) return;
   const { blocked, cohort } = await riderZoneVerdicts(row.zoneId || row.restaurant?.zoneId, [partnerId]);
   const reason = blocked.get(partnerId);
-  if (reason && COHORT_BLOCKS.has(reason)) {
+  if (reason) {
     logger.info(`Accept refused for order ${orderId} by rider ${partnerId}: ${riderBlockText(reason, cohort)}.`);
     throw new ValidationError('This order is no longer in your delivery area. It will go to a rider of its own area.');
   }
@@ -507,7 +507,7 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
   // Refuse before claiming the order, not after: a rider already at their cash
   // ceiling must not end up holding a cash trip they cannot be given.
   await assertCashLimitAllows(partnerId, { paymentMethod: requested.paymentMethod });
-  await assertRiderStillInCohort(id, partnerId);
+  await assertRiderStillServesZone(id, partnerId);
 
   // Manual dispatch: an order in a manual zone can only be accepted by the rider
   // an admin assigned it to -- never picked up while unassigned.
@@ -824,20 +824,27 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId) {
     (item) => String(item.partnerId) === String(deliveryPartnerId) && item.action === 'offered',
   );
 
-  await prisma.$transaction([
-    ...(offer
-      ? [prisma.orderDispatchOffer.update({ where: { id: offer.id }, data: { action: 'rejected' } })]
-      : []),
-    prisma.foodOrder.update({
-      where: { id: row.id },
+  // Conditional: the offer may have run out and gone to the next rider since
+  // the read above. A blind write took the order off that rider.
+  const released = await prisma.$transaction(async (tx) => {
+    if (offer) await tx.orderDispatchOffer.update({ where: { id: offer.id }, data: { action: 'rejected' } });
+    const { count } = await tx.foodOrder.updateMany({
+      where: {
+        id: row.id,
+        dispatchDeliveryPartnerId: String(deliveryPartnerId),
+        pickedUpAt: null,
+        orderStatus: { notIn: ['picked_up', 'reached_drop', ...TERMINAL_ORDER_STATUSES] },
+      },
       data: {
         dispatchStatus: 'unassigned',
         dispatchDeliveryPartnerId: null,
         dispatchAssignedAt: null,
         dispatchAcceptedAt: null,
       },
-    }),
-  ]);
+    });
+    return count > 0;
+  });
+  if (!released) return order;
 
   await pushStatusHistory(row.id, {
     byRole: 'DELIVERY_PARTNER',

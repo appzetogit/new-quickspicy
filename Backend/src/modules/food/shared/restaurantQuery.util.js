@@ -39,6 +39,11 @@ export const restaurantIdsMatchingCuisine = async (term, limit = 500) => {
  * zoneId and deliveryRadiusKm come back too, so callers that apply the
  * delivery radius need no second lookup.
  *
+ * Every customer list, search and category goes through here, so what must not
+ * be shown anywhere is left out here: restaurants in a zone that is switched
+ * off (no rider is ever sent there) and, while the admin's block is on, those
+ * with an expired FSSAI licence (search still listed them).
+ *
  * @returns {Promise<Array<{id: string, distanceInKm: number, zoneId: string|null, deliveryRadiusKm: number|null}>>}
  */
 export const restaurantsNearPoint = async (lat, lng, radiusKm = null, cap = 2000) => {
@@ -51,12 +56,21 @@ export const restaurantsNearPoint = async (lat, lng, radiusKm = null, cap = 2000
     // something a public endpoint should be able to ask for.
     const radiusMeters = radiusKm === null ? 100_000 : Math.max(0.1, Number(radiusKm)) * 1000;
 
+    // Imported here: fssaiExpiry pulls in the notification code.
+    const { fssaiListingFilter } = await import('../restaurant/services/fssaiExpiry.service.js');
+    const filter = await fssaiListingFilter();
+    const licensedSince = filter ? filter.OR[1].fssaiExpiry.gte : null;
+
     const rows = await prisma.$queryRaw`
         SELECT "id", "zoneId", "deliveryRadiusKm"::float8 AS "deliveryRadiusKm",
                ROUND((ST_Distance("location", ST_MakePoint(${longitude}, ${latitude})::geography) / 1000)::numeric, 2) AS "distanceInKm"
         FROM "food_restaurants"
         WHERE "status" = 'approved'
           AND "location" IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM "food_zones" z WHERE z."id" = "food_restaurants"."zoneId" AND NOT z."isActive"
+          )
+          AND (${licensedSince}::timestamptz IS NULL OR "fssaiExpiry" IS NULL OR "fssaiExpiry" >= ${licensedSince}::timestamptz)
           AND ST_DWithin("location", ST_MakePoint(${longitude}, ${latitude})::geography, ${radiusMeters})
         ORDER BY "location" <-> ST_MakePoint(${longitude}, ${latitude})::geography
         LIMIT ${cap}

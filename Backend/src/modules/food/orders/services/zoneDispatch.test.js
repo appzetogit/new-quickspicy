@@ -6,7 +6,7 @@ import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { createOrder, updateOrderStatusAdmin } from './order.service.js';
 import { tryAutoAssign } from './order-dispatch.service.js';
-import { rejectOrderDelivery } from './order-delivery.service.js';
+import { acceptOrderDelivery, rejectOrderDelivery } from './order-delivery.service.js';
 
 /**
  * Two zones side by side in one city, one rider each, as the client tested in
@@ -136,6 +136,42 @@ test('a rider with no zone set can still take it; one who also serves Central ca
     assert.deepEqual(await asked(await acceptedOrder()), [both.id]);
     await online(both, false);
     await online(eastRider, false);
+});
+
+test('moved to another zone while the popup is open: the accept is refused', async () => {
+    const mover = await rider('Mover', 0.3, { zoneId: central });
+    const id = await acceptedOrder();
+    assert.deepEqual(await asked(id), [mover.id]);
+    await prisma.foodDeliveryPartner.update({ where: { id: mover.id }, data: { zoneId: east } });
+    await assert.rejects(() => acceptOrderDelivery(id, mover.id), /no longer in your delivery area/);
+    await online(mover, false);
+});
+
+test('a rider who is not approved is never offered an order', async () => {
+    const pending = await rider('Pending', 0.1, { zoneId: central, status: 'pending' });
+    const id = await acceptedOrder();
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual(await offersOf(id), []);
+    await online(pending, false);
+});
+
+test('a late decline does not take the order off the next rider', async () => {
+    const first = await rider('First', 0.2, { zoneId: central });
+    const second = await rider('Second', 0.5, { zoneId: central });
+    const id = await acceptedOrder();
+    assert.deepEqual(await asked(id), [first.id]);
+    // Two declines at once (a double tap): the order ends up with the second rider.
+    await Promise.allSettled([rejectOrderDelivery(id, first.id), rejectOrderDelivery(id, first.id)]);
+    const now = await until(async () => {
+        const o = await prisma.foodOrder.findUnique({ where: { id }, select: { dispatchDeliveryPartnerId: true } });
+        return o.dispatchDeliveryPartnerId === second.id;
+    });
+    assert.ok(now);
+    await rejectOrderDelivery(id, first.id);
+    const after = await prisma.foodOrder.findUnique({ where: { id }, select: { dispatchStatus: true, dispatchDeliveryPartnerId: true } });
+    assert.deepEqual(after, { dispatchStatus: 'assigned', dispatchDeliveryPartnerId: second.id });
+    await online(first, false);
+    await online(second, false);
 });
 
 test('each zone in its own cohort: the order stays with the Central cohort', async () => {

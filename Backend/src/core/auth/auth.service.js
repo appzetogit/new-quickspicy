@@ -9,6 +9,7 @@ import {
   isRestaurantSelfOnboardingOpen,
   isDeliverySelfOnboardingOpen,
   RESTAURANT_NOT_FOUND,
+  findRestaurantByPhone,
   DELIVERY_NOT_FOUND,
 } from "./onboardingGate.js";
 import { config } from "../../config/env.js";
@@ -373,27 +374,8 @@ export const verifyRestaurantOtpAndLogin = async (phone, otp, fcmToken, platform
     throw new AuthError(result.reason || "OTP verification failed");
   }
 
-  // Restaurants may store ownerPhone with country code or formatting.
-  // Match by exact phone, last-10 digits, or suffix match to avoid false "needsRegistration".
-  const digits = String(phone || "").replace(/\D/g, "");
-  const last10 = digits.slice(-10);
-  const phoneCandidates = [phone, digits, last10].filter(Boolean);
-  // Matches an exact candidate, or any stored number ending in the same last 10
-  // digits — onboarding and OTP login normalise country codes differently.
-  const phoneOrFields = (field) => [
-    { [field]: { in: phoneCandidates } },
-    ...(last10 ? [{ [field]: { endsWith: last10 } }] : []),
-  ];
-
-  const restaurant = await prisma.foodRestaurant.findFirst({
-    where: {
-      OR: [
-        ...phoneOrFields("ownerPhone"),
-        ...phoneOrFields("primaryContactNumber"),
-      ],
-    },
-  });
-
+  // Owner phone or contact number, in any format; a live restaurant first.
+  const restaurant = await findRestaurantByPhone(phone);
 
   if (!restaurant) {
     // An OTP sent before sign-up was switched off still can't open the form.

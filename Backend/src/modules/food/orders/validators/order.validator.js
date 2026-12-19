@@ -50,6 +50,9 @@ const addressSchema = z.object({
     state: z.string().trim().min(1, 'State required'),
     zipCode: z.string().optional(),
     phone: z.string().optional(),
+    // A pin sent flat, as saved addresses carry it. Undeclared, zod dropped it.
+    latitude: z.unknown().optional(),
+    longitude: z.unknown().optional(),
     location: z
         .object({
             type: z.literal('Point').optional(),

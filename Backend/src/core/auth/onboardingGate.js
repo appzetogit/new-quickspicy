@@ -29,8 +29,14 @@ const digitsOf = (phone) => String(phone || '').replace(/\D/g, '');
  * The restaurant a phone number logs in as. Owner phone or primary contact,
  * matched exactly, as digits, or by the last 10 digits -- onboarding and OTP
  * login store country codes differently.
+ *
+ * One number can match several restaurants (an outlet's owner is another's
+ * contact, or an old outlet was switched off): a live one wins over a pending,
+ * rejected or deleted one, then the one it is the owner phone of, then the
+ * oldest. It used to be whichever row came first, which could be a rejected
+ * one, locking the owner out of their live restaurant.
  */
-export function findRestaurantByPhone(phone) {
+export async function findRestaurantByPhone(phone) {
     const digits = digitsOf(phone);
     const last10 = digits.slice(-10);
     const candidates = [phone, digits, last10].filter(Boolean);
@@ -39,9 +45,15 @@ export function findRestaurantByPhone(phone) {
         ...(last10 ? [{ [field]: { endsWith: last10 } }] : []),
     ];
     if (!candidates.length) return null;
-    return prisma.foodRestaurant.findFirst({
+    const rows = await prisma.foodRestaurant.findMany({
         where: { OR: [...on('ownerPhone'), ...on('primaryContactNumber')] },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    const rank = (r) => {
+        const state = r.deletedAt ? 3 : { approved: 0, pending: 1 }[r.status] ?? 2;
+        return state * 2 + (digitsOf(r.ownerPhone).slice(-10) === last10 ? 0 : 1);
+    };
+    return rows.sort((a, b) => rank(a) - rank(b))[0] || null;
 }
 
 /** The rider a phone number logs in as (last 10 digits). */

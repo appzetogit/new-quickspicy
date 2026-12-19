@@ -158,6 +158,19 @@ test('editing: rename keeps the code, at least two zones stay, an old copy is re
     }
 });
 
+test('putting a zone in a cohort names the riders it leaves without orders', async () => {
+    const one = await makeZone('L One', cityA);
+    const two = await makeZone('L Two', cityA);
+    const three = await makeZone('L Three', cityA);
+    const left = await makeRider({ zoneId: one.id });
+    const later = await makeRider({ zoneId: three.id });
+    const res = await cohorts.createCohort({ cityId: cityA.id, name: `${tag} Left out`, zoneIds: [one.id, two.id] });
+    created.cohorts.push(res.cohort.id);
+    assert.deepEqual(res.ridersLeftOut.map((r) => r.id), [left.id]);
+    const more = await cohorts.updateCohort(res.cohort.id, { zoneIds: [one.id, two.id, three.id] });
+    assert.deepEqual(more.ridersLeftOut.map((r) => r.id), [later.id], 'only for the zones just added');
+});
+
 test('dispatch: a cohort zone only goes to its own riders; other zones by the usual rules', async () => {
     const north = await makeZone('D North', cityA);
     const east = await makeZone('D East', cityA);

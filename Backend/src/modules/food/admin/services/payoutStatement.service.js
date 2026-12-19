@@ -2,7 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { logger } from '../../../../utils/logger.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
-import { getRiderBalances, getRestaurantBalances, payoutEntity } from './adminBalanceSheet.service.js';
+import { getRiderBalances, getRestaurantBalances, payoutEntity, alreadyWithdrawn } from './adminBalanceSheet.service.js';
 import { istWeekStart, istDateKey } from '../../shared/incentiveRules.js';
 
 /**
@@ -77,7 +77,7 @@ async function statementLines(entityType, entityId, start, end) {
         paymentMethod: r.paymentMethod,
         amount: money(isRider ? r.riderShare : r.restaurantShare),
         ...(isRider
-            ? { cash: ['cash', 'razorpay_qr'].includes(r.paymentMethod) ? money(r.amountDue) : 0 }
+            ? { cash: r.paymentMethod === 'cash' ? money(r.amountDue) : 0 }
             : { sales: money(r.subtotal), commission: money(r.commissionAmount) }),
     }));
 }
@@ -98,15 +98,27 @@ const figuresFromRow = (entityType, row) =>
               orders: row.orders,
               grossSales: row.grossSales,
               commission: row.commission,
-              earnings: row.payable,
+              earnings: row.earnings,
               incentives: 0,
               cashCollected: 0,
               cashDeposited: 0,
               cashInHand: 0,
           };
 
-const netOf = (f, adjustments = 0) =>
-    money(num(f.earnings) + num(f.incentives) - num(f.cashInHand) + num(adjustments));
+/**
+ * The line that takes off money the rider or restaurant already had as a
+ * withdrawal, so it shows on the statement and is not paid twice.
+ */
+const WITHDRAWN_LINE = 'already_withdrawn';
+const withdrawnLine = (entityType, amount, at) => ({
+    kind: WITHDRAWN_LINE, orderId: '', displayId: 'Already paid by withdrawal', date: at, paymentMethod: 'withdrawal',
+    amount: -money(amount), ...(entityType === 'rider' ? { cash: 0 } : { sales: 0, commission: 0 }),
+});
+const withdrawnOf = (lines) => -(Array.isArray(lines) ? lines : [])
+    .filter((l) => l?.kind === WITHDRAWN_LINE).reduce((sum, l) => sum + num(l.amount), 0);
+
+const netOf = (f, adjustments = 0, lines = f.lines) =>
+    money(num(f.earnings) + num(f.incentives) - num(f.cashInHand) + num(adjustments) - withdrawnOf(lines));
 
 /**
  * Make or refresh the drafts for a week.
@@ -141,15 +153,16 @@ export async function generateWeeklyStatements({ entityType = 'all', weekStart }
             }
             const figures = figuresFromRow(type, row);
             const lines = await statementLines(type, row.entityId, start, end);
+            if (row.alreadyWithdrawn > 0) lines.push(withdrawnLine(type, row.alreadyWithdrawn, end));
             const adjustments = current?.status === 'draft' ? num(current.adjustments) : 0;
-            const data = { ...figures, adjustments, net: netOf(figures, adjustments), lines };
+            const data = { ...figures, adjustments, net: netOf(figures, adjustments, lines), lines };
 
             if (current) {
                 await prisma.foodPayoutStatement.update({
                     where: { id: current.id },
                     // A voided week brought back by a new generate starts over.
                     data: current.status === 'void'
-                        ? { ...data, status: 'draft', adjustments: 0, adjustmentNote: '', net: netOf(figures), notes: '' }
+                        ? { ...data, status: 'draft', adjustments: 0, adjustmentNote: '', net: netOf(figures, 0, lines), notes: '' }
                         : data,
                 });
                 summary.refreshed += 1;
@@ -220,7 +233,8 @@ export const serializeStatement = (row, party = null, { withLines = false } = {}
     payoutRef: row.payoutRef || '',
     notes: row.notes || '',
     settlementId: row.settlementId || null,
-    lineCount: Array.isArray(row.lines) ? row.lines.length : 0,
+    lineCount: Array.isArray(row.lines) ? row.lines.filter((l) => l?.kind !== WITHDRAWN_LINE).length : 0,
+    alreadyWithdrawn: money(withdrawnOf(row.lines)),
     ...(withLines ? { lines: Array.isArray(row.lines) ? row.lines : [] } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -321,6 +335,17 @@ export async function markStatementPaid(id, body = {}, adminId = null) {
     if (row.status !== 'approved') throw new ValidationError('Approve the statement before marking it paid');
     const payoutRef = String(body.payoutRef || body.reference || '').trim().slice(0, 120);
     const notes = String(body.notes || '').trim().slice(0, 500);
+
+    // Withdrawn after the statement was approved: its figure is out of date.
+    const owed = num(row.earnings) + num(row.incentives);
+    const now = num((await alreadyWithdrawn(
+        row.entityType, [row.entityId], { start: row.periodStart, owed: new Map([[row.entityId, owed]]) },
+    )).get(row.entityId));
+    if (now > withdrawnOf(row.lines) + 0.5) {
+        throw new ValidationError(
+            `₹${money(now - withdrawnOf(row.lines))} of this was requested or paid as a withdrawal after the statement was approved. Void it and generate the week again.`,
+        );
+    }
 
     const { count } = await prisma.foodPayoutStatement.updateMany({
         where: { id: row.id, status: 'approved' },

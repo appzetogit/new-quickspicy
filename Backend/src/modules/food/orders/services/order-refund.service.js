@@ -41,7 +41,9 @@ export function paidParts(order) {
     let wallet = toPaise(order?.walletAmount);
     let online = toPaise(order?.onlineAmount);
     let cash = 0;
-    const cashCollected = (method === 'cash' || method === 'cod')
+    // A cash order the customer paid at the door by QR counts the same: it had
+    // "nothing to refund" however short the delivery was.
+    const cashCollected = ['cash', 'cod', 'razorpay_qr'].includes(method)
         && order?.paymentStatus && ['paid', 'refunded'].includes(order.paymentStatus);
     if (wallet === 0 && online === 0) {
         if (method === 'wallet') wallet = total;

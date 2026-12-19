@@ -20,7 +20,7 @@ import {
 import { getBalance, recordTransaction } from '../../../../core/payments/transaction.service.js';
 import { assertCodAllowedForTotal, loadOrderLimits } from '../../shared/orderLimits.js';
 import { refreshOrderEta } from './eta.service.js';
-import { getFssaiOrderingBlock, FSSAI_ACCEPT_BLOCK_MESSAGE } from '../../restaurant/services/fssaiExpiry.service.js';
+import { getFssaiOrderingBlock, assertFssaiValidForOrdering, FSSAI_ACCEPT_BLOCK_MESSAGE } from '../../restaurant/services/fssaiExpiry.service.js';
 import { recomputePartnerRating, recomputeRestaurantRating } from './rating.service.js';
 import {
   refundOrder,
@@ -42,7 +42,9 @@ import {
   assertRestaurantOpenForOrdering,
   resolveOrderZoneId,
 } from './order-pricing.service.js';
-import { normalizeDeliveryAddress } from '../../shared/geo.utils.js';
+import { normalizeDeliveryAddress, parseGeoPoint } from '../../shared/geo.utils.js';
+import { assertOrderingNotPaused } from '../../admin/services/businessSettings.service.js';
+import { zoneIsSwitchedOff } from '../../shared/riderServiceArea.js';
 import * as dispatchService from './order-dispatch.service.js';
 import * as deliveryService from './order-delivery.service.js';
 import * as paymentService from './order-payment.service.js';
@@ -276,6 +278,21 @@ export async function expireStalePendingPaymentOrders({ force = false } = {}) {
   const now = Date.now();
   if (!force && now - lastExpiredCleanupAt < EXPIRE_CLEANUP_INTERVAL_MS) return;
   lastExpiredCleanupAt = now;
+
+  // Paid, but the step that puts the order in front of the restaurant was cut
+  // off (a restart between the two writes). Nothing else picks these up.
+  const unfinished = await prisma.foodOrder.findMany({
+    where: { orderStatus: "pending_payment", paymentStatus: "paid", updatedAt: { lte: new Date(now - 30_000) } },
+    select: { id: true, order_id: true },
+    take: 50,
+  });
+  for (const doc of unfinished) {
+    try {
+      if (await finalizeOrderPayment(doc.id, { source: "SYSTEM" })) logger.warn(`Finished paid order ${doc.order_id || doc.id}, left unconfirmed.`);
+    } catch (err) {
+      logger.error(`Could not finish paid order ${doc.id}: ${err?.message || err}`);
+    }
+  }
 
   const cutoff = new Date(Date.now() - PENDING_PAYMENT_TTL_MS);
   const stale = await prisma.foodOrder.findMany({
@@ -736,15 +753,48 @@ async function nextOrderDisplayId(at = new Date()) {
   return formatOrderDisplayId(String(row.n), at);
 }
 
+/**
+ * A retried "Place order" (a slow reply, a second tap) made a second real
+ * order. The same cash or wallet order by the same customer within this many
+ * seconds is the same order. 0 switches the check off.
+ */
+const duplicateOrderWindowMs = () => Math.max(0, Number(process.env.ORDER_DUPLICATE_WINDOW_SECONDS ?? 30) || 0) * 1000;
+
+const cartKey = (items) => items
+  .map((i) => [i.itemId, i.variantId || '', i.quantity, (i.addons || []).map((a) => `${a.id || a._id || a.name}x${a.quantity || 1}`).sort().join('+')].join('|'))
+  .sort().join(';');
+
+async function findDuplicateOrder(tx, data) {
+  const windowMs = duplicateOrderWindowMs();
+  if (!windowMs || data.orderStatus === 'pending_payment') return null;
+  const recent = await tx.foodOrder.findMany({
+    where: {
+      userId: data.userId, restaurantId: data.restaurantId, total: data.total, paymentMethod: data.paymentMethod,
+      createdAt: { gte: new Date(Date.now() - windowMs) },
+      orderStatus: { notIn: ['pending_payment', 'cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin'] },
+    },
+    include: orderInclude,
+  });
+  const key = cartKey(data.items.create);
+  return recent.find((o) => cartKey(o.items) === key) || null;
+}
+
+/** Creates the order, or returns the one this is a repeat of with `duplicate` set. */
 async function createOrderRow(data) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     // A sequence number never repeats; the retry only covers an old FOD- style
     // number that happens to collide, which a fresh number then avoids.
     const displayId = await nextOrderDisplayId();
     try {
-      return await prisma.foodOrder.create({
-        data: { ...data, order_id: displayId, orderId: displayId },
-        include: orderInclude,
+      return await prisma.$transaction(async (tx) => {
+        // Two requests at the same moment: the second waits, then sees the first.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`place_order:${data.userId}`}))`;
+        const duplicate = await findDuplicateOrder(tx, data);
+        if (duplicate) return { ...duplicate, duplicate: true };
+        return tx.foodOrder.create({
+          data: { ...data, order_id: displayId, orderId: displayId },
+          include: orderInclude,
+        });
       });
     } catch (err) {
       // P2002 here can only be the display id — nothing else in `data` is unique.
@@ -771,7 +821,7 @@ export async function createOrder(userId, rawDto) {
     const settings = await getDispatchSettings();
     const dispatchMode = settings.dispatchMode;
 
-    const deliveryAddress = normalizeDeliveryAddress({
+    let deliveryAddress = normalizeDeliveryAddress({
       label: dto.address?.label || "Home",
       name: dto.address?.name || dto.address?.fullName || dto.customerName || "",
       fullName: dto.address?.fullName || dto.address?.name || dto.customerName || "",
@@ -796,6 +846,31 @@ export async function createOrder(userId, rawDto) {
     // decided the fee row, the rider pay and COD rules, and a made-up id failed
     // the insert with a generic error). Pricing resolves the same zone.
     const orderZoneId = await resolveOrderZoneId(restaurant, deliveryAddress);
+
+    // Checked again on placing: pricing below skips these (it only re-prices),
+    // so an order still went through after an admin paused ordering, or to a
+    // restaurant with an expired licence, or in a zone no rider is sent to.
+    await assertOrderingNotPaused([orderZoneId]);
+    await assertFssaiValidForOrdering(restaurant);
+    if (await zoneIsSwitchedOff(orderZoneId)) {
+      throw new ValidationError('We are not delivering from this area right now. Please try another restaurant.');
+    }
+    // Without a pin the order was priced from another saved address, and the
+    // rider had nowhere to go. The pin of this same saved address is used.
+    if (!parseGeoPoint(deliveryAddress)) {
+      const street = String(deliveryAddress.street || "").trim();
+      const saved = street
+        ? await prisma.userAddress.findFirst({
+            where: { userId: String(userId), street: { equals: street, mode: 'insensitive' }, latitude: { not: null }, longitude: { not: null } },
+            orderBy: { createdAt: 'desc' },
+            select: { latitude: true, longitude: true },
+          })
+        : null;
+      if (saved) deliveryAddress = normalizeDeliveryAddress({ ...deliveryAddress, latitude: Number(saved.latitude), longitude: Number(saved.longitude) });
+    }
+    if (!parseGeoPoint(deliveryAddress)) {
+      throw new ValidationError('Please set your delivery address on the map.');
+    }
 
     let customer = { name: String(dto.customerName || deliveryAddress.fullName || ""), phone: String(dto.customerPhone || deliveryAddress.phone || "") };
     if (forSomeoneElse) {
@@ -1070,6 +1145,11 @@ export async function createOrder(userId, rawDto) {
     }
 
     let order = toOrder(created);
+    if (created.duplicate) {
+      await releaseCouponUsageWith(prisma, { ...normalizedPricing, userId });
+      logger.warn(`Repeat of order ${created.order_id} within seconds: returned as it is, not placed again.`);
+      return { order: normalizeOrderForClient(order), paymentGateway: null, razorpay: null, cashfree: null };
+    }
     let razorpayPayload = null;
     let cashfreePayload = null;
     // Online orders go to the gateway picked in admin (3rd Party), Razorpay by default.
@@ -1266,6 +1346,9 @@ export async function verifyPayment(userId, dto) {
   const order = toOrder(row);
 
   if (order.paymentStatus === "paid") {
+    // Paid but never confirmed (cut off in between): finish it now.
+    const finished = order.orderStatus === "pending_payment" ? await finalizeOrderPayment(order.id, { source: "USER", userId }) : null;
+    if (finished) return { order: normalizeOrderForClient(finished), payment: finished.payment };
     return { order: normalizeOrderForClient(order), payment: order.payment };
   }
 
@@ -1975,7 +2058,7 @@ export async function resyncState(userId, role) {
       where: {
         dispatchDeliveryPartnerId: String(userId),
         dispatchStatus: { in: ["assigned", "accepted"] },
-        orderStatus: { notIn: ["delivered", "cancelled_by_user", "cancelled_by_restaurant"] },
+        orderStatus: { notIn: TERMINAL_ORDER_STATUSES },
       },
       include: { ...orderInclude, restaurant: true },
     });
@@ -3405,17 +3488,29 @@ export async function markOrderDeliveredAdmin(orderId, adminId, note = "") {
   const prevPaymentStatus = String(order.paymentStatus || "cod_pending").toLowerCase();
   const codBecomesPaid = normalizedPaymentMethod === "cash" && prevPaymentStatus === "cod_pending";
 
-  const updated = toOrder(await prisma.foodOrder.update({
-    where: { id: order.id },
+  // As in updateOrderStatusAdmin: a rider who only had the offer did not carry
+  // it, and an order cancelled (and refunded) since the read stays cancelled.
+  const offerOnly = Boolean(row.dispatchDeliveryPartnerId) && row.dispatchStatus === 'assigned' && !row.dispatchAcceptedAt;
+  const { count: claimed } = await prisma.foodOrder.updateMany({
+    where: {
+      id: order.id, orderStatus: from,
+      ...(offerOnly ? { dispatchAcceptedAt: null } : {}),
+    },
     data: {
       orderStatus: "delivered",
       deliveryPhase: "delivered",
       deliveryStatus: "delivered",
       deliveredAt: row.deliveredAt || new Date(),
+      ...(offerOnly ? { dispatchDeliveryPartnerId: null, dispatchStatus: 'unassigned', dispatchAssignedAt: null } : {}),
       ...(codBecomesPaid ? { paymentStatus: 'paid' } : {}),
     },
-    include: orderInclude,
-  }));
+  });
+  if (!claimed) throw new ValidationError("This order just changed. Refresh and try again.");
+  if (offerOnly) {
+    await dispatchService.withdrawOpenOffer(row).catch((err) => logger.warn(`Closing the offer on ${order.id} failed: ${err?.message || err}`));
+    row.dispatchDeliveryPartnerId = null;
+  }
+  const updated = toOrder(await prisma.foodOrder.findUnique({ where: { id: order.id }, include: orderInclude }));
 
   await pushStatusHistory(order.id, {
     byRole: "ADMIN",

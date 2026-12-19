@@ -49,6 +49,72 @@ const periodWhere = (start, end) => ({
     createdAt: { gte: start, lte: end },
 });
 
+// ─── Money already taken as withdrawals ──────────────────────────────────────
+
+/**
+ * How much of what a period shows as unsettled has already left (or been asked
+ * for) as a withdrawal. Approving a withdrawal settles no orders, so the weekly
+ * statement still showed that money as payable and it was paid a second time.
+ *
+ * Not yet accounted for = withdrawals (pending ones are spoken for) less what
+ * earlier payouts already took into account: shares marked settled without a
+ * payment for them. It covers the oldest unsettled orders first; the part that
+ * falls in this period is returned. Never negative, and zero for anyone who has
+ * never withdrawn.
+ *
+ * @param {'restaurant'|'rider'} entityType
+ * @param {string[]} entityIds
+ * @param {{start: Date, end: Date, owed: Map<string, number>}} period owed: what the period shows as payable
+ * @returns {Promise<Map<string, number>>}
+ */
+export async function alreadyWithdrawn(entityType, entityIds, { start, owed }, db = prisma) {
+    const ids = [...new Set(entityIds.filter(Boolean).map(String))];
+    if (!ids.length) return new Map();
+    const isRestaurant = entityType === 'restaurant';
+    const key = isRestaurant ? 'restaurantId' : 'deliveryPartnerId';
+    const share = isRestaurant ? 'restaurantShare' : 'riderShare';
+    const settled = isRestaurant ? 'isRestaurantSettled' : 'isRiderSettled';
+
+    const withdrawals = await (isRestaurant ? db.foodRestaurantWithdrawal : db.foodDeliveryWithdrawal).groupBy({
+        by: [key],
+        where: { [key]: { in: ids }, status: { in: ['pending', 'approved'] } },
+        _sum: { amount: true },
+    });
+    const taken = new Map(withdrawals.map((w) => [w[key], num(w._sum.amount)]));
+    const withAny = ids.filter((id) => taken.get(id) > 0);
+    if (!withAny.length) return new Map();
+
+    const [closed, paid, earlier] = await Promise.all([
+        db.foodTransaction.groupBy({
+            by: [key],
+            where: { [key]: { in: withAny }, status: SETTLEABLE_STATUS, [settled]: true },
+            _sum: { [share]: true },
+        }),
+        db.settlement.groupBy({
+            by: ['entityId'],
+            where: { entityType: isRestaurant ? 'restaurant' : 'deliveryBoy', entityId: { in: withAny }, status: 'processed' },
+            _sum: { amount: true },
+        }),
+        db.foodTransaction.groupBy({
+            by: [key],
+            where: { [key]: { in: withAny }, status: SETTLEABLE_STATUS, [settled]: false, createdAt: { lt: start } },
+            _sum: { [share]: true },
+        }),
+    ]);
+    const closedBy = new Map(closed.map((c) => [c[key], num(c._sum[share])]));
+    const paidBy = new Map(paid.map((s) => [s.entityId, num(s._sum.amount)]));
+    const earlierBy = new Map(earlier.map((e) => [e[key], num(e._sum[share])]));
+
+    const out = new Map();
+    for (const id of withAny) {
+        const counted = Math.max(0, num(closedBy.get(id)) - num(paidBy.get(id)));
+        const open = Math.max(0, taken.get(id) - counted - Math.max(0, num(earlierBy.get(id))));
+        const here = money(Math.min(open, Math.max(0, num(owed.get(id)))));
+        if (here > 0) out.set(id, here);
+    }
+    return out;
+}
+
 // ─── Restaurants ─────────────────────────────────────────────────────────────
 
 /**
@@ -80,6 +146,9 @@ export async function getRestaurantBalances(query = {}) {
         },
     });
     const byId = new Map(restaurants.map((r) => [r.id, r]));
+    const withdrawnBy = await alreadyWithdrawn('restaurant', grouped.map((g) => g.restaurantId), {
+        start, owed: new Map(grouped.map((g) => [g.restaurantId, num(g._sum.restaurantShare)])),
+    });
 
     const rows = grouped
         .map((g) => {
@@ -92,7 +161,10 @@ export async function getRestaurantBalances(query = {}) {
                 orders: g._count._all,
                 grossSales: money(g._sum.subtotal),
                 commission: money(g._sum.commissionAmount),
-                payable: money(g._sum.restaurantShare),
+                earnings: money(g._sum.restaurantShare),
+                // Already taken by withdrawal: not paid a second time.
+                alreadyWithdrawn: withdrawnBy.get(g.restaurantId) || 0,
+                payable: money(num(g._sum.restaurantShare) - (withdrawnBy.get(g.restaurantId) || 0)),
                 // Surfaced so an admin can see, before running a payout, which
                 // rows they will not actually be able to pay.
                 hasBankDetails: Boolean(
@@ -168,14 +240,15 @@ export async function getRiderBalances(query = {}) {
         }),
         // Cash the rider took at the door, in this period. amountDue, not the
         // order total: on a wallet + cash order the wallet part was paid when it
-        // was placed and never reached the rider.
+        // was placed and never reached the rider. Cash only: a COD order paid by
+        // QR at the door (gateway or company UPI) never put cash in their hand.
         prisma.foodTransaction.groupBy({
             by: ['deliveryPartnerId'],
             where: {
                 ...periodWhere(start, end),
                 isRiderSettled: false,
                 deliveryPartnerId: { in: partnerIds },
-                paymentMethod: { in: ['cash', 'razorpay_qr'] },
+                paymentMethod: 'cash',
             },
             _sum: { amountDue: true },
         }),
@@ -211,24 +284,12 @@ export async function getRiderBalances(query = {}) {
     });
     const changeById = await approvedChangeByRider(partnerIds, { orderIds: unsettledCash.map((t) => t.orderId) });
     for (const [id, amount] of changeById) cashById.set(id, num(cashById.get(id)) + amount);
-    // A COD order paid by UPI straight to the company account (razorpay_qr with
-    // qr.provider company_upi) never put cash in the rider's hand.
-    const companyUpi = await prisma.foodTransaction.groupBy({
-        by: ['deliveryPartnerId'],
-        where: {
-            ...periodWhere(start, end),
-            isRiderSettled: false,
-            deliveryPartnerId: { in: partnerIds },
-            paymentMethod: 'razorpay_qr',
-            qr: { path: ['provider'], equals: 'company_upi' },
-        },
-        _sum: { amountDue: true },
-    }).catch(() => []);
-    for (const c of companyUpi) {
-        cashById.set(c.deliveryPartnerId, Math.max(0, num(cashById.get(c.deliveryPartnerId)) - num(c._sum.amountDue)));
-    }
     const depositById = new Map((cashDeposited || []).map((d) => [d.deliveryPartnerId, num(d._sum.amount)]));
     const bonusById = new Map(bonuses.map((b) => [b.deliveryPartnerId, num(b._sum.amount)]));
+    const withdrawnBy = await alreadyWithdrawn('rider', partnerIds, {
+        start,
+        owed: new Map(grouped.map((g) => [g.deliveryPartnerId, num(g._sum.riderShare) + num(bonusById.get(g.deliveryPartnerId))])),
+    });
 
     const rows = grouped
         .map((g) => {
@@ -253,7 +314,8 @@ export async function getRiderBalances(query = {}) {
                 cashInHand,
                 // Negative means the rider owes the platform, which happens
                 // whenever the cash they are holding exceeds what they earned.
-                payable: money(earnings + bonus - cashInHand),
+                alreadyWithdrawn: withdrawnBy.get(id) || 0,
+                payable: money(earnings + bonus - cashInHand - (withdrawnBy.get(id) || 0)),
                 hasBankDetails: Boolean(
                     (partner?.bankAccountNumber && partner?.bankIfscCode) || partner?.upiId,
                 ),
@@ -354,9 +416,16 @@ export async function payoutEntity(entityType, entityId, body = {}) {
             outstanding.reduce((sum, row) => sum + num(row[shareField]), 0),
         );
 
+        // Orders the entity already took the money for, by withdrawal: closed
+        // along with the rest, but not paid again.
+        const withdrawn = num((await alreadyWithdrawn(
+            entityType, [entityId], { start, owed: new Map([[String(entityId), totalOutstanding]]) }, tx,
+        )).get(String(entityId)));
+        const stillOwed = money(totalOutstanding - withdrawn);
+
         // Full settlement: everything in the period, which is also what a
         // request for at least the whole balance means.
-        const payingInFull = requested === null || requested >= totalOutstanding;
+        const payingInFull = requested === null || requested >= stillOwed;
 
         let ids = outstanding.map((row) => row.id);
         let amount = totalOutstanding;
@@ -366,7 +435,7 @@ export async function payoutEntity(entityType, entityId, body = {}) {
             amount = 0;
             for (const row of outstanding) {
                 const share = num(row[shareField]);
-                if (money(amount + share) > requested) break;
+                if (money(amount + share) > money(requested + withdrawn)) break;
                 ids.push(row.id);
                 amount = money(amount + share);
             }
@@ -381,6 +450,9 @@ export async function payoutEntity(entityType, entityId, body = {}) {
                 );
             }
         }
+
+        const closedShare = amount;
+        amount = money(Math.max(0, closedShare - withdrawn));
 
         const { count } = await tx.foodTransaction.updateMany({
             where: { id: { in: ids }, ...scope },
@@ -415,7 +487,8 @@ export async function payoutEntity(entityType, entityId, body = {}) {
                     // payment and what was left behind, without recomputing
                     // a balance that has since moved on.
                     requestedAmount: requested,
-                    remainingAfter: money(totalOutstanding - amount),
+                    remainingAfter: money(totalOutstanding - closedShare),
+                    ...(withdrawn > 0 ? { coveredByWithdrawals: money(closedShare - amount) } : {}),
                     partial: !payingInFull,
                 },
             },
@@ -429,7 +502,8 @@ export async function payoutEntity(entityType, entityId, body = {}) {
             requestedAmount: requested,
             // What the admin still owes after this, so the caller does not
             // have to refetch to know whether the row should disappear.
-            remaining: money(totalOutstanding - amount),
+            remaining: money(totalOutstanding - closedShare),
+            coveredByWithdrawals: money(closedShare - amount),
             partial: !payingInFull,
             transactionsSettled: count,
             period: { from: start, to: end },
