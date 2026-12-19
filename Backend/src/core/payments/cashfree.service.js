@@ -102,6 +102,15 @@ const phoneOf = (phone) => {
     const digits = String(phone || '').replace(/\D/g, '').slice(-10);
     return digits.length === 10 ? digits : '9999999999';
 };
+/**
+ * Where Cashfree reports each payment: our webhook on PUBLIC_API_URL, sent with
+ * every order, so it does not depend on the webhook saved in Cashfree's
+ * dashboard. Empty (left out) unless that is an https address.
+ */
+export const cashfreeNotifyUrl = () => {
+    const base = clean(process.env.PUBLIC_API_URL).replace(/\/+$/, '');
+    return /^https:\/\/[^/\s]+/i.test(base) ? `${base}/api/v1/payments/webhook/cashfree` : '';
+};
 /** Cashfree ids: letters, digits, _ and -, at most 45 (customer id 50). */
 const idOf = (v, max = 45) => String(v || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, max);
 
@@ -112,6 +121,7 @@ const idOf = (v, max = 45) => String(v || '').replace(/[^A-Za-z0-9_-]/g, '_').sl
 export async function createCashfreeOrder({ orderId, amountPaise, purpose, ownerId, customer = {}, note = '', tags = {} }) {
     const amount = Math.round(Number(amountPaise)) / 100;
     if (!(amount >= 1)) throw new CashfreeError('Amount too low for online payment', 400);
+    const notifyUrl = cashfreeNotifyUrl();
     const order = await call('POST', '/orders', {
         order_id: idOf(orderId),
         order_amount: amount,
@@ -122,7 +132,7 @@ export async function createCashfreeOrder({ orderId, amountPaise, purpose, owner
             ...(customer.name ? { customer_name: String(customer.name).slice(0, 100) } : {}),
             ...(customer.email && /@/.test(customer.email) ? { customer_email: String(customer.email).slice(0, 100) } : {}),
         },
-        order_meta: { payment_methods: CASHFREE_PAYMENT_METHODS },
+        order_meta: { payment_methods: CASHFREE_PAYMENT_METHODS, ...(notifyUrl ? { notify_url: notifyUrl } : {}) },
         order_tags: {
             ...Object.fromEntries(Object.entries(tags).map(([k, v]) => [k, String(v ?? '')])),
             purpose: String(purpose),

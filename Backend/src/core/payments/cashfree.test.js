@@ -7,7 +7,7 @@ import { uniquePhone, uniqueTag } from '../../utils/testIds.js';
 import { testPatch } from '../../utils/testGeo.js';
 import { recordTransaction, getBalance } from './transaction.service.js';
 import { __setThirdPartyForTests } from '../config/adminCredentials.js';
-import { __setCashfreeForTests, verifyCashfreeWebhook } from './cashfree.service.js';
+import { __setCashfreeForTests, createCashfreeOrder, verifyCashfreeWebhook } from './cashfree.service.js';
 import { activeOnlineGateway } from './gateway.js';
 import { handleCashfreeWebhook } from './controllers/cashfreeWebhook.controller.js';
 import { createOrder, verifyPayment, cancelOrder } from '../../modules/food/orders/services/order.service.js';
@@ -327,6 +327,23 @@ test('a payment for an order we no longer have is refunded in full, once', async
     const refunds = [...cf.refunds.values()].filter((r) => r.order_id === orderId);
     assert.equal(refunds.length, 1);
     assert.equal(refunds[0].refund_amount, 300);
+});
+
+test('every payment tells Cashfree where to report it, on an https address only', async () => {
+    const before = process.env.PUBLIC_API_URL;
+    const urlSent = async (value) => {
+        if (value === undefined) delete process.env.PUBLIC_API_URL;
+        else process.env.PUBLIC_API_URL = value;
+        const { orderId } = await createCashfreeOrder({ orderId: `NU_${crypto.randomUUID()}`, amountPaise: 100, purpose: 'wallet_topup', ownerId: 'x' });
+        return cf.orders.get(orderId).order_meta.notify_url;
+    };
+    try {
+        assert.equal(await urlSent('https://api.example.com/'), 'https://api.example.com/api/v1/payments/webhook/cashfree');
+        for (const none of [undefined, '', 'http://localhost:5100', 'api.example.com']) assert.equal(await urlSent(none), undefined, String(none));
+    } finally {
+        if (before === undefined) delete process.env.PUBLIC_API_URL;
+        else process.env.PUBLIC_API_URL = before;
+    }
 });
 
 test('webhook signatures: a stale or altered call is refused', () => {
