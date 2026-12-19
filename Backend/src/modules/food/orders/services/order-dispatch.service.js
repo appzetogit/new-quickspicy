@@ -36,7 +36,7 @@ const NO_RIDER_ALERT_TTL_MS = 60 * 60 * 1000;
 async function alertNoServingRider(orderId, order, zoneId, cohort, zoneInactive = false) {
   if (!zoneId) return;
   const zone = (await loadZoneTree(zoneId)).get(String(zoneId));
-  if (!zoneInactive && !cohort && !zone?.parentZoneId) return;
+  if (!zoneInactive && !cohort && !zone) return;
   const now = Date.now();
   for (const [key, at] of noRiderAlerted) if (now - at > NO_RIDER_ALERT_TTL_MS) noRiderAlerted.delete(key);
   if (noRiderAlerted.has(String(orderId))) return;
@@ -60,7 +60,7 @@ async function alertNoServingRider(orderId, order, zoneId, cohort, zoneInactive 
     body = `${ref} is waiting: no rider of cohort ${cohort.name} (${cohort.code}) who can take it is online nearby. Orders are not sent to other cohorts' riders, so assign one by hand if needed.`;
     type = 'admin_alert_no_cohort_rider';
   } else {
-    const zoneName = zone.zoneName || zone.name || 'its small zone';
+    const zoneName = zone.zoneName || zone.name || 'its zone';
     title = `No rider online in ${zoneName}`;
     body = `${ref} is waiting: no rider who serves ${zoneName} is online nearby. Orders are not sent to other zones' riders, so assign one by hand if needed.`;
     type = 'admin_alert_no_zone_rider';
@@ -574,7 +574,7 @@ export async function tryAutoAssign(orderId, options = {}) {
       }
     }
 
-    const { partners } = await listNearbyOnlineDeliveryPartners(row.restaurant, { maxKm, limit: 25 });
+    const { partners } = await listNearbyOnlineDeliveryPartners(row.restaurant, { maxKm, limit: 100 });
     const candidateIds = partners.map((p) => String(p.partnerId));
     // A rider on a trip still gets offers while under the admin's per-rider limit.
     const { maxActiveOrdersPerRider } = await getDispatchSettings();
@@ -593,9 +593,8 @@ export async function tryAutoAssign(orderId, options = {}) {
     }
 
     // A zone in a cohort only takes that cohort's riders (none at all while the
-    // cohort is switched off); a small zone or one set to "riders from this
-    // zone only" skips riders who don't serve it. Other zones go by distance
-    // alone. See shared/riderServiceArea.js.
+    // cohort is switched off); any other zone skips riders who were given
+    // other zones. See shared/riderServiceArea.js.
     const orderZoneId = row.zoneId || row.restaurant?.zoneId;
     const { blocked: outsideZone, cohort, zoneInactive } = await riderZoneVerdicts(orderZoneId, candidateIds);
     // These orders never widen to other riders, so say so straight away when

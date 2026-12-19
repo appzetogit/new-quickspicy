@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { prisma } from '../../../../config/prisma.js';
+import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
+import { testPatch } from '../../../../utils/testGeo.js';
+import { createOrder, updateOrderStatusAdmin } from './order.service.js';
+import { tryAutoAssign } from './order-dispatch.service.js';
+import { rejectOrderDelivery } from './order-delivery.service.js';
+
+/**
+ * Two zones side by side in one city, one rider each, as the client tested in
+ * Cumbum: an order from the Central restaurant must go to the Central rider
+ * even when the East rider is nearer. The same with each zone in its own
+ * cohort.
+ */
+const CENTRAL = testPatch(24);
+const EAST = testPatch(25);
+const created = { zones: [], cities: [], cohorts: [], restaurants: [], users: [], foods: [], partners: [] };
+let tag;
+let central;
+let east;
+let userId;
+let kitchen;
+
+const rider = async (name, km, data) => {
+    const r = await prisma.foodDeliveryPartner.create({
+        data: {
+            name: `${tag} ${name}`, phone: uniquePhone('8'), status: 'approved', availabilityStatus: 'online',
+            lastLat: CENTRAL.lat + km / 111, lastLng: CENTRAL.lng, lastLocationAt: new Date(), ...data,
+        },
+    });
+    created.partners.push(r.id);
+    return r;
+};
+const online = (r, on) =>
+    prisma.foodDeliveryPartner.update({ where: { id: r.id }, data: { availabilityStatus: on ? 'online' : 'offline', lastLocationAt: new Date() } });
+
+/** Placed by the customer, then accepted from the admin panel. */
+const acceptedOrder = async () => {
+    const { order } = await createOrder(userId, {
+        restaurantId: kitchen.restaurantId,
+        items: [{ itemId: kitchen.foodId, quantity: 1 }],
+        address: { label: 'Home', fullName: 'C', street: '1 St', city: 'Cumbum', state: 'AP', zipCode: '523333', phone: uniquePhone('5'), latitude: CENTRAL.lat + 0.004, longitude: CENTRAL.lng },
+        paymentMethod: 'cash',
+    });
+    const id = order._id || order.id;
+    await updateOrderStatusAdmin(id, 'confirmed', 'Order accepted by admin', null);
+    await tryAutoAssign(id);
+    return id;
+};
+const offersOf = async (id) =>
+    (await prisma.orderDispatchOffer.findMany({ where: { orderId: id }, orderBy: { at: 'asc' } })).map((o) => o.partnerId);
+const until = async (check, ms = 5000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+        const value = await check();
+        if (value || Date.now() > end) return value;
+        await new Promise((r) => setTimeout(r, 100));
+    }
+};
+const asked = (id) => until(async () => { const o = await offersOf(id); return o.length ? o : null; });
+
+test.before(async () => {
+    tag = uniqueTag('ZDis');
+    const city = await prisma.foodCity.create({ data: { name: `${tag} City`, nameKey: `${tag} city`.toLowerCase() } });
+    created.cities.push(city.id);
+    const zone = async (name, patch) => {
+        const z = await prisma.foodZone.create({ data: { name: `${tag} ${name}`, zoneName: `${tag} ${name}`, coordinates: patch.ring, isActive: true, cityId: city.id } });
+        created.zones.push(z.id);
+        return z.id;
+    };
+    central = await zone('Central', CENTRAL);
+    east = await zone('East', EAST);
+    const r = await prisma.foodRestaurant.create({
+        data: {
+            restaurantName: `${tag} Kitchen`, ownerName: 'O', ownerPhone: uniquePhone('9'), status: 'approved',
+            zoneId: central, latitude: CENTRAL.lat, longitude: CENTRAL.lng, isAcceptingOrders: true, outsideHoursOverride: true,
+        },
+    });
+    created.restaurants.push(r.id);
+    const f = await prisma.foodItem.create({ data: { restaurantId: r.id, name: `${tag} Dal`, price: 120, approvalStatus: 'approved', isAvailable: true } });
+    created.foods.push(f.id);
+    kitchen = { restaurantId: r.id, foodId: f.id };
+    const u = await prisma.foodUser.create({ data: { name: `${tag} U`, phone: uniquePhone('5') } });
+    created.users.push(u.id);
+    userId = u.id;
+});
+
+test.after(async () => {
+    const ids = (await prisma.foodOrder.findMany({ where: { restaurantId: { in: created.restaurants } }, select: { id: true } })).map((o) => o.id);
+    await prisma.orderDispatchOffer.deleteMany({ where: { orderId: { in: ids } } });
+    await prisma.foodTransaction.deleteMany({ where: { orderId: { in: ids } } });
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } });
+    await prisma.orderStatusHistory.deleteMany({ where: { orderId: { in: ids } } });
+    await prisma.foodOrder.deleteMany({ where: { id: { in: ids } } });
+    await prisma.foodNotification.deleteMany({ where: { ownerId: { in: [...created.partners, ...created.users, ...created.restaurants] } } });
+    await prisma.foodDeliveryPartner.deleteMany({ where: { id: { in: created.partners } } });
+    await prisma.foodItem.deleteMany({ where: { id: { in: created.foods } } });
+    await prisma.foodUser.deleteMany({ where: { id: { in: created.users } } });
+    await prisma.foodRestaurant.deleteMany({ where: { id: { in: created.restaurants } } });
+    await prisma.foodRiderCohortZone.deleteMany({ where: { cohortId: { in: created.cohorts } } });
+    await prisma.foodRiderCohort.deleteMany({ where: { id: { in: created.cohorts } } });
+    await prisma.foodZone.deleteMany({ where: { id: { in: created.zones } } });
+    await prisma.foodCity.deleteMany({ where: { id: { in: created.cities } } });
+    await prisma.$disconnect();
+});
+
+test('two zones, a rider each: the Central order goes to the Central rider though East is nearer', async () => {
+    const eastRider = await rider('East rider', 0.2, { zoneId: east });
+    const centralRider = await rider('Central rider', 0.9, { zoneId: central });
+
+    const id = await acceptedOrder();
+    assert.deepEqual(await asked(id), [centralRider.id]);
+
+    // Declined: it stays in Central instead of crossing over.
+    await rejectOrderDelivery(id, centralRider.id);
+    await new Promise((r) => setTimeout(r, 600));
+    assert.ok(!(await offersOf(id)).includes(eastRider.id), 'never offered to the East rider');
+
+    // The Central rider offline: it waits, it does not go to East.
+    await online(centralRider, false);
+    const waiting = await acceptedOrder();
+    await tryAutoAssign(waiting, { attempt: 4 });
+    assert.deepEqual(await offersOf(waiting), []);
+    await online(eastRider, false);
+});
+
+test('a rider with no zone set can still take it; one who also serves Central can too', async () => {
+    const eastRider = await rider('East 2', 0.2, { zoneId: east });
+    const anywhere = await rider('No zone', 0.5, {});
+    assert.deepEqual(await asked(await acceptedOrder()), [anywhere.id]);
+    await online(anywhere, false);
+
+    const both = await rider('East and Central', 0.6, { zoneId: east, serviceZoneIds: [central] });
+    assert.deepEqual(await asked(await acceptedOrder()), [both.id]);
+    await online(both, false);
+    await online(eastRider, false);
+});
+
+test('each zone in its own cohort: the order stays with the Central cohort', async () => {
+    const cohort = async (name, zoneId) => {
+        const c = await prisma.foodRiderCohort.create({ data: { name: `${tag} ${name}`, cityId: created.cities[0] } });
+        created.cohorts.push(c.id);
+        await prisma.foodRiderCohortZone.create({ data: { zoneId, cohortId: c.id } });
+        return c.id;
+    };
+    const a = await cohort('Cohort A', central);
+    const b = await cohort('Cohort B', east);
+    const inB = await rider('Cohort B rider', 0.1, { cohortId: b });
+    const eastOnly = await rider('East, no cohort', 0.2, { zoneId: east });
+    const inA = await rider('Cohort A rider', 0.9, { cohortId: a });
+
+    const id = await acceptedOrder();
+    assert.deepEqual(await asked(id), [inA.id]);
+
+    await online(inA, false);
+    const waiting = await acceptedOrder();
+    await tryAutoAssign(waiting, { attempt: 4 });
+    assert.deepEqual(await offersOf(waiting), [], 'waits for an admin, never another cohort');
+    await online(inB, false);
+    await online(eastOnly, false);
+});

@@ -139,18 +139,20 @@ test('a zone set to its own riders skips riders who do not serve it', async () =
     const home = await rider({ zoneId: a.id });
     const alsoServesA = await rider({ zoneId: b.id, serviceZoneIds: [a.id] });
     const outsider = await rider({ zoneId: b.id });
-    const ids = [home.id, alsoServesA.id, outsider.id];
+    const noZone = await rider({});
+    const ids = [home.id, alsoServesA.id, outsider.id, noZone.id];
 
-    assert.equal((await ridersOutsideZone(a.id, ids)).size, 0, 'unrestricted zone: distance only');
+    // Any zone: riders given other zones are out, riders with no zone are not.
+    assert.deepEqual([...(await ridersOutsideZone(a.id, ids))], [outsider.id]);
 
     await setZoneRidersFromZoneOnly(a.id, true);
     const outside = await ridersOutsideZone(a.id, ids);
-    assert.deepEqual([...outside], [outsider.id]);
+    assert.deepEqual([...outside].sort(), [outsider.id, noZone.id].sort(), 'its own riders only: no zone is out too');
 
     const modes = await listZoneDispatchModes();
     assert.equal(modes.zones.find((z) => z.id === a.id).ridersFromZoneOnly, true);
     await setZoneRidersFromZoneOnly(a.id, false);
-    assert.equal((await ridersOutsideZone(a.id, ids)).size, 0);
+    assert.deepEqual([...(await ridersOutsideZone(a.id, ids))], [outsider.id]);
 });
 
 // ─── Incentives ──────────────────────────────────────────────────────────────
