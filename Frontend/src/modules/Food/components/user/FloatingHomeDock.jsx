@@ -31,7 +31,7 @@ function FloatingHomeDockInner({
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 48, opacity: 0 }}
         transition={{ type: "spring", damping: 26, stiffness: 280 }}
-        className="fixed left-4 right-4 z-[55] md:left-auto md:right-6 md:max-w-md pointer-events-none"
+        className="qs-dock fixed left-4 right-4 z-[54] md:left-auto md:right-6 md:max-w-md pointer-events-none"
         style={{ bottom: dockBottom }}
       >
         <div className="flex flex-col gap-2 pointer-events-auto">

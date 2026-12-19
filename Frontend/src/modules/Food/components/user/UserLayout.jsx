@@ -13,6 +13,10 @@ const debugError = (...args) => {}
 import SearchOverlay from "./SearchOverlay"
 import BottomNavigation from "./BottomNavigation"
 import DesktopNavbar from "./DesktopNavbar"
+import DesktopHeader from "./DesktopHeader"
+import DesktopFooter from "./DesktopFooter"
+import AccountSidebar from "./AccountSidebar"
+import "./user-desktop.css"
 import { useUserNotifications } from "../../hooks/useUserNotifications"
 import { shouldSkipScrollResetForHome } from "@food/utils/homeScrollRestore"
 import { trackAppOpen } from "@food/utils/funnelTracker"
@@ -168,6 +172,10 @@ function LocationSelectorProvider({ children }) {
   )
 }
 
+// Desktop: pages that sit beside the account menu.
+// Live order tracking is left out: its map needs the full width.
+const ACCOUNT_PATH = /^\/(user\/)?(profile(?!\/(terms|privacy|refund|shipping|cancellation|help-content))|orders(?!\/[^/]+$)|reorder|wallet|notifications|bookings|complaints|cart\/(address-selector|select-address))(\/|$)/
+
 export default function UserLayout() {
   const location = useLocation()
 
@@ -208,10 +216,15 @@ export default function UserLayout() {
     isProfileRoot ||
     normalizedPath === "" // Handle empty string case for root relative to /food
 
+  // The sign-in screens fill the window, so they have no header or footer.
+  const isAuthScreen = /^\/(user\/)?auth(\/|$)/.test(normalizedPath)
+  const hasAccountMenu =
+    ACCOUNT_PATH.test(normalizedPath) && localStorage.getItem("user_authenticated") === "true"
+
   const isUnder250 = normalizedPath === "/under-250" || normalizedPath === "/user/under-250"
 
   return (
-    <div className="min-h-screen bg-[#f5f5f5] dark:bg-[#0a0a0a] transition-colors duration-200">
+    <div className="qs-user min-h-screen bg-[#f5f5f5] dark:bg-[#0a0a0a] transition-colors duration-200">
       <CartProvider>
         <AutoCouponController />
         <ProfileProvider>
@@ -220,14 +233,21 @@ export default function UserLayout() {
             <SearchOverlayProvider>
               <LocationSelectorProvider>
                 {/* <Navbar /> */}
-                {/* Desktop Navbar - Hidden on mobile, visible on medium+ screens */}
-                <div className="hidden md:block">
+                {!isAuthScreen && <DesktopHeader />}
+                {/* Tablet navbar: between a phone and the desktop layout */}
+                <div className="hidden md:block desk:hidden">
                   {showBottomNav && <DesktopNavbar showLogo={!isUnder250} />}
                 </div>
                 {/* <LocationPrompt /> */}
-                <main className={showBottomNav ? "md:pt-40" : ""}>
-                  <Outlet />
+                <main className={`qs-main ${showBottomNav ? "md:pt-40 desk:pt-0" : ""}`}>
+                  <div className={hasAccountMenu ? "qs-account" : ""}>
+                    {hasAccountMenu && <AccountSidebar />}
+                    <div className={hasAccountMenu ? "qs-account-main min-w-0" : ""}>
+                      <Outlet />
+                    </div>
+                  </div>
                 </main>
+                {!isAuthScreen && <DesktopFooter />}
                 {showBottomNav && <BottomNavigation />}
               </LocationSelectorProvider>
             </SearchOverlayProvider>

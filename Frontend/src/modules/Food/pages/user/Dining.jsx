@@ -488,7 +488,7 @@ export default function Dining() {
   }, [heroSearch, openSearch, setSearchValue])
 
   return (
-    <AnimatedPage className="bg-white dark:bg-[#0a0a0a] pb-[140px] overflow-visible" style={{ minHeight: '100vh' }}>
+    <AnimatedPage className="bg-white dark:bg-[#0a0a0a] pb-[140px] overflow-visible desk:bg-transparent desk:pb-0" style={{ minHeight: '100vh' }}>
       <style>{`
         @keyframes shimmer {
           100% {
@@ -581,14 +581,14 @@ export default function Dining() {
 
       {/* Banner Section */}
       <div
-        className="relative w-full px-3 sm:px-4 md:px-6 lg:px-8 pt-4 pb-4 sm:pb-6 cursor-pointer"
+        className="relative w-full px-3 sm:px-4 md:px-6 lg:px-8 pt-4 pb-4 sm:pb-6 cursor-pointer desk:mx-auto desk:max-w-[1320px] desk:px-8 desk:pt-6"
         onClick={() => navigate('/user/dining/restaurants')}
       >
         <motion.div
           initial={{ opacity: 0, y: 24, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: "easeOut" }}
-          className="relative w-full h-[30vh] sm:h-[35vh] lg:h-[40vh] rounded-2xl overflow-hidden shadow-lg"
+          className="relative w-full h-[30vh] sm:h-[35vh] lg:h-[40vh] desk:h-[340px] rounded-2xl desk:rounded-3xl overflow-hidden shadow-lg"
         >
           {diningHeroBanners.length > 0 ? (
             <div
@@ -674,7 +674,7 @@ export default function Dining() {
       </div>
 
       {/* Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-8 lg:px-10 xl:px-12 pt-6 sm:pt-8 md:pt-10 lg:pt-12 pb-6 md:pb-8 lg:pb-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-8 lg:px-10 xl:px-12 desk:max-w-[1320px] desk:px-8 desk:pt-6 pt-6 sm:pt-8 md:pt-10 lg:pt-12 pb-6 md:pb-8 lg:pb-10">
         {/* Categories Section */}
         <div className="mb-6">
           <div className="mb-4 sm:mb-5">
@@ -687,7 +687,7 @@ export default function Dining() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3 md:gap-4">
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3 md:gap-4 desk:grid-cols-6">
             {loading
               ? loadingCategoryCards.map((key, index) => (
                 <DiningCategorySkeleton key={key} index={index} />
@@ -1257,7 +1257,7 @@ export default function Dining() {
           />
 
           {/* Modal Content */}
-          <div className="absolute bottom-0 left-0 right-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:max-w-4xl bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl max-h-[85vh] md:max-h-[90vh] flex flex-col animate-[slideUp_0.3s_ease-out]">
+          <div className="qs-sheet qs-sheet-lg absolute bottom-0 left-0 right-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:max-w-4xl bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl max-h-[85vh] md:max-h-[90vh] flex flex-col animate-[slideUp_0.3s_ease-out]">
             {/* Header */}
             <div className="flex items-center justify-between px-4 md:px-6 py-4 md:py-5 border-b dark:border-gray-800">
               <h2 className="text-lg md:text-xl font-bold text-gray-900 dark:text-white">Filters and sorting</h2>

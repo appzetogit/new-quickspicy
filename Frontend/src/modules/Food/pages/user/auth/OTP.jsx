@@ -286,9 +286,9 @@ export default function OTP() {
   if (!authData) return null
 
   return (
-    <AnimatedPage className="min-h-[100dvh] bg-white dark:bg-[#0A0A0B] flex flex-col font-sans overflow-hidden">
+    <AnimatedPage className="min-h-[100dvh] bg-white dark:bg-[#0A0A0B] flex flex-col font-sans overflow-hidden desk:h-screen desk:flex-row">
       {/* Top Branding Section - 35% height */}
-      <div className="relative h-[35dvh] w-full bg-[#E64100] overflow-hidden flex flex-col items-center justify-center">
+      <div className="relative h-[35dvh] w-full desk:h-auto desk:w-[46%] desk:shrink-0 bg-[#E64100] overflow-hidden flex flex-col items-center justify-center">
         <div className="absolute inset-0 opacity-20">
           <div className="absolute top-0 left-0 w-64 h-64 border border-white/20 rounded-full -ml-20 -mt-20" />
           <div className="absolute bottom-10 right-0 w-32 h-32 border border-white/10 rounded-full -mr-16" />
@@ -319,9 +319,9 @@ export default function OTP() {
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-        className="flex-1 bg-white dark:bg-[#0A0A0B] rounded-t-[40px] -mt-10 relative z-20 shadow-[0_-20px_40px_rgba(0,0,0,0.05)] px-6 pt-12 pb-6 flex flex-col"
+        className="flex-1 bg-white dark:bg-[#0A0A0B] rounded-t-[40px] -mt-10 relative z-20 shadow-[0_-20px_40px_rgba(0,0,0,0.05)] px-6 pt-12 pb-6 flex flex-col desk:mt-0 desk:justify-center desk:rounded-none desk:shadow-none"
       >
-        <div className="max-w-md mx-auto w-full flex flex-col h-full">
+        <div className="max-w-md mx-auto w-full flex flex-col h-full desk:h-auto">
           {/* No mode="wait": it holds the outgoing child until its exit animation
                 completes, and here that never happened -- the OTP view stayed
                 mounted while the header had already switched, so a new user saw

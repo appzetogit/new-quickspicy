@@ -55,28 +55,34 @@ export default function Offers() {
   return (
     <div className="min-h-screen bg-white dark:bg-[#0a0a0a]">
       {/* Banner Section */}
-      <div className="relative w-full overflow-hidden min-h-[25vh] md:min-h-[30vh]">
+      <div className="relative w-full overflow-hidden min-h-[25vh] md:min-h-[30vh] desk:mx-auto desk:mt-6 desk:min-h-[360px] desk:max-w-[1256px] desk:rounded-3xl">
         {/* Back Button */}
         <button 
           onClick={goBack}
-          className="absolute top-4 left-4 md:top-6 md:left-6 z-20 w-10 h-10 md:w-12 md:h-12 bg-gray-800/60 backdrop-blur-sm rounded-full flex items-center justify-center hover:bg-gray-800/80 transition-colors"
+          className="desk:hidden absolute top-4 left-4 md:top-6 md:left-6 z-20 w-10 h-10 md:w-12 md:h-12 bg-gray-800/60 backdrop-blur-sm rounded-full flex items-center justify-center hover:bg-gray-800/80 transition-colors"
         >
           <ArrowLeft className="h-5 w-5 md:h-6 md:w-6 text-white" />
         </button>
         
         {/* Banner Image */}
         <div className="absolute inset-0 z-0">
+          {/* Desktop shows the whole banner, with a soft copy of it behind. */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-80 blur-2xl desk:block"
+            style={{ backgroundImage: `url("${offerBanner}")` }}
+          />
           <img 
             src={offerBanner} 
             alt="Great Offers" 
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover desk:relative desk:object-contain"
           />
         </div>
       </div>
 
       {/* Content */}
-      <div className="px-4 sm:px-6 md:px-8 lg:px-10 py-6 md:py-8 lg:py-10 space-y-6 md:space-y-8">
-        <div className="max-w-7xl mx-auto space-y-6 md:space-y-8">
+      <div className="px-4 sm:px-6 md:px-8 lg:px-10 desk:px-8 py-6 md:py-8 lg:py-10 space-y-6 md:space-y-8">
+        <div className="max-w-7xl mx-auto desk:max-w-[1256px] space-y-6 md:space-y-8">
         {/* Loading State */}
         {showOffersSkeleton && <RestaurantGridSkeleton count={4} compact />}
 

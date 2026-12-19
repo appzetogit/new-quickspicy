@@ -73,7 +73,7 @@ export default function Categories() {
   return (
     <div className="min-h-screen bg-white dark:bg-[#0a0a0a] pb-10">
       {/* Header */}
-      <div className="sticky top-0 z-50 bg-white/80 dark:bg-[#0a0a0a]/80 backdrop-blur-md border-b border-neutral-100 dark:border-neutral-800 px-4 py-4 flex items-center gap-4">
+      <div className="qs-pagebar sticky top-0 z-50 bg-white/80 dark:bg-[#0a0a0a]/80 backdrop-blur-md border-b border-neutral-100 dark:border-neutral-800 px-4 py-4 flex items-center gap-4">
         <button onClick={goBack} className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-colors active:scale-95">
           <ArrowLeft className="h-6 w-6 text-neutral-800 dark:text-neutral-200" />
         </button>
@@ -84,7 +84,7 @@ export default function Categories() {
       </div>
 
       {/* Search Bar */}
-      <div className="px-4 py-6">
+      <div className="px-4 py-6 qs-container desk:pt-0">
         <div className="relative group">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-neutral-400 dark:text-neutral-500 group-focus-within:text-[#E64100] transition-colors" />
           <input
@@ -98,7 +98,7 @@ export default function Categories() {
       </div>
 
       {/* Grid */}
-      <div className="px-4">
+      <div className="px-4 qs-container">
         {loading ? (
           <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-x-4 gap-y-10">
             {[...Array(12)].map((_, i) => (

@@ -673,8 +673,8 @@ Order again from this restaurant in the ${companyName} app.`
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-[#0a0a0a] pb-10">
-        <div className="bg-white dark:bg-zinc-900 p-4 flex items-center shadow-sm sticky top-0 z-10 border-b border-gray-100 dark:border-zinc-800">
-          <Link to="/user">
+        <div className="qs-pagebar bg-white dark:bg-zinc-900 p-4 flex items-center shadow-sm sticky top-0 z-10 border-b border-gray-100 dark:border-zinc-800">
+          <Link className="desk:hidden" to="/user">
             <ArrowLeft className="w-6 h-6 text-gray-700 dark:text-gray-200 cursor-pointer" />
           </Link>
           <h1 className="ml-4 text-xl font-semibold text-gray-800 dark:text-white">Your Orders</h1>
@@ -689,8 +689,8 @@ Order again from this restaurant in the ${companyName} app.`
   if (orders.length === 0) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-[#0a0a0a] pb-10">
-        <div className="bg-white dark:bg-zinc-900 p-4 flex items-center shadow-sm sticky top-0 z-10 border-b border-gray-100 dark:border-zinc-800">
-          <Link to="/user">
+        <div className="qs-pagebar bg-white dark:bg-zinc-900 p-4 flex items-center shadow-sm sticky top-0 z-10 border-b border-gray-100 dark:border-zinc-800">
+          <Link className="desk:hidden" to="/user">
             <ArrowLeft className="w-6 h-6 text-gray-700 dark:text-gray-200 cursor-pointer" />
           </Link>
           <h1 className="ml-4 text-xl font-semibold text-gray-800 dark:text-white">Your Orders</h1>
@@ -708,8 +708,8 @@ Order again from this restaurant in the ${companyName} app.`
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-10 font-sans">
       {/* Header */}
-      <div className="bg-white dark:bg-slate-900 p-4 flex items-center shadow-sm sticky top-0 z-10 border-b border-gray-100 dark:border-slate-800">
-        <Link to="/user">
+      <div className="qs-pagebar bg-white dark:bg-slate-900 p-4 flex items-center shadow-sm sticky top-0 z-10 border-b border-gray-100 dark:border-slate-800">
+        <Link className="desk:hidden" to="/user">
           <ArrowLeft className="w-6 h-6 text-gray-700 dark:text-gray-200 cursor-pointer" />
         </Link>
         <h1 className="ml-4 text-xl font-semibold text-gray-800 dark:text-white">Your Orders</h1>
@@ -720,7 +720,7 @@ Order again from this restaurant in the ${companyName} app.`
       </div>
 
       {/* Search Bar */}
-      <div className="p-4 bg-white dark:bg-slate-900 mt-1">
+      <div className="p-4 bg-white dark:bg-slate-900 mt-1 desk:mt-0 desk:bg-transparent desk:p-0 desk:pb-5">
         <div className="flex items-center bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2 shadow-sm">
           <Search className="w-5 h-5 text-[#E64100]" />
           <input
@@ -734,9 +734,9 @@ Order again from this restaurant in the ${companyName} app.`
       </div>
 
       {/* Orders List */}
-      <div className="px-4 py-2 space-y-4">
+      <div className="px-4 py-2 space-y-4 desk:grid desk:grid-cols-2 desk:items-start desk:gap-5 desk:space-y-0 desk:p-0">
         {filteredOrders.length === 0 ? (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8 text-center">
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8 text-center desk:col-span-2">
             <p className="text-gray-600">No orders found matching your search</p>
           </div>
         ) : (

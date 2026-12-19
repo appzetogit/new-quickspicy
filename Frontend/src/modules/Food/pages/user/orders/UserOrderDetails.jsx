@@ -422,7 +422,7 @@ export default function UserOrderDetails() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-[#0a0a0a] pb-24 font-sans relative">
       {/* Header */}
-      <div className="bg-white dark:bg-zinc-900 p-4 flex items-center sticky top-0 z-20 shadow-sm border-b border-gray-100 dark:border-zinc-800">
+      <div className="qs-pagebar bg-white dark:bg-zinc-900 p-4 flex items-center sticky top-0 z-20 shadow-sm border-b border-gray-100 dark:border-zinc-800">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -436,7 +436,7 @@ export default function UserOrderDetails() {
       </div>
 
       {/* Scrollable Content */}
-      <div className="p-4 space-y-4">
+      <div className="p-4 space-y-4 desk:columns-2 desk:gap-5 desk:p-0 desk:[&>*]:break-inside-avoid">
         {/* Status Card */}
         <div className="bg-white dark:bg-zinc-900 p-4 rounded-xl flex items-center gap-3 shadow-sm border border-gray-100 dark:border-zinc-800">
           <div className="bg-gray-100 dark:bg-zinc-800 p-2 rounded-lg">
@@ -691,7 +691,7 @@ export default function UserOrderDetails() {
       </div>
 
       {/* Fixed Bottom Buttons */}
-      <div className="fixed bottom-0 w-full bg-white dark:bg-zinc-900 border-t border-gray-200 dark:border-zinc-800 p-4 flex gap-3 z-20">
+      <div className="fixed bottom-0 w-full bg-white dark:bg-zinc-900 border-t border-gray-200 dark:border-zinc-800 p-4 flex gap-3 z-20 desk:static desk:mt-6 desk:border-0 desk:bg-transparent desk:p-0">
         <button
           type="button"
           onClick={() => handleReorder(order)}
@@ -712,7 +712,7 @@ export default function UserOrderDetails() {
 
       {/* Restaurant Complaint Button - Below Order Details */}
       {order && (
-        <div className="p-4 pb-24">
+        <div className="p-4 pb-24 desk:px-0 desk:pb-0 desk:pt-3">
           <button
             type="button"
             onClick={() => {

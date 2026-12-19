@@ -759,9 +759,9 @@ export default function AddressSelectorPage() {
     const mapHeight = baseMapHeight 
     return (
       <AnimatedPage
-        className="fixed inset-0 z-50 bg-white dark:bg-[#0a0a0a] flex flex-col h-screen overflow-hidden"
+        className="fixed inset-0 z-50 bg-white dark:bg-[#0a0a0a] flex flex-col h-screen overflow-hidden desk:static desk:z-auto desk:h-auto desk:overflow-visible desk:bg-transparent"
       >
-        <div className="flex-shrink-0 bg-white dark:bg-[#1a1a1a] border-b border-gray-100 dark:border-gray-800 px-4 py-3 flex items-center gap-4">
+        <div className="qs-pagebar flex-shrink-0 bg-white dark:bg-[#1a1a1a] border-b border-gray-100 dark:border-gray-800 px-4 py-3 flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={handleCancelAddressForm} className="rounded-full">
             <ChevronLeft className="h-6 w-6" />
           </Button>
@@ -773,12 +773,12 @@ export default function AddressSelectorPage() {
           onScroll={(e) => {
             setFormScrollTop(e.currentTarget.scrollTop)
           }}
-          className="flex-1 overflow-y-auto"
+          className="flex-1 overflow-y-auto desk:grid desk:grid-cols-2 desk:overflow-hidden desk:rounded-t-2xl desk:bg-white desk:!pb-0 desk:dark:bg-[#1a1a1a]"
           style={{ paddingBottom: `${96 + keyboardInset}px` }}
         >
           {/* Map Section - Parallax enabled */}
           <div
-            className="flex-shrink-0 relative z-0"
+            className="flex-shrink-0 relative z-0 desk:!h-full desk:min-h-[620px] desk:!transform-none desk:!opacity-100"
             style={{ 
               height: `${mapHeight}px`,
               transform: `translateY(${formScrollTop * 0.4}px)`,
@@ -874,7 +874,7 @@ export default function AddressSelectorPage() {
             </div>
           </div>
 
-          <div className="relative bg-white dark:bg-[#0a0a0a] rounded-t-[32px] -mt-8 z-10 p-4 space-y-6 shadow-[0_-12px_24px_-10px_rgba(0,0,0,0.1)]">
+          <div className="relative bg-white dark:bg-[#0a0a0a] rounded-t-[32px] -mt-8 z-10 p-4 space-y-6 shadow-[0_-12px_24px_-10px_rgba(0,0,0,0.1)] desk:mt-0 desk:rounded-none desk:p-6 desk:shadow-none">
             <div className="bg-orange-50/50 dark:bg-orange-900/10 border border-orange-100 dark:border-orange-900/20 rounded-xl p-4 flex gap-3">
                <MapPin className="h-5 w-5 text-[#E64100] mt-0.5" />
                <div className="min-w-0">
@@ -963,7 +963,7 @@ export default function AddressSelectorPage() {
         </div>
 
         <div
-          className="fixed left-0 right-0 p-4 bg-white dark:bg-[#1a1a1a] border-t dark:border-gray-800 transition-[bottom] duration-150"
+          className="fixed left-0 right-0 p-4 bg-white dark:bg-[#1a1a1a] border-t dark:border-gray-800 transition-[bottom] duration-150 desk:static desk:rounded-b-2xl desk:px-6"
           style={{ bottom: `${keyboardInset}px` }}
         >
           <Button 
@@ -981,7 +981,7 @@ export default function AddressSelectorPage() {
 
   return (
     <AnimatedPage className="min-h-screen bg-white dark:bg-[#0a0a0a] flex flex-col">
-      <div className="flex-shrink-0 bg-white dark:bg-[#1a1a1a] border-b border-gray-100 dark:border-gray-800 px-4 py-4 flex items-center gap-4">
+      <div className="qs-pagebar flex-shrink-0 bg-white dark:bg-[#1a1a1a] border-b border-gray-100 dark:border-gray-800 px-4 py-4 flex items-center gap-4">
         <Button variant="ghost" size="icon" onClick={handleBack} className="rounded-full">
           <ChevronLeft className="h-6 w-6" />
         </Button>
@@ -989,7 +989,7 @@ export default function AddressSelectorPage() {
       </div>
 
       <div className="flex-1 overflow-y-auto pb-10">
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 border-b dark:border-gray-800">
+        <div className="p-4 bg-gray-50 dark:bg-gray-900 border-b dark:border-gray-800 desk:border-0 desk:bg-transparent desk:p-0">
           <button 
             onClick={handleUseCurrentLocation}
             className="w-full flex items-center gap-4 p-4 bg-white dark:bg-[#1a1a1a] rounded-xl shadow-sm hover:shadow-md transition-all group"
@@ -1005,7 +1005,7 @@ export default function AddressSelectorPage() {
           </button>
         </div>
 
-        <div className="p-4">
+        <div className="p-4 desk:px-0 desk:pt-8">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500">Saved Addresses</h2>
             <Button variant="ghost" className="text-[#E64100] p-0 h-auto font-bold" onClick={handleAddAddressClick}>
@@ -1013,9 +1013,9 @@ export default function AddressSelectorPage() {
             </Button>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-4 desk:grid desk:grid-cols-2 desk:gap-4 desk:space-y-0">
             {addresses.length === 0 ? (
-              <div className="text-center py-10 opacity-50">
+              <div className="text-center py-10 opacity-50 desk:col-span-2">
                 <MapPin className="h-12 w-12 mx-auto mb-2 text-gray-400" />
                 <p>No addresses saved yet</p>
               </div>
@@ -1026,7 +1026,7 @@ export default function AddressSelectorPage() {
                   <button
                     key={getAddressId(addr) || idx}
                     onClick={() => handleSelectSavedAddress(addr)}
-                    className="w-full flex items-start gap-4 p-4 bg-slate-50 dark:bg-[#1a1a1a] rounded-xl hover:bg-orange-50 dark:hover:bg-orange-900/10 transition-colors text-left group"
+                    className="w-full flex items-start gap-4 p-4 bg-slate-50 desk:bg-white desk:shadow-sm dark:bg-[#1a1a1a] rounded-xl hover:bg-orange-50 dark:hover:bg-orange-900/10 transition-colors text-left group"
                   >
                     <div className="h-10 w-10 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center shadow-sm">
                       <Icon className="h-5 w-5 text-gray-600 dark:text-gray-400" />

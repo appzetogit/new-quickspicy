@@ -111,9 +111,9 @@ export default function TableBookingConfirmation() {
         : bookingDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
 
     return (
-        <AnimatedPage className="bg-slate-50 min-h-screen pb-24">
+        <AnimatedPage className="bg-slate-50 min-h-screen pb-24 desk:mx-auto desk:max-w-2xl desk:pt-8">
             {/* Header */}
-            <div className="bg-[#E64100] text-white px-4 py-4 sticky top-0 z-50 shadow-md">
+            <div className="bg-[#E64100] text-white px-4 py-4 sticky top-0 z-50 shadow-md desk:static desk:mx-4 desk:rounded-2xl">
                 <div className="flex items-center gap-3">
                     <button onClick={goBack} className="p-1 hover:bg-white/10 rounded-full transition-colors">
                         <ArrowLeft className="w-6 h-6" />
@@ -256,7 +256,7 @@ export default function TableBookingConfirmation() {
             </div>
 
             {/* Sticky Action Button */}
-            <div className="fixed bottom-0 left-0 w-full bg-white border-t border-slate-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.05)] z-50">
+            <div className="desk:static desk:border-0 desk:bg-transparent desk:shadow-none fixed bottom-0 left-0 w-full bg-white border-t border-slate-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.05)] z-50">
                 <Button
                     onClick={handleBooking}
                     disabled={bookingInProgress}

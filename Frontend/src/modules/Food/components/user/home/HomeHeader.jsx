@@ -223,7 +223,7 @@ export default function HomeHeader({
   return (
     <>
       <div
-        className="relative h-[340px] w-full overflow-hidden rounded-b-[2rem] shadow-[0_10px_40px_rgba(230,65,0,0.15)] dark:shadow-[0_20px_60px_rgba(0,0,0,0.45)]"
+        className="relative h-[340px] w-full overflow-hidden desk:mx-4 desk:h-[300px] desk:w-auto desk:rounded-3xl desk:shadow-none rounded-b-[2rem] shadow-[0_10px_40px_rgba(230,65,0,0.15)] dark:shadow-[0_20px_60px_rgba(0,0,0,0.45)]"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
@@ -253,7 +253,20 @@ export default function HomeHeader({
         )}
 
         {/* Static Overlay Location Row */}
-        <div className="absolute top-0 inset-x-0 z-20 px-4 pt-5 flex items-center justify-between gap-3">
+        {/* Without banners the desktop hero carries the brand line instead of a blank block. */}
+        {!hasDynamicBanners && topBannersLoaded && (
+          <div className="absolute inset-0 z-10 hidden flex-col items-start justify-center gap-3 bg-gradient-to-r from-brand-600 to-brand-400 px-14 text-white desk:flex">
+            <h1 className="max-w-xl text-[44px] font-bold leading-tight tracking-tight">Hot food, delivered quick</h1>
+            <p className="max-w-md text-base text-white/90">
+              Order from your favourite local restaurants. Live tracking, cash or online payment.
+            </p>
+            {/* The artwork has a white border of its own; the frame crops it off. */}
+            <span aria-hidden="true" className="pointer-events-none absolute right-20 top-1/2 h-52 w-52 -translate-y-1/2 overflow-hidden rounded-[2.5rem] shadow-2xl">
+              <img src={foodIcon} alt="" className="h-full w-full scale-[1.32] object-cover" />
+            </span>
+          </div>
+        )}
+        <div className="desk:hidden absolute top-0 inset-x-0 z-20 px-4 pt-5 flex items-center justify-between gap-3">
           <div 
             className="flex items-center gap-1.5 cursor-pointer group min-w-0 flex-1"
             onClick={handleLocationClick}
@@ -436,7 +449,7 @@ export default function HomeHeader({
 
       {/* Sticky Search Bar wrapper — position adjusts when categories are also stuck */}
       <div
-        className={`relative sticky z-[60] px-3 pb-0 -mt-[256px] mb-[210px] pointer-events-none ${
+        className={`desk:hidden relative sticky z-[60] px-3 pb-0 -mt-[256px] mb-[210px] pointer-events-none ${
           isCategoryStuck ? 'top-0 pt-2' : 'top-2'
         }`}
       >

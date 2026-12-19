@@ -246,7 +246,7 @@ export default function TableBooking() {
   }
 
   return (
-    <AnimatedPage className="min-h-screen bg-[#f5f6fb] pb-40">
+    <AnimatedPage className="min-h-screen bg-[#f5f6fb] pb-40 desk:pb-8">
       <div className="relative overflow-hidden bg-gradient-to-b from-[#ffe7c6] via-[#fff1d7] to-[#f5f6fb] px-4 pb-10 pt-5">
         <div className="absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.65),transparent_65%)]" />
 
@@ -265,7 +265,7 @@ export default function TableBooking() {
         </div>
       </div>
 
-      <div className="mx-auto -mt-4 max-w-md space-y-4 px-4">
+      <div className="mx-auto -mt-4 max-w-md space-y-4 px-4 desk:max-w-2xl">
         {!isDiningEnabled && (
           <section className="rounded-[22px] border border-amber-200 bg-amber-50 px-4 py-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)]">
             <p className="text-sm font-semibold text-amber-900">Dining bookings are paused by this restaurant.</p>
@@ -382,8 +382,8 @@ export default function TableBooking() {
         </section>
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 z-[70] border-t border-[#e6e7ef] bg-[#f5f6fb]/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
-        <div className="mx-auto max-w-md">
+      <div className="desk:static desk:border-0 desk:bg-transparent fixed bottom-0 left-0 right-0 z-[70] border-t border-[#e6e7ef] bg-[#f5f6fb]/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
+        <div className="mx-auto max-w-md desk:max-w-[640px]">
           <Button
             disabled={!canProceed}
             onClick={handleProceed}

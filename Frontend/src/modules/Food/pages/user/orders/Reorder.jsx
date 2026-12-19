@@ -160,9 +160,9 @@ function ItemSheet({ sheet, onClose, onAdd, getVariantQty }) {
   const disabled = !item.canAdd
 
   return createPortal(
-    <div className="fixed inset-0 z-[10001] flex items-end justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-[10001] flex items-end justify-center bg-black/50 desk:items-center" onClick={onClose}>
       <div
-        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 dark:bg-[#1a1a1a]"
+        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 desk:rounded-3xl desk:p-6 dark:bg-[#1a1a1a]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -352,8 +352,8 @@ export default function Reorder() {
 
   return (
     <div className="min-h-screen bg-gray-50 pb-28 dark:bg-[#0a0a0a]">
-      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-gray-100 bg-white px-4 py-3 dark:border-gray-800 dark:bg-[#141414]">
-        <button type="button" onClick={() => navigate(-1)} className="rounded-full p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Back">
+      <header className="qs-pagebar sticky top-0 z-20 flex items-center gap-3 border-b border-gray-100 bg-white px-4 py-3 dark:border-gray-800 dark:bg-[#141414]">
+        <button type="button" onClick={() => navigate(-1)} className="desk:hidden rounded-full p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Back">
           <ArrowLeft className="h-5 w-5 text-gray-800 dark:text-gray-100" />
         </button>
         <div className="min-w-0 flex-1">
@@ -371,7 +371,7 @@ export default function Reorder() {
         </button>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-4 px-4 pt-4">
+      <main className="mx-auto max-w-3xl space-y-4 px-4 pt-4 desk:pt-0">
         {onlyRestaurantId && !loading && (
           <Link to="/food/user/reorder" className="inline-block text-xs font-semibold text-[#E64100]">
             Show all stores
@@ -407,7 +407,7 @@ export default function Reorder() {
       </main>
 
       {cartCount > 0 && (
-        <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
+        <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 desk:hidden">
           <Link
             to="/food/user/cart"
             className="flex w-full max-w-md items-center justify-between rounded-2xl px-5 py-3.5 text-white shadow-lg"

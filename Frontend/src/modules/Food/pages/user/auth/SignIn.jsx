@@ -111,10 +111,10 @@ export default function SignIn() {
   }
 
   return (
-    <AnimatedPage className="min-h-[100dvh] bg-white dark:bg-[#0A0A0B] flex flex-col font-sans overflow-hidden">
+    <AnimatedPage className="min-h-[100dvh] bg-white dark:bg-[#0A0A0B] flex flex-col font-sans overflow-hidden desk:h-screen desk:flex-row">
       {/* Top Branding Section - 40% height */}
       <div
-        className="relative h-[40dvh] w-full overflow-hidden flex flex-col items-center justify-center"
+        className="relative h-[40dvh] w-full desk:h-auto desk:w-[46%] desk:shrink-0 overflow-hidden flex flex-col items-center justify-center"
         style={{
           background:
             "linear-gradient(135deg, rgba(var(--module-theme-rgb, 230, 65, 0), 0.94) 0%, var(--module-theme-color, #E64100) 55%, rgba(var(--module-theme-rgb, 230, 65, 0), 0.82) 100%)",
@@ -149,9 +149,9 @@ export default function SignIn() {
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-        className="flex-1 bg-white dark:bg-[#0A0A0B] rounded-t-[40px] -mt-10 relative z-20 shadow-[0_-20px_40px_rgba(0,0,0,0.05)] px-6 pt-10 pb-6 flex flex-col"
+        className="flex-1 bg-white dark:bg-[#0A0A0B] rounded-t-[40px] -mt-10 relative z-20 shadow-[0_-20px_40px_rgba(0,0,0,0.05)] px-6 pt-10 pb-6 flex flex-col desk:mt-0 desk:justify-center desk:rounded-none desk:shadow-none"
       >
-        <div className="max-w-md mx-auto w-full flex flex-col h-full">
+        <div className="max-w-md mx-auto w-full flex flex-col h-full desk:h-auto">
           <div className="space-y-2 mb-10">
             <h2 className="text-2xl font-black text-zinc-900 dark:text-white tracking-tight">
               Get Started

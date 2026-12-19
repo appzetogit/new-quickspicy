@@ -64,24 +64,30 @@ export default function Collections() {
       {/* Back Button */}
       <button
         onClick={goBack}
-        className="fixed top-4 left-4 z-20 w-10 h-10 bg-gray-800/60 backdrop-blur-sm rounded-full flex items-center justify-center hover:bg-gray-800/80 transition-colors"
+        className="desk:hidden fixed top-4 left-4 z-20 w-10 h-10 bg-gray-800/60 backdrop-blur-sm rounded-full flex items-center justify-center hover:bg-gray-800/80 transition-colors"
       >
         <ArrowLeft className="h-5 w-5 text-white" />
       </button>
 
       {/* Banner Section - Clean without dark overlay */}
-      <div className="relative w-full overflow-hidden min-h-[25vh] md:min-h-[30vh] bg-gradient-to-b from-amber-50 to-white">
+      <div className="relative w-full overflow-hidden min-h-[25vh] md:min-h-[30vh] desk:mx-auto desk:mt-6 desk:min-h-[360px] desk:max-w-[1256px] desk:rounded-3xl bg-gradient-to-b from-amber-50 to-white">
         <div className="absolute inset-0 z-0">
+          {/* Desktop shows the whole banner, with a soft copy of it behind. */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-80 blur-2xl desk:block"
+            style={{ backgroundImage: `url("${collectionsBanner}")` }}
+          />
           <img
             src={collectionsBanner}
             alt="Your Collections"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover desk:relative desk:object-contain"
           />
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="sticky top-0 bg-white dark:bg-[#1a1a1a] z-10 border-b dark:border-gray-800">
+      <div className="sticky top-0 bg-white dark:bg-[#1a1a1a] z-10 border-b dark:border-gray-800 desk:static desk:mx-auto desk:mt-4 desk:max-w-[1256px] desk:bg-transparent">
         <div className="flex">
           <button
             onClick={() => setActiveTab("delivery")}
@@ -107,8 +113,8 @@ export default function Collections() {
       </div>
 
       {/* Content */}
-      <div className="px-4 sm:px-6 md:px-8 lg:px-10 py-6 md:py-8 lg:py-10">
-        <div className="max-w-7xl mx-auto">
+      <div className="px-4 sm:px-6 md:px-8 lg:px-10 desk:px-8 py-6 md:py-8 lg:py-10">
+        <div className="max-w-7xl mx-auto desk:max-w-[1256px]">
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 md:gap-5 lg:gap-6">
             {/* Collection Cards */}
             {currentCollections.map((collection, index) => (
@@ -186,7 +192,7 @@ export default function Collections() {
 
       {/* Custom Create Collection Modal */}
       {isCreateDialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 desk:z-[60] flex items-center justify-center">
           {/* Backdrop */}
           <div
             className="absolute inset-0 bg-black/40"

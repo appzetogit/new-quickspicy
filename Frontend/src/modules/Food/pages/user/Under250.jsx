@@ -1036,7 +1036,7 @@ export default function Under250() {
       <div
         ref={bannerShellRef}
         data-banner-shell="true"
-        className="relative w-full overflow-hidden h-[clamp(240px,40vw,520px)] bg-white"
+        className="relative w-full overflow-hidden h-[clamp(240px,40vw,520px)] bg-white desk:mx-auto desk:mt-6 desk:h-[clamp(260px,26vw,400px)] desk:max-w-[1256px] desk:rounded-3xl"
       >
         <div
           className="absolute inset-0 z-0 overflow-hidden"
@@ -1049,7 +1049,13 @@ export default function Under250() {
             style={{ transform: `translateX(-${currentBannerIndex * 100}%)` }}
           >
             {displayBanners.map((bannerSrc, index) => (
-              <div key={`${bannerSrc}-${index}`} className="relative h-full w-full shrink-0">
+              <div key={`${bannerSrc}-${index}`} className="relative h-full w-full shrink-0 desk:overflow-hidden">
+                {/* Desktop: the banner is narrower than the screen, so a soft copy of it fills the sides. */}
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-80 blur-2xl desk:block"
+                  style={{ backgroundImage: `url("${bannerSrc}")` }}
+                />
                 <OptimizedImage
                   src={bannerSrc}
                   alt={`Switch 99 Banner ${index + 1}`}
@@ -1083,11 +1089,11 @@ export default function Under250() {
       </div>
 
       {/* Content Section */}
-      <div className="relative max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 xl:px-12 space-y-0 pt-2 sm:pt-3 md:pt-4 lg:pt-6 pb-24 md:pb-8 lg:pb-10">
+      <div className="relative max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 xl:px-12 desk:max-w-[1320px] desk:px-8 space-y-0 pt-2 sm:pt-3 md:pt-4 lg:pt-6 pb-24 md:pb-8 lg:pb-10">
 
         <section className="space-y-1 sm:space-y-1.5">
           <div
-            className="flex gap-3 sm:gap-4 md:gap-5 lg:gap-6 overflow-x-auto md:overflow-x-visible overflow-y-visible scrollbar-hide scroll-smooth px-2 sm:px-3 py-2 sm:py-3 md:py-4"
+            className="flex gap-3 sm:gap-4 md:gap-5 lg:gap-6 overflow-x-auto md:overflow-x-visible overflow-y-visible scrollbar-hide scroll-smooth px-2 sm:px-3 desk:px-0 py-2 sm:py-3 md:py-4"
             style={{
               scrollbarWidth: "none",
               msOverflowStyle: "none",
@@ -1197,7 +1203,7 @@ export default function Under250() {
                 {/* Restaurant Header */}
                 <div className="flex items-start justify-between mb-3 md:mb-4 lg:mb-6">
                   <div className="flex-1">
-                    <h3 className="text-lg sm:text-xl md:text-2xl lg:text-3xl xl:text-4xl font-bold text-gray-900 dark:text-white mb-1 md:mb-2">
+                    <h3 className="text-lg sm:text-xl md:text-2xl lg:text-3xl xl:text-4xl desk:text-2xl font-bold text-gray-900 dark:text-white mb-1 md:mb-2">
                       {restaurant.name}
                     </h3>
                     <div className="flex items-center gap-2 text-sm md:text-base lg:text-lg text-gray-500 dark:text-gray-400">
@@ -1305,7 +1311,7 @@ export default function Under250() {
                               </div>
                               <div className="flex items-center justify-between">
                                 <div>
-                                  <div className="text-base md:text-lg lg:text-xl xl:text-2xl">
+                                  <div className="text-base md:text-lg lg:text-xl xl:text-2xl desk:text-lg">
                                     <FoodPriceDisplay item={item} />
                                   </div>
                                   {item.bestPrice && (
@@ -1388,7 +1394,7 @@ export default function Under250() {
                 stiffness: 300,
                 damping: 30
               }}
-              className="fixed bottom-0 left-0 right-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:max-w-lg lg:max-w-2xl bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl z-[110] max-h-[60vh] md:max-h-[80vh] overflow-hidden flex flex-col"
+              className="qs-sheet fixed bottom-0 left-0 right-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:max-w-lg lg:max-w-2xl bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl z-[110] max-h-[60vh] md:max-h-[80vh] overflow-hidden flex flex-col"
             >
               {/* Drag Handle */}
               <div className="flex justify-center pt-3 pb-2">
@@ -1462,7 +1468,7 @@ export default function Under250() {
 
             {/* Item Detail Bottom Sheet */}
             <motion.div
-              className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:max-w-2xl lg:max-w-4xl xl:max-w-5xl z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl max-h-[90vh] md:max-h-[85vh] flex flex-col"
+              className="qs-sheet qs-sheet-lg fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:max-w-2xl lg:max-w-4xl xl:max-w-5xl z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl max-h-[90vh] md:max-h-[85vh] flex flex-col"
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
@@ -1772,7 +1778,7 @@ export default function Under250() {
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
               transition={{ duration: 0.2, type: "spring", damping: 28, stiffness: 320 }}
-              className="fixed bottom-0 left-0 right-0 z-[10021] bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl px-4 py-4"
+              className="qs-sheet fixed bottom-0 left-0 right-0 z-[10021] bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl px-4 py-4"
             >
               <div className="flex justify-center pb-3">
                 <div className="w-12 h-1 bg-gray-300 rounded-full" />

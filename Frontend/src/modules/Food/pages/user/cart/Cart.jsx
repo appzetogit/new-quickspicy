@@ -2578,7 +2578,7 @@ export default function Cart() {
   if (cart.length === 0 && !showOrderSuccess && !showPlacingOrder) {
     return (
       <AnimatedPage className="min-h-screen bg-gray-50 dark:bg-[#0a0a0a]">
-        <div className="bg-white dark:bg-[#1a1a1a] border-b dark:border-gray-800 sticky top-0 z-10">
+        <div className="bg-white dark:bg-[#1a1a1a] border-b dark:border-gray-800 sticky top-0 z-10 desk:hidden">
           <div className="flex items-center gap-3 px-4 py-3">
             <Button 
               variant="ghost" 
@@ -2591,7 +2591,7 @@ export default function Cart() {
             <span className="font-semibold text-gray-800 dark:text-white">Cart</span>
           </div>
         </div>
-        <div className="flex flex-col items-center justify-center py-20 px-4">
+        <div className="flex flex-col items-center justify-center py-20 px-4 desk:py-32">
           <div className="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-4">
             <Utensils className="h-10 w-10 text-gray-400" />
           </div>
@@ -2613,10 +2613,97 @@ export default function Cart() {
     )
   }
 
+  // One pay bar, two places: pinned to the bottom on phones, under the bill on desktop.
+  const payBar = (
+    <>
+      {servicePaused ? (
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          <ServicePausedBanner status={servicePauseStatus} title="Orders are paused in your area" />
+        </div>
+      ) : null}
+      <div className="max-w-7xl mx-auto px-4 py-3">
+        <div className="max-w-lg mx-auto flex items-stretch gap-3">
+          <button
+            type="button"
+            onClick={() => setShowPaymentSheet(true)}
+            className="flex-1 min-w-0 text-left px-1 py-1"
+          >
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center gap-1">
+              Pay using <ChevronUp className="h-3 w-3" />
+            </p>
+            <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
+              {selectedPaymentLabel}
+            </p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+              {selectedPaymentMethod === "wallet"
+                ? `Balance ${RUPEE_SYMBOL}${walletBalance.toFixed(0)}`
+                : selectedPaymentMethod === "cash"
+                  ? "Pay the rider when your order arrives"
+                  : "UPI, Cards, Netbanking"}
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={handlePlaceOrder}
+            disabled={
+              isPlacingOrder ||
+              loadingRestaurant ||
+              !canPlaceOrder ||
+              servicePaused ||
+              noPaymentMethod ||
+              (selectedPaymentMethod === "wallet" && walletBalance < total)
+            }
+            className="shrink-0 min-w-[132px] px-5 rounded-full text-white font-bold text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+            style={{
+              backgroundColor: "var(--module-theme-color, #E64100)",
+              boxShadow: "0 8px 20px rgba(var(--module-theme-rgb, 230, 65, 0), 0.28)",
+            }}
+          >
+            {isPlacingOrder
+              ? "Processing..."
+              : loadingRestaurant
+                ? "Loading..."
+                : !canPlaceOrder
+                  ? "Offline"
+                  : servicePaused
+                    ? "Orders paused"
+                  : !hasSavedAddress
+                    ? "Add Address"
+                    : `Pay ${RUPEE_SYMBOL}${total.toFixed(0)}`}
+          </button>
+        </div>
+      </div>
+    </>
+  )
+
+  const cartTabs = (tone) =>
+    allCarts.length > 1 && (
+      <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" role="tablist" aria-label="Your carts">
+        {allCarts.map((entry) => {
+          const entryKey = entry.restaurantId || entry.key
+          const isSelected = entryKey === activeRestaurantId
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => switchCart(entryKey)}
+              className={`shrink-0 max-w-[14rem] truncate rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                isSelected ? tone.on : tone.off
+              }`}
+            >
+              {entry.restaurantName || "Restaurant"} · {entry.itemCount} {entry.itemCount === 1 ? "item" : "items"}
+            </button>
+          )
+        })}
+      </div>
+    )
+
   return (
     <div className="relative min-h-screen bg-slate-50 dark:bg-[#0a0a0a]">
       {/* Header */}
-      <div className="sticky top-0 z-20 flex-shrink-0 text-white">
+      <div className="sticky top-0 z-20 flex-shrink-0 text-white desk:hidden">
         <div style={{ backgroundColor: "var(--module-theme-color, #E64100)" }}>
           <div className="max-w-7xl mx-auto px-3 md:px-6 pt-4 pb-4 md:pt-5 md:pb-5">
             <div className="flex items-start gap-2.5">
@@ -2654,30 +2741,10 @@ export default function Cart() {
                 <Share2 className="h-4 w-4" />
               </Button>
             </div>
-            {allCarts.length > 1 && (
-              <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" role="tablist" aria-label="Your carts">
-                {allCarts.map((entry) => {
-                  const entryKey = entry.restaurantId || entry.key
-                  const isSelected = entryKey === activeRestaurantId
-                  return (
-                    <button
-                      key={entry.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      onClick={() => switchCart(entryKey)}
-                      className={`shrink-0 max-w-[14rem] truncate rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        isSelected
-                          ? "bg-white text-gray-900 border-white"
-                          : "bg-white/10 text-white border-white/30 hover:bg-white/20"
-                      }`}
-                    >
-                      {entry.restaurantName || "Restaurant"} · {entry.itemCount} {entry.itemCount === 1 ? "item" : "items"}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+            {cartTabs({
+              on: "bg-white text-gray-900 border-white",
+              off: "bg-white/10 text-white border-white/30 hover:bg-white/20",
+            })}
           </div>
         </div>
 
@@ -2693,8 +2760,44 @@ export default function Cart() {
         </div>
       </div>
 
+      {/* Desktop heading: the same address and share controls as the phone bar */}
+      <div className="qs-container hidden pt-8 desk:block">
+        <div className="flex items-end justify-between gap-6">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">Cart</h1>
+            <p className="mt-1 truncate text-base text-gray-500 dark:text-gray-400">{restaurantName}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowAddressSheet(true)}
+              className="flex max-w-xl items-center gap-2.5 rounded-full border border-gray-200 bg-white px-4 py-2.5 text-left text-sm text-gray-700 transition-colors hover:border-brand-500 dark:border-white/15 dark:bg-[#1a1a1a] dark:text-gray-200"
+            >
+              <Home className="h-4 w-4 shrink-0 text-brand-500" />
+              <span className="truncate">
+                {headerDeliveryTime} to <span className="font-semibold">{headerAddressLabel}</span>
+                {headerAddressText ? ` | ${headerAddressText}` : ""}
+              </span>
+              <ChevronDown className="h-4 w-4 shrink-0" />
+            </button>
+            <button
+              type="button"
+              onClick={handleShare}
+              aria-label="Share"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 transition-colors hover:border-brand-500 hover:text-brand-500 dark:border-white/15 dark:bg-[#1a1a1a] dark:text-gray-200"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        {cartTabs({
+          on: "border-brand-500 bg-brand-500 text-white",
+          off: "border-gray-200 bg-white text-gray-700 hover:border-brand-500 dark:border-white/15 dark:bg-[#1a1a1a] dark:text-gray-200",
+        })}
+      </div>
+
       {!canPlaceOrder && cart.length > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800 px-4 md:px-6 py-2.5">
+        <div className="desk:mx-auto desk:mt-4 desk:max-w-[1256px] desk:rounded-xl desk:border bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800 px-4 md:px-6 py-2.5">
           <div className="max-w-7xl mx-auto">
             <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
               {restaurantName} is currently offline. You can keep items in your cart, but checkout will open once the restaurant is back online.
@@ -2704,7 +2807,7 @@ export default function Cart() {
       )}
 
       {/* Scrollable Content Area */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24 relative z-10 bg-slate-50 dark:bg-[#0a0a0a]">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden pb-24 relative z-10 bg-slate-50 dark:bg-[#0a0a0a] desk:overflow-visible desk:bg-transparent desk:pb-0">
         <CartAutoCouponBanner
           appliedCoupon={appliedCoupon?.autoApplied ? appliedCoupon : null}
           savings={itemDiscountAmount}
@@ -2721,10 +2824,11 @@ export default function Cart() {
           </div>
         )}
 
-        <div className="max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-4 pb-4 md:pb-6">
-          <div className="max-w-3xl mx-auto">
-            {/* Main Cart Content */}
-            <div className="space-y-2 md:space-y-4">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-4 pb-4 md:pb-6 desk:max-w-[1320px] desk:px-8 desk:pt-6">
+          <div className="max-w-3xl mx-auto desk:max-w-none">
+            {/* Main Cart Content: one column, or order on the left and bill on the right */}
+            <div className="space-y-2 md:space-y-4 desk:grid desk:grid-cols-[minmax(0,1fr)_400px] desk:items-start desk:gap-6 desk:space-y-0">
+              <div className="space-y-2 md:space-y-4">
               {/* Cart Items */}
               <div className="bg-white dark:bg-[#1a1a1a] px-4 md:px-6 py-4 md:py-5 rounded-2xl md:rounded-3xl shadow-sm border border-slate-100 dark:border-gray-800">
                 <div className="space-y-3 md:space-y-4">
@@ -3205,12 +3309,15 @@ export default function Cart() {
                   </div>
                 )}
               </div>
-{/* Bill Details */}
+              </div>
+
+              <div className="space-y-2 md:space-y-4 desk:sticky desk:top-[100px]">
+              {/* Bill Details */}
               <div className="bg-white dark:bg-[#1a1a1a] px-4 py-4 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-800">
                 <button
                   type="button"
                   onClick={() => setShowBillDetails(!showBillDetails)}
-                  className="flex items-center justify-between w-full"
+                  className="flex items-center justify-between w-full desk:pointer-events-none"
                 >
                   <div className="flex items-center gap-3">
                     <Receipt className="h-5 w-5 text-emerald-600 shrink-0" />
@@ -3221,11 +3328,11 @@ export default function Cart() {
                       <p className="text-xs text-emerald-600 mt-0.5">Incl. all taxes & charges</p>
                     </div>
                   </div>
-                  <ChevronUp className={`h-4 w-4 text-gray-400 transition-transform ${showBillDetails ? "" : "rotate-180"}`} />
+                  <ChevronUp className={`desk:hidden h-4 w-4 text-gray-400 transition-transform ${showBillDetails ? "" : "rotate-180"}`} />
                 </button>
 
-                {showBillDetails && (
-                  <div className="mt-4 pt-4 border-t border-dashed border-gray-200 dark:border-gray-800 space-y-3">
+                {/* Always open on desktop, where there is room for it */}
+                  <div className={`mt-4 pt-4 border-t border-dashed border-gray-200 dark:border-gray-800 space-y-3 ${showBillDetails ? "" : "hidden desk:block"}`}>
                     <div className="flex justify-between text-sm items-start gap-3">
                       <span className="text-gray-600 dark:text-gray-400 border-b border-dotted border-gray-300 shrink-0">Item Total</span>
                       <DualMoney
@@ -3299,12 +3406,16 @@ export default function Cart() {
                       </div>
                     )}
                   </div>
-                )}
+              </div>
+
+              <div className="hidden rounded-2xl border border-slate-100 bg-white shadow-sm desk:block dark:border-gray-800 dark:bg-[#1a1a1a]">
+                {payBar}
               </div>
 
               <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed px-1">
                 Cancellation policy: Please double-check your order and address details. Orders are non-refundable once placed.
               </p>
+              </div>
 
             </div>
           </div>
@@ -3313,66 +3424,10 @@ export default function Cart() {
 
       {/* Bottom Sticky - Pay bar */}
       <div
-        className="bg-white dark:bg-[#1a1a1a] border-t dark:border-gray-800 shadow-[0_-8px_30px_rgba(0,0,0,0.08)] z-30 flex-shrink-0 fixed bottom-0 left-0 right-0"
+        className="bg-white dark:bg-[#1a1a1a] border-t dark:border-gray-800 shadow-[0_-8px_30px_rgba(0,0,0,0.08)] z-30 flex-shrink-0 fixed bottom-0 left-0 right-0 desk:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        {servicePaused ? (
-          <div className="max-w-lg mx-auto px-4 pt-3">
-            <ServicePausedBanner status={servicePauseStatus} title="Orders are paused in your area" />
-          </div>
-        ) : null}
-        <div className="max-w-7xl mx-auto px-4 py-3">
-          <div className="max-w-lg mx-auto flex items-stretch gap-3">
-            <button
-              type="button"
-              onClick={() => setShowPaymentSheet(true)}
-              className="flex-1 min-w-0 text-left px-1 py-1"
-            >
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center gap-1">
-                Pay using <ChevronUp className="h-3 w-3" />
-              </p>
-              <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                {selectedPaymentLabel}
-              </p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                {selectedPaymentMethod === "wallet"
-                  ? `Balance ${RUPEE_SYMBOL}${walletBalance.toFixed(0)}`
-                  : selectedPaymentMethod === "cash"
-                    ? "Pay the rider when your order arrives"
-                    : "UPI, Cards, Netbanking"}
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={handlePlaceOrder}
-              disabled={
-                isPlacingOrder ||
-                loadingRestaurant ||
-                !canPlaceOrder ||
-                servicePaused ||
-                noPaymentMethod ||
-                (selectedPaymentMethod === "wallet" && walletBalance < total)
-              }
-              className="shrink-0 min-w-[132px] px-5 rounded-full text-white font-bold text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-              style={{
-                backgroundColor: "var(--module-theme-color, #E64100)",
-                boxShadow: "0 8px 20px rgba(var(--module-theme-rgb, 230, 65, 0), 0.28)",
-              }}
-            >
-              {isPlacingOrder
-                ? "Processing..."
-                : loadingRestaurant
-                  ? "Loading..."
-                  : !canPlaceOrder
-                    ? "Offline"
-                    : servicePaused
-                      ? "Orders paused"
-                    : !hasSavedAddress
-                      ? "Add Address"
-                      : `Pay ${RUPEE_SYMBOL}${total.toFixed(0)}`}
-            </button>
-          </div>
-        </div>
+        {payBar}
       </div>
 
           {/* Placing Order Modal */}
@@ -3383,7 +3438,7 @@ export default function Cart() {
 
               {/* Modal Sheet */}
               <div
-                className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl shadow-2xl overflow-hidden"
+                className="qs-sheet absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl shadow-2xl overflow-hidden"
                 style={{ animation: 'slideUpModal 0.4s cubic-bezier(0.16, 1, 0.3, 1)' }}
               >
                 <div className="px-6 py-8">
@@ -3590,11 +3645,11 @@ export default function Cart() {
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
                   transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                  className="fixed bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-[1.75rem] z-[101] shadow-2xl overflow-hidden max-h-[78vh] flex flex-col"
+                  className="qs-sheet fixed bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-[1.75rem] z-[101] shadow-2xl overflow-hidden max-h-[78vh] flex flex-col"
                   style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
                 >
                   <div className="p-5 flex flex-col min-h-0">
-                    <div className="w-10 h-1 bg-gray-200 dark:bg-gray-800 rounded-full mx-auto mb-4" />
+                    <div className="qs-grabber w-10 h-1 bg-gray-200 dark:bg-gray-800 rounded-full mx-auto mb-4" />
                     <div className="flex items-center justify-between mb-4">
                       <h2 className="text-lg font-bold text-gray-900 dark:text-white">Choose a delivery address</h2>
                       <button
@@ -3692,11 +3747,11 @@ export default function Cart() {
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
                   transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                  className="fixed bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-[1.75rem] z-[101] shadow-2xl overflow-hidden"
+                  className="qs-sheet fixed bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-[1.75rem] z-[101] shadow-2xl overflow-hidden"
                   style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
                 >
                   <div className="p-5">
-                    <div className="w-10 h-1 bg-gray-200 dark:bg-gray-800 rounded-full mx-auto mb-4" />
+                    <div className="qs-grabber w-10 h-1 bg-gray-200 dark:bg-gray-800 rounded-full mx-auto mb-4" />
                     <div className="flex items-center justify-between mb-4">
                       <h2 className="text-lg font-bold text-gray-900 dark:text-white">Cooking requests</h2>
                       <button
@@ -3756,7 +3811,7 @@ export default function Cart() {
                 animate={{ x: 0 }}
                 exit={{ x: "100%" }}
                 transition={{ type: "spring", damping: 32, stiffness: 320 }}
-                className="fixed inset-0 z-[95] bg-slate-50 dark:bg-[#0a0a0a] flex flex-col"
+                className="qs-sheet qs-fullsheet fixed inset-0 z-[95] bg-slate-50 dark:bg-[#0a0a0a] flex flex-col"
               >
                 <div
                   className="sticky top-0 z-10 text-white shadow-sm"
@@ -3923,12 +3978,12 @@ export default function Cart() {
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
                   transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                  className="fixed bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-[2rem] z-[101] shadow-2xl overflow-hidden max-h-[82vh] md:max-h-[60vh] flex flex-col"
+                  className="qs-sheet fixed bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-[2rem] z-[101] shadow-2xl overflow-hidden max-h-[82vh] md:max-h-[60vh] flex flex-col"
                   style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
                 >
                   <div className="p-5 md:p-6 flex flex-col h-full min-h-0">
                     {/* Compact Drag handle */}
-                    <div className="w-10 h-1 bg-gray-200 dark:bg-gray-800 rounded-full mx-auto mb-5" />
+                    <div className="qs-grabber w-10 h-1 bg-gray-200 dark:bg-gray-800 rounded-full mx-auto mb-5" />
 
                     <div className="flex items-center justify-between mb-5">
                       <div>

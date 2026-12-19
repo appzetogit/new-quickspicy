@@ -257,8 +257,8 @@ export default function DiningRestaurantDetails() {
 
   return (
     <div className="min-h-screen bg-[#f6f7fb] pb-28">
-      <section className="mx-auto max-w-md bg-[#f6f7fb]">
-        <div className="relative h-[392px] overflow-hidden">
+      <section className="mx-auto max-w-md bg-[#f6f7fb] desk:max-w-[960px] desk:pt-6">
+        <div className="relative h-[392px] overflow-hidden desk:rounded-3xl">
           {heroImage ? (
             <img src={heroImage} alt={restaurantName} className="h-full w-full object-cover" />
           ) : (
@@ -365,7 +365,7 @@ export default function DiningRestaurantDetails() {
       </section>
 
       <div className="sticky top-0 z-30 border-b border-[#ececf3] bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto max-w-md px-3 pb-3 pt-3">
+        <div className="mx-auto max-w-md px-3 pb-3 pt-3 desk:max-w-[960px]">
           <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {topTabs.map((tab) => (
               <button
@@ -387,7 +387,7 @@ export default function DiningRestaurantDetails() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-md px-4 pt-4">
+      <div className="mx-auto max-w-md px-4 pt-4 desk:max-w-[960px]">
         <section id="restaurant-prebook">
           <div>
             <h2 className="text-[29px] font-black leading-none text-[#23180f]">Pre-book offers</h2>
@@ -519,8 +519,8 @@ export default function DiningRestaurantDetails() {
         </section>
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#ebe5da] bg-white/95 p-4 backdrop-blur-xl">
-        <div className="mx-auto max-w-md">
+      <div className="desk:static desk:border-0 desk:bg-transparent fixed bottom-0 left-0 right-0 z-30 border-t border-[#ebe5da] bg-white/95 p-4 backdrop-blur-xl">
+        <div className="mx-auto max-w-md desk:max-w-[928px]">
           <Button
             onClick={() => isDiningEnabled && setIsBookingSheetOpen(true)}
             disabled={!isDiningEnabled}
@@ -536,15 +536,15 @@ export default function DiningRestaurantDetails() {
       </div>
 
       {isBookingSheetOpen && (
-        <div className="fixed inset-0 z-40">
+        <div className="fixed inset-0 z-40 desk:z-[60]">
           <button
             aria-label="Close booking sheet"
             className="absolute inset-0 bg-black/35"
             onClick={() => setIsBookingSheetOpen(false)}
           />
 
-          <div className="absolute bottom-0 left-0 right-0 rounded-t-[28px] bg-white px-4 pb-6 pt-4 shadow-[0_-20px_60px_rgba(15,23,42,0.18)]">
-            <div className="mx-auto mb-4 h-1.5 w-14 rounded-full bg-[#e7e5e4]" />
+          <div className="qs-sheet absolute bottom-0 left-0 right-0 rounded-t-[28px] bg-white px-4 pb-6 pt-4 shadow-[0_-20px_60px_rgba(15,23,42,0.18)]">
+            <div className="mx-auto qs-grabber mb-4 h-1.5 w-14 rounded-full bg-[#e7e5e4]" />
 
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>

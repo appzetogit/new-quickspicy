@@ -202,9 +202,9 @@ export default function Coffee() {
   }
 
   return (
-    <AnimatedPage className="bg-white" style={{ minHeight: '100vh', paddingBottom: '80px', overflow: 'visible' }}>
+    <AnimatedPage className="bg-white desk:bg-transparent" style={{ minHeight: '100vh', paddingBottom: '80px', overflow: 'visible' }}>
       {/* Banner Section with Back Button and Location */}
-      <div className="relative w-full overflow-hidden">
+      <div className="relative w-full overflow-hidden desk:mx-auto desk:mt-6 desk:h-[320px] desk:max-w-[1256px] desk:rounded-3xl [&_img]:desk:h-[320px] [&_img]:desk:object-cover">
         {/* Background with coffee banner */}
         <div className="relative w-full z-0">
           <img

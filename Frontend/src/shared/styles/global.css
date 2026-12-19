@@ -9,6 +9,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Where the customer app switches to its desktop layout. Above an upright
+   tablet (1024px) on purpose: phones and portrait tablets keep the app layout. */
+@theme {
+  --breakpoint-desk: 68.75rem;
+}
+
 /* Quick Spicy brand. #E64100 is the Quick Spicy Deep Orange shared with the mobile apps; everything else is derived. */
 :root {
   font-family: 'Poppins', system-ui, Avenir, Helvetica, Arial, sans-serif;

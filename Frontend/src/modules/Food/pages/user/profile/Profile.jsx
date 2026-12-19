@@ -354,7 +354,7 @@ export default function Profile() {
       <div className="max-w-md md:max-w-2xl lg:max-w-4xl xl:max-w-5xl mx-auto px-4 sm:px-6 md:px-8 lg:px-10 xl:px-12 py-4 sm:py-6 md:py-8 lg:py-10 pb-20 sm:pb-24">
         {/* Header: Back Arrow */}
         <div className="flex items-center mb-4">
-          <Link to="/user">
+          <Link className="desk:hidden" to="/user">
             <Button variant="ghost" size="icon" className="h-8 w-8 p-0">
               <ArrowLeft className="h-5 w-5 text-black dark:text-white" />
             </Button>
@@ -410,7 +410,7 @@ export default function Profile() {
         </Card>
 
         {/* Account Options */}
-        <div className="space-y-2 mb-3 mt-3">
+        <div className="space-y-2 mb-3 mt-3 desk:mb-6 desk:mt-5 desk:grid desk:grid-cols-2 desk:gap-3 desk:space-y-0">
           <Link to="/user/wallet" className="block">
             <motion.div
               whileHover={{ x: 4, scale: 1.01 }}
@@ -734,7 +734,7 @@ export default function Profile() {
               Food Orders
             </h3>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2 desk:grid desk:grid-cols-2 desk:gap-3 desk:space-y-0">
             <Link to="/user/orders" className="block">
               <motion.div
                 whileHover={{ x: 4, scale: 1.01 }}
@@ -791,7 +791,7 @@ export default function Profile() {
               More
             </h3>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2 desk:grid desk:grid-cols-2 desk:gap-3 desk:space-y-0">
             <Link to="/user/profile/support" className="block">
               <motion.div
                 whileHover={{ x: 4, scale: 1.01 }}

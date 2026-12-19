@@ -46,6 +46,7 @@ import AnimatedPage from "@food/components/user/AnimatedPage"
 import { useCart } from "@food/context/CartContext"
 import { useProfile } from "@food/context/ProfileContext"
 import AddToCartAnimation from "@food/components/user/AddToCartAnimation"
+import RestaurantCartPanel from "@food/components/user/RestaurantCartPanel"
 import VariantSelector from "@food/components/user/VariantSelector"
 import FoodPriceDisplay from "@food/components/user/FoodPriceDisplay"
 import { getCompanyNameAsync } from "@food/utils/businessSettings"
@@ -1428,6 +1429,28 @@ function RestaurantDetailsContent() {
     }
   }, [menuCategories, selectedMenuCategory])
 
+  // Desktop category list: which section is on screen, and jumping to one.
+  const [activeMenuSection, setActiveMenuSection] = useState(null)
+  useEffect(() => {
+    if (!window.matchMedia("(min-width: 68.75rem)").matches || menuCategories.length === 0) return undefined
+    const sync = () => {
+      let current = menuCategories[0].sectionIndex
+      for (const { sectionIndex } of menuCategories) {
+        const top = document.getElementById(`menu-section-${sectionIndex}`)?.getBoundingClientRect().top
+        if (top != null && top <= 140) current = sectionIndex
+      }
+      setActiveMenuSection(current)
+    }
+    sync()
+    window.addEventListener("scroll", sync, { passive: true })
+    return () => window.removeEventListener("scroll", sync)
+  }, [menuCategories])
+
+  const jumpToMenuSection = (sectionIndex) => {
+    setExpandedSections((prev) => (prev.has(sectionIndex) ? prev : new Set(prev).add(sectionIndex)))
+    document.getElementById(`menu-section-${sectionIndex}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
+
   // Handle bookmark click
   const handleBookmarkClick = (item) => {
     const restaurantId = restaurant?.restaurantId || restaurant?._id || restaurant?.id
@@ -2069,8 +2092,8 @@ function RestaurantDetailsContent() {
         }`}
     >
       {/* Sticky Header — overlays hero image */}
-      <div className="sticky top-0 z-50 bg-transparent pointer-events-none">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 md:px-8 lg:px-10 xl:px-12 py-2.5 sm:py-3 pointer-events-auto">
+      <div className="sticky top-0 z-50 bg-transparent pointer-events-none desk:relative desk:top-6 desk:z-20">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 md:px-8 lg:px-10 xl:px-12 py-2.5 sm:py-3 pointer-events-auto desk:max-w-[1320px] desk:px-12 desk:py-4">
           <div className="flex items-center gap-2 sm:gap-3">
             <Button
               variant="ghost"
@@ -2085,14 +2108,14 @@ function RestaurantDetailsContent() {
               {!showSearch ? (
                 <Button
                   variant="ghost"
-                  className="rounded-full h-9 sm:h-10 px-3 sm:px-4 border border-white/50 dark:border-white/15 shadow-sm !bg-white/40 dark:!bg-black/30 backdrop-blur-md flex items-center gap-1.5 sm:gap-2 text-gray-900 dark:text-white hover:!bg-white/60 dark:hover:!bg-black/45"
+                  className="desk:hidden rounded-full h-9 sm:h-10 px-3 sm:px-4 border border-white/50 dark:border-white/15 shadow-sm !bg-white/40 dark:!bg-black/30 backdrop-blur-md flex items-center gap-1.5 sm:gap-2 text-gray-900 dark:text-white hover:!bg-white/60 dark:hover:!bg-black/45"
                   onClick={() => setShowSearch(true)}
                 >
                   <Search className="h-4 w-4" />
                   <span className="text-xs sm:text-sm font-medium">Search</span>
                 </Button>
               ) : (
-                <div className="relative flex-1 max-w-xl">
+                <div className="relative flex-1 max-w-xl desk:hidden">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                   <input
                     type="text"
@@ -2131,9 +2154,9 @@ function RestaurantDetailsContent() {
         </div>
       </div>
 
-      <div className="w-full pb-0 -mt-14 sm:-mt-[3.75rem]">
+      <div className="w-full pb-0 -mt-14 sm:-mt-[3.75rem] desk:mx-auto desk:-mt-[72px] desk:max-w-[1320px] desk:px-8 desk:pt-6">
         {/* Hero Banner — full-bleed, extends under transparent header */}
-        <div className="relative left-1/2 w-screen max-w-none -translate-x-1/2 overflow-hidden h-[224px] sm:h-[276px] md:h-[316px] lg:h-[336px]">
+        <div className="relative left-1/2 w-screen max-w-none -translate-x-1/2 overflow-hidden h-[224px] sm:h-[276px] md:h-[316px] lg:h-[336px] desk:left-0 desk:h-[280px] desk:w-full desk:translate-x-0 desk:rounded-3xl">
           <AnimatePresence mode="wait">
             <motion.img
               key={displayHeroImages[currentImageIndex % displayHeroImages.length]}
@@ -2171,7 +2194,7 @@ function RestaurantDetailsContent() {
 
         <div className="max-w-7xl mx-auto w-full">
         {/* Overlapping Restaurant Info Card */}
-        <div className="relative z-10 mx-3 sm:mx-4 md:mx-6 lg:mx-8 xl:mx-12 -mt-6 sm:-mt-8">
+        <div className="relative z-10 mx-3 sm:mx-4 md:mx-6 lg:mx-8 xl:mx-12 -mt-6 sm:-mt-8 desk:mx-12 desk:-mt-20">
           <div className="rounded-[20px] sm:rounded-[24px] bg-white dark:bg-[#141414] px-4 py-3.5 sm:p-5 shadow-[0_4px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_24px_rgba(0,0,0,0.4)] border border-white/80 dark:border-gray-800/80">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -2259,7 +2282,7 @@ function RestaurantDetailsContent() {
           <button
             type="button"
             onClick={() => setShowOffersSheet(true)}
-            className="mx-3 sm:mx-4 md:mx-6 lg:mx-8 xl:mx-12 mt-3 block w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] rounded-2xl px-4 py-3 text-left shadow-[0_6px_20px_rgba(var(--module-theme-rgb,230, 65, 0),0.22)]"
+            className="mx-3 sm:mx-4 md:mx-6 lg:mx-8 xl:mx-12 mt-3 block w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] desk:mx-12 desk:w-[calc(100%-6rem)] rounded-2xl px-4 py-3 text-left shadow-[0_6px_20px_rgba(var(--module-theme-rgb,230, 65, 0),0.22)]"
             style={{ backgroundColor: "var(--module-theme-color, #E64100)" }}
           >
             <div className="flex items-center gap-3">
@@ -2300,8 +2323,29 @@ function RestaurantDetailsContent() {
         )}
 
         {/* Filters Row */}
-        <div className="mt-3 px-3 sm:px-4 md:px-6 lg:px-8 xl:px-12">
-          <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-0.5">
+        <div className="mt-3 px-3 sm:px-4 md:px-6 lg:px-8 xl:px-12 desk:mt-8 desk:!px-0">
+          <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-0.5 desk:gap-3 desk:overflow-visible">
+            <div className="relative mr-auto hidden w-[360px] desk:block">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search dishes..."
+                aria-label="Search dishes"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-11 w-full rounded-full border border-gray-200 bg-white pl-11 pr-10 text-sm text-gray-900 outline-none transition hover:border-gray-300 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 dark:border-white/10 dark:bg-[#141414] dark:text-white"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setShowFilterSheet(true)}
@@ -2394,7 +2438,7 @@ function RestaurantDetailsContent() {
 
           {/* Category Chips */}
           {menuCategories.length > 0 && (
-            <div className="mt-2.5 flex items-center gap-2 overflow-x-auto scrollbar-hide pb-1">
+            <div className="mt-2.5 flex items-center gap-2 overflow-x-auto scrollbar-hide pb-1 desk:hidden">
               <button
                 type="button"
                 onClick={() => setSelectedMenuCategory("all")}
@@ -2446,11 +2490,42 @@ function RestaurantDetailsContent() {
 
       {/* Main Content Card wrapper for menu */}
       <div className="bg-transparent relative z-10 min-h-[40vh] mt-2 sm:mt-3">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 md:px-8 lg:px-10 xl:px-12 pb-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 md:px-8 lg:px-10 xl:px-12 pb-0 desk:grid desk:max-w-[1320px] desk:grid-cols-[220px_minmax(0,1fr)_320px] desk:gap-8 desk:px-8 desk:pt-4">
+
+        {/* Desktop: jump to a section of the menu */}
+        <nav
+          aria-label="Menu categories"
+          data-lenis-prevent
+          className="sticky top-[100px] hidden max-h-[calc(100vh-124px)] self-start overflow-y-auto border-r border-black/5 pr-3 desk:block dark:border-white/10"
+        >
+          <ul className="space-y-0.5">
+            {menuCategories.map((category) => {
+              const isCurrent = activeMenuSection === category.sectionIndex
+              return (
+                <li key={category.id}>
+                  <button
+                    type="button"
+                    aria-current={isCurrent ? "true" : undefined}
+                    onClick={() => jumpToMenuSection(category.sectionIndex)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors ${
+                      isCurrent
+                        ? "bg-brand-50 font-semibold text-brand-500 dark:bg-brand-500/15"
+                        : "font-medium text-gray-600 hover:bg-black/[0.03] hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/5 dark:hover:text-white"
+                    }`}
+                  >
+                    <span className="min-w-0 break-words">{category.name}</span>
+                    <span className="shrink-0 text-xs font-normal text-gray-400">{category.count}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
+        <div className="min-w-0">
 
         {/* Menu Items Section */}
         {restaurant?.menuSections && Array.isArray(restaurant.menuSections) && restaurant.menuSections.length > 0 && (
-          <div className="py-6 sm:py-8 md:py-10 lg:py-12 space-y-6 md:space-y-8 lg:space-y-10">
+          <div className="py-6 sm:py-8 md:py-10 lg:py-12 space-y-6 md:space-y-8 lg:space-y-10 desk:pt-0">
             {filteredSections.length === 0 && hasActiveMenuFilters && (
               <div className="rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 bg-white dark:bg-[#1a1a1a] px-5 py-8 text-center">
                 <p className="text-sm md:text-base font-medium text-gray-700 dark:text-gray-300">
@@ -2477,7 +2552,7 @@ function RestaurantDetailsContent() {
               const isExpanded = expandedSections.has(originalIndex)
 
               return (
-                <div key={sectionIndex} id={sectionId} className="space-y-1 scroll-mt-20">
+                <div key={sectionIndex} id={sectionId} className="space-y-1 scroll-mt-20 desk:scroll-mt-[100px] desk:space-y-3">
                   {/* Section Header */}
                   {isRecommended && (
                     <div className="flex items-center justify-between">
@@ -2583,7 +2658,7 @@ function RestaurantDetailsContent() {
                             }}
                             className={`flex gap-4 p-4 relative cursor-pointer transition-all duration-500 ${highlightedDishId === item.id
                                 ? "bg-gradient-to-r from-pink-50/80 to-white dark:from-pink-950/20 dark:to-[#1a1a1a] border-l-4 border-l-[#E64100] shadow-[0_20px_50px_-12px_rgba(230,65,0,0.5)] scale-[1.02] z-20 rounded-3xl"
-                                : "rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-[#141414] shadow-sm"
+                                : "rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-[#141414] shadow-sm desk:p-5 desk:hover:border-brand-200 desk:hover:shadow-md"
                             }`}
                             onClick={() => handleItemClick(item)}
                           >
@@ -2803,7 +2878,7 @@ function RestaurantDetailsContent() {
                                       }}
                                       className={`flex gap-4 p-4 relative cursor-pointer transition-all duration-500 ${highlightedDishId === item.id
                                         ? "bg-gradient-to-r from-pink-50/80 to-white dark:from-pink-950/20 dark:to-[#1a1a1a] border-l-4 border-l-[#E64100] shadow-[0_20px_50px_-12px_rgba(230,65,0,0.5)] scale-[1.02] z-20 rounded-3xl"
-                                        : "rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-[#141414] shadow-sm"
+                                        : "rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-[#141414] shadow-sm desk:p-5 desk:hover:border-brand-200 desk:hover:shadow-md"
                                     }`}
                                       onClick={() => handleItemClick(item)}
                                     >
@@ -2971,6 +3046,11 @@ function RestaurantDetailsContent() {
           </div>
         )}
         </div>
+        <RestaurantCartPanel
+          restaurantId={restaurant?.restaurantId || restaurant?._id || restaurant?.id}
+          disabled={shouldShowGrayscale}
+        />
+        </div>
       </div>
 
       {/* Menu footer notes (restaurant.menuFooter from the API): disclaimer, nutrition, taxes, packing, FSSAI */}
@@ -2985,7 +3065,7 @@ function RestaurantDetailsContent() {
             ]
         ).filter((note) => note?.key !== "fssai" && note?.text)
         return (
-          <div className="px-4 py-4 mt-2 mb-24 border-t border-dashed border-gray-200 dark:border-gray-800 bg-gray-50/30 dark:bg-white/5 mx-4 rounded-xl space-y-3">
+          <div className="px-4 py-4 mt-2 mb-24 desk:mx-auto desk:mb-0 desk:w-[calc(100%-4rem)] desk:max-w-[1256px] desk:px-6 desk:py-6 border-t border-dashed border-gray-200 dark:border-gray-800 bg-gray-50/30 dark:bg-white/5 mx-4 rounded-xl space-y-3">
             {notes.map((note) => (
               <div key={note.key}>
                 <p className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-widest font-bold mb-0.5">
@@ -3034,7 +3114,7 @@ function RestaurantDetailsContent() {
         !showMenuOptionsSheet &&
         createPortal(
           <div
-            className={`fixed right-4 z-[10000] transition-all duration-300 ease-out ${menuButtonBottomClass}`}
+            className={`desk:hidden fixed right-4 z-[10000] transition-all duration-300 ease-out ${menuButtonBottomClass}`}
           >
             <button
               type="button"
@@ -3067,7 +3147,7 @@ function RestaurantDetailsContent() {
 
                 {/* Menu Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[85vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[85vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -3160,7 +3240,7 @@ function RestaurantDetailsContent() {
 
                 {/* Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl h-[80vh] md:h-auto md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl h-[80vh] md:h-auto md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -3374,7 +3454,7 @@ function RestaurantDetailsContent() {
 
                 {/* Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl h-[75vh] md:h-auto md:max-h-[90vh] md:max-w-xl w-full md:w-auto flex flex-col"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl h-[75vh] md:h-auto md:max-h-[90vh] md:max-w-xl w-full md:w-auto flex flex-col"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -3479,7 +3559,7 @@ function RestaurantDetailsContent() {
 
                 {/* Manage Collections Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl md:max-w-lg w-full md:w-auto"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl md:max-w-lg w-full md:w-auto"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -3590,7 +3670,7 @@ function RestaurantDetailsContent() {
 
                 {/* Item Detail Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[90vh] md:max-w-2xl lg:max-w-3xl w-full md:w-auto flex flex-col"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[90vh] desk:w-[680px] md:max-w-2xl lg:max-w-3xl w-full md:w-auto flex flex-col"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -3598,7 +3678,7 @@ function RestaurantDetailsContent() {
                   onClick={(e) => e.stopPropagation()}
                 >
                   {/* Close Button - Top Center Above Popup with 4px gap */}
-                  <div className="absolute -top-[44px] left-1/2 -translate-x-1/2 z-[10001]">
+                  <div className="absolute -top-[44px] left-1/2 -translate-x-1/2 z-[10001] desk:left-auto desk:right-4 desk:top-4 desk:translate-x-0">
                     <motion.button
                       onClick={() => setShowItemDetail(false)}
                       className="h-10 w-10 rounded-full bg-gray-800 flex items-center justify-center hover:bg-gray-900 transition-colors shadow-lg"
@@ -3612,7 +3692,7 @@ function RestaurantDetailsContent() {
                   </div>
 
                   {/* Image Section */}
-                  <div className="relative w-full h-64 overflow-hidden rounded-t-3xl">
+                  <div className="relative w-full h-64 desk:h-80 shrink-0 overflow-hidden rounded-t-3xl">
                     {selectedItem.image ? (
                       <img
                         src={selectedItem.image}
@@ -3849,7 +3929,7 @@ function RestaurantDetailsContent() {
 
                 {/* Schedule Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[60vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[60vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -3969,7 +4049,7 @@ function RestaurantDetailsContent() {
 
                 {/* Offers Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[85vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[85vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -4122,7 +4202,7 @@ function RestaurantDetailsContent() {
 
                 {/* Menu Options Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[70vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-auto md:top-1/2 md:-translate-y-1/2 z-[10000] bg-white dark:bg-[#1a1a1a] rounded-t-3xl md:rounded-3xl shadow-2xl max-h-[70vh] md:max-h-[90vh] md:max-w-lg w-full md:w-auto flex flex-col"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}
@@ -4284,12 +4364,15 @@ function RestaurantDetailsContent() {
       {/* Add to Cart Animation Component - Rendered via Portal to prevent transform interference */}
       {typeof window !== "undefined" &&
         createPortal(
-          <AddToCartAnimation
-            bottomOffset={16}
-            linkTo="/food/user/cart"
-            hideOnPages={true}
-            variant="bar"
-          />,
+          // Desktop shows the cart panel beside the menu instead.
+          <div className="desk:hidden">
+            <AddToCartAnimation
+              bottomOffset={16}
+              linkTo="/food/user/cart"
+              hideOnPages={true}
+              variant="bar"
+            />
+          </div>,
           document.body
         )}
     </AnimatedPage>

@@ -142,14 +142,14 @@ export default function MyBookings() {
     return (
         <AnimatedPage className="bg-slate-50 min-h-screen pb-10">
             {/* Header */}
-            <div className="bg-white p-4 flex items-center shadow-sm sticky top-0 z-10">
-                <button onClick={() => navigate("/")}>
+            <div className="qs-pagebar bg-white p-4 flex items-center shadow-sm sticky top-0 z-10">
+                <button className="desk:hidden" onClick={() => navigate("/")}>
                     <ArrowLeft className="w-6 h-6 text-gray-700 cursor-pointer" />
                 </button>
                 <h1 className="ml-4 text-xl font-semibold text-gray-800">My Table Bookings</h1>
             </div>
 
-            <div className="p-4 space-y-4">
+            <div className="p-4 space-y-4 desk:p-0">
                 {bookings.length > 0 ? (
                     bookings.map((booking) => (
                         <div key={booking._id} className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-start gap-4">

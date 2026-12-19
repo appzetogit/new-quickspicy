@@ -160,7 +160,7 @@ const DeliveryMap = React.memo(({ orderId, order, isVisible, fallbackCustomerCoo
   if (!isVisible || !orderId || !order || !restaurantCoords || !customerCoords) {
     return (
       <div
-        className="relative min-h-[250px] bg-gradient-to-b from-gray-100 to-gray-200"
+        className="qs-track-map relative min-h-[250px] bg-gradient-to-b from-gray-100 to-gray-200"
         style={{ height: '250px' }}
       />
     );
@@ -168,7 +168,7 @@ const DeliveryMap = React.memo(({ orderId, order, isVisible, fallbackCustomerCoo
 
   return (
     <div
-      className="relative w-full min-h-[250px] overflow-visible"
+      className="qs-track-map relative w-full min-h-[250px] overflow-visible"
       style={{ height: '250px' }}
     >
       <DeliveryTrackingMap
@@ -1312,7 +1312,7 @@ export default function OrderTracking() {
   const themeRgb = "var(--module-theme-rgb, 230,65,0)"
 
   return (
-    <div className="min-h-screen bg-gray-100 dark:bg-[#0a0a0a]">
+    <div className="qs-track min-h-screen bg-gray-100 dark:bg-[#0a0a0a]">
       {/* Order Confirmed Modal */}
       <AnimatePresence>
         {showConfirmation && (
@@ -1320,7 +1320,7 @@ export default function OrderTracking() {
               initial={{ scale: 0.8, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 bg-white dark:bg-[#0a0a0a] flex flex-col items-center justify-center"
+              className="fixed inset-0 z-50 desk:z-[60] bg-white dark:bg-[#0a0a0a] flex flex-col items-center justify-center"
           >
             <motion.div
               initial={{ scale: 0.8, opacity: 0 }}
@@ -1364,7 +1364,7 @@ export default function OrderTracking() {
 
       {/* Green Header */}
       <motion.div
-        className="text-white sticky top-0 z-40"
+        className="qs-track-bar text-white sticky top-0 z-40"
         style={{ backgroundColor: isCancelledOrder ? "#dc2626" : themeColor }}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -1400,7 +1400,7 @@ export default function OrderTracking() {
       )}
 
       {/* Scrollable Content */}
-      <div className="max-w-4xl mx-auto px-4 md:px-6 lg:px-8 py-6 space-y-6">
+      <div className="max-w-4xl mx-auto px-4 md:px-6 lg:px-8 py-6 space-y-6 desk:m-0 desk:max-w-none desk:space-y-4 desk:p-0">
         <OrderDelayBanner delay={order?.delay} hidden={isDeliveredOrder || orderStatus === 'cancelled' || isCancelledOrder} />
         
         {/* Main Status Card */}

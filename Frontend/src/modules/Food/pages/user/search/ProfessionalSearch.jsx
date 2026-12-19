@@ -250,7 +250,7 @@ export default function ProfessionalSearch() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-zinc-950">
       {/* Header */}
-      <div className="sticky top-0 z-50 bg-white dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 px-4 py-3">
+      <div className="sticky top-0 z-50 bg-white dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 px-4 py-3 desk:static desk:border-0 desk:bg-transparent desk:pt-8">
         <div className="max-w-3xl mx-auto flex items-center gap-3">
           <button onClick={() => navigate(-1)} className="p-2 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-full transition-colors">
             <ArrowLeft className="w-5 h-5" />
@@ -264,7 +264,7 @@ export default function ProfessionalSearch() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               enterKeyHint="search"
-              className="pl-12 pr-12 h-12 w-full bg-slate-100 dark:bg-zinc-800 border-none focus:ring-2 focus:ring-brand-500 rounded-full text-base"
+              className="pl-12 pr-12 h-12 w-full bg-slate-100 desk:h-14 desk:bg-white desk:shadow-sm dark:bg-zinc-800 border-none focus:ring-2 focus:ring-brand-500 rounded-full text-base"
             />
             {query && (
               <button type="button" onClick={handleClear} className="absolute right-12 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600">
@@ -282,17 +282,17 @@ export default function ProfessionalSearch() {
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto p-4">
+      <div className="max-w-3xl mx-auto p-4 desk:max-w-[1320px] desk:px-8">
         {/* Categories (Admin only) */}
         {!query && !loading && (
           <div className="mb-8">
             <h3 className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-4 px-1">Top Categories</h3>
-            <div className="flex gap-4 overflow-x-auto px-1 pt-2 pb-3 snap-x snap-mandatory scrollbar-none [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex gap-4 overflow-x-auto px-1 pt-2 pb-3 desk:flex-wrap desk:gap-y-5 snap-x snap-mandatory scrollbar-none [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {categories.map((cat) => (
                 <button 
                   key={cat._id} 
                   onClick={() => handleCategoryClick(cat._id)}
-                  className={`flex w-16 min-w-16 flex-shrink-0 snap-start flex-col items-center group transition-all ${selectedCategoryId === cat._id ? 'scale-110' : ''}`}
+                  className={`flex w-16 min-w-16 desk:w-20 flex-shrink-0 snap-start flex-col items-center group transition-all ${selectedCategoryId === cat._id ? 'scale-110' : ''}`}
                 >
                   <div className={`w-14 h-14 rounded-2xl mb-2 flex items-center justify-center overflow-hidden border-2 transition-all ${selectedCategoryId === cat._id ? 'border-brand-500 shadow-lg shadow-brand-100' : 'border-transparent bg-white dark:bg-zinc-900'}`}>
                     {cat.image ? (
@@ -400,7 +400,7 @@ export default function ProfessionalSearch() {
                    <div className="w-1 h-5 bg-brand-500 rounded-full" />
                    <h2 className="text-lg font-bold dark:text-white">Dishes from restaurants</h2>
                 </div>
-                <div className="grid gap-4">
+                <div className="grid gap-4 desk:grid-cols-2 xl:grid-cols-3">
                   {results.dishes.map((r) => (
                     <Link to={`/user/restaurants/${r.slug || r._id}${r.matchedDishId ? `?dish=${r.matchedDishId}` : ''}`} key={r._id} className="flex gap-4 p-3 bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-slate-100 dark:border-zinc-800 hover:shadow-md transition-shadow group">
                        <div className="w-24 h-24 rounded-xl overflow-hidden bg-slate-100 flex-shrink-0 relative">
@@ -444,7 +444,7 @@ export default function ProfessionalSearch() {
                    <div className="w-1 h-5 bg-brand-500 rounded-full" />
                    <h2 className="text-lg font-bold dark:text-white">Restaurants</h2>
                 </div>
-                <div className="grid gap-6">
+                <div className="grid gap-6 desk:grid-cols-3 xl:grid-cols-4">
                   {results.restaurants.map((r) => (
                     <Link to={`/user/restaurants/${r._id}`} key={r._id} className="block group">
                       <div className="relative rounded-3xl overflow-hidden aspect-[16/9] mb-3 bg-slate-200">

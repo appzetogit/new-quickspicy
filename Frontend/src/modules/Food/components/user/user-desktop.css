@@ -1,0 +1,165 @@
+/* Customer app, desktop only (the `desk` breakpoint, 1100px and up).
+ *
+ * Shared rules that would otherwise be repeated on every page: the page
+ * surface, dialogs, hover and keyboard focus. Everything sits inside the media
+ * query, so phones and upright tablets never see any of it, and it is scoped to
+ * the customer app's own classes, so the admin, restaurant and rider screens
+ * never see it either.
+ */
+@media (min-width: 68.75rem) {
+  .qs-user {
+    --qs-header-h: 76px;
+    background-color: #faf7f5;
+  }
+  .dark .qs-user {
+    background-color: #0a0a0a;
+  }
+
+  /* One surface for every page. Each page used to paint its own background and
+     stop at its own height, which left a grey band under short pages. */
+  .qs-user .qs-main .min-h-screen {
+    min-height: 0;
+    background-color: transparent;
+    background-image: none;
+  }
+  .qs-user .qs-main {
+    min-height: calc(100vh - var(--qs-header-h) - 120px);
+  }
+
+  .qs-container {
+    width: 100%;
+    max-width: 1320px;
+    margin-inline: auto;
+    padding-inline: 32px;
+  }
+
+  .qs-account {
+    display: grid;
+    grid-template-columns: 272px minmax(0, 1fr);
+    gap: 32px;
+    width: 100%;
+    max-width: 1320px;
+    margin-inline: auto;
+    padding: 32px 32px 0;
+  }
+
+  /* Account pages fill the column beside the menu; the phone paddings and the
+     room left for fixed bottom bars go. */
+  .qs-account-main .min-h-screen,
+  .qs-account-main .min-h-screen > .mx-auto {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Page titles: the phone app bar becomes a plain heading row. */
+  .qs-user .qs-pagebar {
+    position: static;
+    width: 100%;
+    max-width: 1320px;
+    margin-inline: auto;
+    padding: 32px 32px 20px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .qs-user .qs-account .qs-pagebar {
+    padding: 0 0 20px;
+  }
+  .qs-user .qs-pagebar > div,
+  .qs-user .qs-pagebar > .mx-auto > div {
+    padding: 0;
+  }
+  .qs-account .qs-pagebar > div {
+    max-width: none;
+  }
+  .qs-user .qs-pagebar h1,
+  .qs-account-main h1 {
+    margin-left: 0;
+    font-size: 1.625rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  /* Order tracking: the map stays in view beside the order. */
+  .qs-user .qs-track {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 440px;
+    align-items: start;
+    gap: 0 24px;
+    max-width: 1320px;
+    margin-inline: auto;
+    padding: 0 32px;
+  }
+  .qs-track .qs-track-bar {
+    position: static;
+    grid-column: 1 / -1;
+    background: transparent !important;
+  }
+  .qs-track .qs-track-bar > div {
+    position: static;
+    padding: 24px 0 20px;
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+  }
+  .qs-track .qs-track-map {
+    position: sticky;
+    top: calc(var(--qs-header-h) + 24px);
+    height: calc(100vh - var(--qs-header-h) - 48px) !important;
+    max-height: 720px;
+    overflow: hidden;
+    border-radius: 24px;
+  }
+  /* Finished orders have no map: the order takes the middle of the page. */
+  .qs-track .qs-track-bar + :not(.qs-track-map) {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+  }
+
+  /* Bottom sheets open as centred dialogs. `translate` is reset because some
+     sheets centred themselves with it, and framer-motion animates `transform`. */
+  .qs-sheet {
+    inset: 0;
+    margin: auto;
+    translate: none;
+    width: min(560px, calc(100vw - 64px));
+    max-width: none;
+    height: fit-content;
+    max-height: min(84vh, 820px);
+    border-radius: 24px;
+  }
+  .qs-sheet-lg {
+    width: min(860px, calc(100vw - 64px));
+  }
+  .qs-sheet .qs-grabber {
+    display: none;
+  }
+  /* Full-screen phone pages that open on top of another page. They have no
+     backdrop of their own, so the dialog brings one. */
+  .qs-fullsheet {
+    height: min(84vh, 760px);
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(31, 26, 23, 0.25), 0 0 0 100vmax rgba(0, 0, 0, 0.5);
+  }
+
+  /* Keyboard focus, the same everywhere. Mouse clicks do not show it. */
+  .qs-user :is(a, button, [role="button"], [tabindex="0"], summary):focus-visible,
+  .qs-sheet :is(a, button, [role="button"], summary):focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+
+  .qs-user button:not(:disabled),
+  .qs-sheet button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* The floating "order on the way" card sat high to clear the phone tab bar. */
+  .qs-user .qs-dock {
+    bottom: 24px !important;
+  }
+}
