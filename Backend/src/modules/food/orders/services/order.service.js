@@ -758,9 +758,10 @@ async function nextOrderDisplayId(at = new Date()) {
 /**
  * A retried "Place order" (a slow reply, a second tap) made a second real
  * order. The same cash or wallet order by the same customer within this many
- * seconds is the same order. 0 switches the check off.
+ * seconds is the same order. Three minutes, because the apps wait up to 30 s
+ * for a reply before the customer can even try again. 0 switches the check off.
  */
-const duplicateOrderWindowMs = () => Math.max(0, Number(process.env.ORDER_DUPLICATE_WINDOW_SECONDS ?? 30) || 0) * 1000;
+const duplicateOrderWindowMs = () => Math.max(0, Number(process.env.ORDER_DUPLICATE_WINDOW_SECONDS ?? 180) || 0) * 1000;
 
 const cartKey = (items) => items
   .map((i) => [i.itemId, i.variantId || '', i.quantity, (i.addons || []).map((a) => `${a.id || a._id || a.name}x${a.quantity || 1}`).sort().join('+')].join('|'))

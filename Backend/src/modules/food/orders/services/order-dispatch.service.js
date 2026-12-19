@@ -184,6 +184,7 @@ export function buildIncomingOrderPushData(order, payload, acceptanceDeadlineAt,
     earnings: s(payload?.earnings ?? payload?.riderEarning ?? 0),
     paymentMethod: s(payload?.paymentMethod || order?.payment?.method),
     total: s(payload?.total ?? order?.pricing?.total ?? 0),
+    cashToCollect: s(payload?.cashToCollect ?? ''),
     acceptanceDeadlineAt: s(acceptanceDeadlineAt?.toISOString?.() || acceptanceDeadlineAt),
     // The offer window, so the client countdown is driven by the server rather
     // than a constant compiled into the app. The absolute deadline above is more

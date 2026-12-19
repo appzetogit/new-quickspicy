@@ -617,17 +617,25 @@ export const issueDeliverySession = async (partnerId) => {
 };
 
 /**
- * A restaurant keeps at most MAX_RESTAURANT_DEVICES sessions (one refresh
- * token per signed-in phone). The oldest beyond that is dropped: that phone
+ * A restaurant keeps at most MAX_RESTAURANT_DEVICES sessions (one per
+ * signed-in phone). The oldest beyond that is dropped: that phone
  * can no longer refresh and signs out when its short-lived access token ends.
  */
 const keepNewestRestaurantSessions = async (restaurantId) => {
   const sessions = await prisma.foodRefreshToken.findMany({
     where: { userId: String(restaurantId) },
     orderBy: { createdAt: "desc" },
-    select: { id: true },
+    select: { id: true, token: true },
   });
-  const extra = sessions.slice(MAX_RESTAURANT_DEVICES).map((s) => s.id);
+  // One phone has many rows: every refresh adds one under the same session id.
+  // Counting rows signed out other phones because one had been busy.
+  const jwt = (await import("jsonwebtoken")).default;
+  const kept = new Set();
+  const extra = sessions.filter((s) => {
+    const key = jwt.decode(s.token)?.sid || s.id;
+    if (kept.size < MAX_RESTAURANT_DEVICES) kept.add(key);
+    return !kept.has(key);
+  }).map((s) => s.id);
   if (extra.length) await prisma.foodRefreshToken.deleteMany({ where: { id: { in: extra } } });
 };
 
@@ -686,10 +694,6 @@ const signOutRider = async (riderId, fcmToken) => {
 };
 
 export const logout = async (refreshToken, fcmToken, platform) => {
-  if (!refreshToken) {
-    throw new ValidationError("Refresh token is required");
-  }
-
   // 1. Remove specific FCM token from ALL collections if provided
   if (fcmToken) {
     try {
@@ -698,6 +702,8 @@ export const logout = async (refreshToken, fcmToken, platform) => {
       logger.warn({ err }, "Failed to remove FCM token from all collections during logout");
     }
   }
+
+  if (!refreshToken) return { invalidated: false };
 
   // 2. End the session. Every refresh mints a new token and leaves the old one
   // valid, so deleting only the presented token left its siblings working.

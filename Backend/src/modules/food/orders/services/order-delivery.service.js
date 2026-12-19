@@ -795,11 +795,11 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId) {
         orderId: row.id,
         deliveryPartnerId,
       });
-      return order;
+      return sanitizeOrderForDeliveryPartner(order);
     }
     // Their offer already ran out and went to the next rider: nothing to undo.
     if ((row.dispatchOffers || []).some((item) => String(item.partnerId) === String(deliveryPartnerId))) {
-      return order;
+      return sanitizeOrderForDeliveryPartner(order);
     }
   }
   assertOwnedBy(row, deliveryPartnerId);
@@ -844,7 +844,7 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId) {
     });
     return count > 0;
   });
-  if (!released) return order;
+  if (!released) return sanitizeOrderForDeliveryPartner(order);
 
   await pushStatusHistory(row.id, {
     byRole: 'DELIVERY_PARTNER',
@@ -865,7 +865,7 @@ export async function rejectOrderDelivery(orderId, deliveryPartnerId) {
     .tryAutoAssign(row.id, { reason: 'declined', partnerId: String(deliveryPartnerId) })
     .catch((error) => logger.error(`SmartDispatch: Auto-assign after reject failed: ${error.message}`));
 
-  return order;
+  return sanitizeOrderForDeliveryPartner(order);
 }
 
 export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId, at = {}) {
@@ -874,7 +874,7 @@ export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId, a
 
   const currentPhase = row.deliveryPhase || '';
   const currentStatus = row.deliveryStatus || '';
-  if (currentPhase === 'at_pickup' || currentStatus === 'reached_pickup') return order;
+  if (currentPhase === 'at_pickup' || currentStatus === 'reached_pickup') return sanitizeOrderForDeliveryPartner(order);
 
   const restaurantPin = await prisma.foodRestaurant.findUnique({
     where: { id: row.restaurantId },

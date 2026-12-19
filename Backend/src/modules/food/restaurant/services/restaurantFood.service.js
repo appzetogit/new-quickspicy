@@ -354,15 +354,20 @@ export async function updateRestaurantFood(restaurantId, foodId, body = {}) {
         update.foodType = toFoodTypeColumn(targetFoodType);
     }
 
-    if (
-        body.categoryId !== undefined ||
-        body.categoryName !== undefined ||
-        body.foodType !== undefined
-    ) {
+    // The app sends the whole dish on every edit. A category that is not being
+    // changed is not looked up again: one since switched off (or an old dish
+    // with only a name) refused every edit, even a price change.
+    const sameCategory =
+        (body.categoryId === undefined || toStr(body.categoryId) === toStr(existing.categoryId)) &&
+        (body.categoryName === undefined || toStr(body.categoryName) === toStr(existing.categoryName));
+    const sameFoodType = body.foodType === undefined || update.foodType === existing.foodType;
+    if (!sameCategory || !sameFoodType) {
+        // "No category" sent on its own clears it, not back to the old name.
+        const cleared = body.categoryId !== undefined && !toStr(body.categoryId) && !sameCategory;
         const resolved = await resolveCategoryForRestaurant(context, {
             categoryId: body.categoryId !== undefined ? body.categoryId : existing.categoryId,
             categoryName:
-                body.categoryName !== undefined ? body.categoryName : existing.categoryName,
+                body.categoryName !== undefined ? body.categoryName : cleared ? '' : existing.categoryName,
             foodType: targetFoodType,
         });
         update.categoryId = resolved.categoryId;

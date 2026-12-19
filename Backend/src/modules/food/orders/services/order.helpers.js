@@ -707,6 +707,8 @@ export function buildDeliverySocketPayload(orderDoc, restaurantDoc = null) {
     items: order?.items || [],
     pricing: order?.pricing,
     total: order?.pricing?.total,
+    // Part may already be paid from the wallet; the offer card shows this.
+    cashToCollect: cashToCollect(order),
     payment: order?.payment,
     paymentMethod: order?.payment?.method,
     restaurantId:

@@ -223,6 +223,27 @@ test('changing a dish sends it back for approval', async () => {
     assert.equal(updated.rejectionReason, '');
 });
 
+test('a dish in a switched-off category can still be edited, moved and cleared', async () => {
+    const mine = await makeRestaurant();
+    const old = await makeCategory({ name: `Old ${Date.now()}`, approvalStatus: 'approved', isApproved: true, restaurantId: mine.id });
+    const next = await makeCategory({ name: `Next ${Date.now()}`, approvalStatus: 'approved', isApproved: true, restaurantId: mine.id });
+    const food = await createRestaurantFood(mine.id, { name: 'Roll', price: 80, categoryId: old.id, foodType: 'Veg' });
+    created.foods.push(food.id);
+    await prisma.foodCategory.update({ where: { id: old.id }, data: { isActive: false } });
+
+    const priced = await updateRestaurantFood(mine.id, food.id, { price: 90, categoryId: old.id, categoryName: old.name, foodType: 'Veg' });
+    assert.equal(Number(priced.price), 90);
+    assert.equal((await prisma.foodItem.findUnique({ where: { id: food.id } })).categoryId, old.id);
+
+    await updateRestaurantFood(mine.id, food.id, { categoryId: next.id });
+    assert.equal((await prisma.foodItem.findUnique({ where: { id: food.id } })).categoryId, next.id);
+    await assert.rejects(updateRestaurantFood(mine.id, food.id, { categoryId: old.id }), /Category not found/);
+
+    await updateRestaurantFood(mine.id, food.id, { categoryId: '' });
+    const cleared = await prisma.foodItem.findUnique({ where: { id: food.id } });
+    assert.deepEqual([cleared.categoryId, cleared.categoryName], [null, '']);
+});
+
 test('toggling availability back on clears the scheduled restock', async () => {
     const mine = await makeRestaurant();
     const food = await createRestaurantFood(mine.id, { name: 'Soup', price: 80 });

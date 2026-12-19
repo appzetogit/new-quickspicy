@@ -5,10 +5,11 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { toOrder } from '../order.mapper.js';
-import { sanitizeOrderForDeliveryPartner, toRestaurantView } from './order.helpers.js';
+import { buildDeliverySocketPayload, sanitizeOrderForDeliveryPartner, toRestaurantView } from './order.helpers.js';
+import { buildIncomingOrderPushData } from './order-dispatch.service.js';
 import {
-    completeDelivery, confirmPickupDelivery, createOrder, getDropOtpUser, getOrderById, listOrdersAdmin,
-    listOrdersRestaurant, listOrdersUser, resyncState, updateOrderInstructions, verifyDropOtpDelivery,
+    completeDelivery, confirmPickupDelivery, confirmReachedPickupDelivery, createOrder, getDropOtpUser, getOrderById, listOrdersAdmin,
+    listOrdersRestaurant, listOrdersUser, rejectOrderDelivery, resyncState, updateOrderInstructions, verifyDropOtpDelivery,
 } from './order.service.js';
 
 /** The handover code: made with the order, seen by admin at once and by nobody else until pickup. */
@@ -81,6 +82,30 @@ test('a new order has its code: admin sees it, customer, restaurant and rider do
     hides(toRestaurantView(full), code, 'the restaurant new-order alert');
     hides(sanitizeOrderForDeliveryPartner(full), code, 'the rider');
     await assert.rejects(getDropOtpUser(orderId, user.id), /still at the restaurant/);
+});
+
+test('turning an offer down, or saying "at the restaurant" twice, does not give the rider the code', async () => {
+    const code = (await rowOf()).deliveryOtp;
+    const atShop = { lat: HERE.lat, lng: HERE.lng };
+    const trip = { orderStatus: 'confirmed', dispatchStatus: 'accepted', dispatchAcceptedAt: new Date(), dispatchDeliveryPartnerId: rider.id };
+    await prisma.foodOrder.update({ where: { id: orderId }, data: trip });
+    hides(await confirmReachedPickupDelivery(orderId, rider.id, atShop), code, 'the rider at the restaurant');
+    hides(await confirmReachedPickupDelivery(orderId, rider.id, atShop), code, 'the rider saying it twice');
+    await prisma.foodOrder.update({ where: { id: orderId }, data: { deliveryStatus: '', deliveryPhase: 'en_route_to_pickup' } });
+    hides(await rejectOrderDelivery(orderId, rider.id), code, 'the rider giving the order back');
+    await prisma.foodOrder.update({ where: { id: orderId }, data: { dispatchStatus: 'unassigned', dispatchDeliveryPartnerId: null } });
+    await prisma.orderDispatchOffer.create({ data: { orderId, partnerId: rider.id, action: 'offered' } });
+    hides(await rejectOrderDelivery(orderId, rider.id), code, 'the rider declining an offer');
+    hides(await rejectOrderDelivery(orderId, rider.id), code, 'the rider declining again');
+});
+
+test('the offer says what cash is left to collect after the wallet part', () => {
+    const order = { pricing: { total: 500 }, payment: { method: 'cash', status: 'pending' }, walletAmount: 200 };
+    const payload = buildDeliverySocketPayload(order, null);
+    assert.equal(payload.total, 500);
+    assert.equal(payload.cashToCollect, 300);
+    assert.equal(buildIncomingOrderPushData(order, payload, new Date()).cashToCollect, '300');
+    assert.equal(buildDeliverySocketPayload({ ...order, payment: { method: 'razorpay', status: 'paid' } }, null).cashToCollect, 0);
 });
 
 test('pickup shows the customer the same code, and the rider cannot finish without it', async () => {

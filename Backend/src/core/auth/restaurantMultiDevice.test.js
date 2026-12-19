@@ -84,6 +84,15 @@ test(`at most ${MAX_RESTAURANT_DEVICES} sessions; the oldest drops off`, async (
     assert.equal(tokens.length, MAX_RESTAURANT_DEVICES, 'five phones ring, not three');
 });
 
+test('a phone that refreshed many times counts once', async () => {
+    const quiet = await signIn(`fcm-q-${uniqueTag('t')}`);
+    let busy = (await signIn(`fcm-b-${uniqueTag('t')}`)).refreshToken;
+    for (let i = 0; i < MAX_RESTAURANT_DEVICES + 1; i += 1) busy = (await refreshAccessToken(busy)).refreshToken || busy;
+    await signIn(`fcm-n-${uniqueTag('t')}`);
+    assert.ok((await refreshAccessToken(quiet.refreshToken)).accessToken, 'the quiet phone stays signed in');
+    assert.ok((await refreshAccessToken(busy)).accessToken);
+});
+
 test('"Log out all devices" signs every phone out', async () => {
     const phoneA = await signIn(`fcm-x-${uniqueTag('t')}`);
     const phoneB = await signIn(`fcm-y-${uniqueTag('t')}`);
