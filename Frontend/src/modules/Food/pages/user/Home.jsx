@@ -2742,7 +2742,7 @@ export default function Home() {
         <div
           ref={heroShellRef}
           data-home-hero-shell="true"
-          className="relative w-full overflow-hidden aspect-[1.85/1] desk:aspect-[3.2/1] desk:rounded-3xl rounded-2xl shadow-sm group cursor-pointer bg-white"
+          className="relative w-full overflow-hidden aspect-[1.85/1] desk:aspect-[2.8/1] desk:rounded-3xl rounded-2xl shadow-sm group cursor-pointer bg-white"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -2770,16 +2770,22 @@ export default function Home() {
             {heroBannerImages.map((image, index) => (
               <div
                 key={`${index}-${image}`}
-                className="absolute inset-0 transition-opacity duration-700 ease-in-out"
+                className="absolute inset-0 overflow-hidden transition-opacity duration-700 ease-in-out"
                 style={{
                   opacity: currentBannerIndex === index ? 1 : 0,
                   zIndex: currentBannerIndex === index ? 2 : 1,
                   pointerEvents: "none",
                 }}>
+                {/* Desktop shows the whole banner, with a soft copy of it behind. */}
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-80 blur-2xl desk:block"
+                  style={{ backgroundImage: `url("${image}")` }}
+                />
                 <img
                   src={image}
                   alt={`Hero Banner ${index + 1}`}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover desk:relative desk:object-contain"
                   loading={index === currentBannerIndex ? "eager" : "lazy"}
                   fetchPriority={index === currentBannerIndex ? "high" : "low"}
                   draggable={false}

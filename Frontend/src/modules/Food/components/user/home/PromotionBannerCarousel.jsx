@@ -100,7 +100,7 @@ const PromotionBannerCarousel = ({ zoneId: propZoneId }) => {
           >
             <a 
               href={banners[currentIndex]?.ctaLink || "#"} 
-              className="block w-full h-full"
+              className="relative block w-full h-full"
               onClick={(e) => {
                 if (!banners[currentIndex]?.ctaLink) e.preventDefault();
               }}
@@ -118,11 +118,19 @@ const PromotionBannerCarousel = ({ zoneId: propZoneId }) => {
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <img
-                  src={resolveMediaUrl(current?.imageUrl) || undefined}
-                  alt={current?.title || "Promotion"}
-                  className="w-full h-full object-cover"
-                />
+                <>
+                  {/* Desktop shows the whole banner, with a soft copy of it behind. */}
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-80 blur-2xl desk:block"
+                    style={{ backgroundImage: `url("${resolveMediaUrl(current?.imageUrl) || ""}")` }}
+                  />
+                  <img
+                    src={resolveMediaUrl(current?.imageUrl) || undefined}
+                    alt={current?.title || "Promotion"}
+                    className="w-full h-full object-cover desk:relative desk:object-contain"
+                  />
+                </>
               )}
             </a>
           </motion.div>
