@@ -1,0 +1,117 @@
+<!doctype html>
+<!--
+  What www.quickspicy.in shows once the old website is retired. The old store
+  apps only display that address, so this is their "update the app" screen.
+  The new website and panels stay on new.quickspicy.in.
+
+  LIVE: set an app to true once its new version is in that store. Until then
+  its people are sent to the website instead, so no one is asked to install an
+  update that does not exist.
+  Try it: /app-update.html?as=user|restaurant|delivery&os=android|ios|web
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#E64100">
+<title>Quick Spicy: get the new app</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 40px 24px; background: #fff; color: #0f172a; text-align: center; font: 16px/1.5 system-ui, -apple-system, Roboto, "Segoe UI", sans-serif }
+  img { width: 160px; height: auto }
+  h1 { font-size: 24px; line-height: 1.25; margin-bottom: 8px }
+  p, .actions { max-width: 384px; width: 100% }
+  p { color: #475569 }
+  .actions { display: flex; flex-direction: column; gap: 12px }
+  a { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 20px; border-radius: 12px; font-weight: 600; text-decoration: none; color: #C23600; border: 1px solid #FFCCBC }
+  a.main { background: #E64100; border-color: #E64100; color: #fff }
+  a:focus-visible { outline: 3px solid #0f172a; outline-offset: 2px }
+  #hint { font-size: 14px }
+</style>
+</head>
+<body>
+<img src="/app-update-logo.svg" alt="Quick Spicy">
+<main>
+  <h1 id="title">Quick Spicy has a new app</h1>
+  <p id="text">Continue on our new website.</p>
+</main>
+<div class="actions" id="actions"><a class="main" href="https://new.quickspicy.in/food/user">Open Quick Spicy</a></div>
+<p id="hint"></p>
+<script>
+(function () {
+  var LIVE = {
+    user: { android: true, ios: false },
+    restaurant: { android: false, ios: false },
+    delivery: { android: false, ios: false }
+  }
+  var APPS = {
+    user: { name: 'Quick Spicy', web: 'https://new.quickspicy.in/food/user', webLabel: 'Order on the website',
+      android: 'https://play.google.com/store/apps/details?id=com.quickspicy.user', ios: 'https://apps.apple.com/in/app/quick-spicy/id6761614047' },
+    restaurant: { name: 'Quick Spicy Restaurant', web: 'https://new.quickspicy.in/food/restaurant/login', webLabel: 'Open the restaurant panel',
+      android: 'https://play.google.com/store/apps/details?id=com.quickspicy.restaurant', ios: 'https://apps.apple.com/in/app/quick-spicy-restaurant/id6761644956' },
+    delivery: { name: 'Quick Spicy Delivery', web: 'https://new.quickspicy.in/food/delivery/login', webLabel: 'Open the rider panel',
+      android: 'https://play.google.com/store/apps/details?id=com.quickspicy.delivery', ios: 'https://apps.apple.com/in/app/quick-spicy-delivery/id6761616626' }
+  }
+  var query = new URLSearchParams(location.search), ua = navigator.userAgent
+  // The old apps open /, /restaurant/ and /delivery/.
+  var first = location.pathname.split('/')[1]
+  var who = query.get('as') || first
+  if (!Object.prototype.hasOwnProperty.call(APPS, who)) who = 'user'
+  var os = query.get('os') || (/iPhone|iPad|iPod/i.test(ua) ? 'ios' : /Android/i.test(ua) ? 'android' : 'web')
+  var app = APPS[who], live = Boolean(LIVE[who][os]), store = os === 'ios' ? 'App Store' : 'Play Store'
+  var $ = function (id) { return document.getElementById(id) }
+
+  var link = function (label, href, main) {
+    var a = document.createElement('a')
+    a.textContent = label
+    a.href = href
+    if (main) a.className = 'main'
+    return a
+  }
+  var actions = $('actions')
+  actions.textContent = ''
+  if (live) {
+    $('title').textContent = 'Update the app to continue'
+    $('text').textContent = 'This version of ' + app.name + ' no longer works. Get the new one from the ' + store + ', then log in with the same phone number.'
+    $('hint').textContent = 'If nothing opens, search for “' + app.name + '” in the ' + store + ' and tap Update.'
+    var update = link('Update now', app[os], true)
+    update.addEventListener('click', function (event) { event.preventDefault(); openStore(app[os]) })
+    actions.appendChild(update)
+  } else {
+    $('title').textContent = 'Quick Spicy has moved'
+    $('text').textContent = 'Use our new website. Log in with the same phone number.'
+    $('hint').textContent = ''
+  }
+  actions.appendChild(link(app.webLabel, app.web, !live))
+
+  // Inside the old apps no way of opening a link reports failure, so each is
+  // judged by whether the app lost the foreground.
+  function openStore(url) {
+    var left = false
+    var mark = function () { left = true }
+    window.addEventListener('blur', mark)
+    window.addEventListener('pagehide', mark)
+    document.addEventListener('visibilitychange', function () { if (document.hidden) left = true })
+    var bridge = window.flutter_inappwebview
+    var asked = bridge && typeof bridge.callHandler === 'function'
+      ? Promise.race([
+          Promise.resolve(bridge.callHandler('openExternalUrl', { url: url })).catch(function () {}),
+          new Promise(function (resolve) { setTimeout(resolve, 1500) })
+        ])
+      : Promise.resolve()
+    asked.then(function (opened) {
+      if (opened === true || (opened && opened.success === true) || left) return
+      var a = document.createElement('a')
+      a.href = url
+      a.target = '_blank'
+      a.rel = 'noopener noreferrer'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(function () { if (!left) location.href = url }, 1000)
+    })
+  }
+})()
+</script>
+</body>
+</html>
