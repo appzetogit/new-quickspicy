@@ -466,6 +466,10 @@ test('admin order screens show the order cohort as "Name (CHT...)" (207)', async
         assert.equal(live.current, true);
         const listed = (await listOrdersAdmin({ search: row.orderId, limit: 5 })).orders.find((o) => o.orderId === row.orderId);
         assert.equal(listed?.orderCohort?.code, cohort.code);
+        // And the zone the order is in, by name, on the list and the order itself.
+        const zone = await prisma.foodZone.findUnique({ where: { id: zoneId }, select: { name: true } });
+        assert.equal(listed?.zoneName, zone.name);
+        assert.equal((await getOrderById(id, { admin: true })).zoneName, zone.name);
 
         // The snapshot taken at dispatch wins over the zone's cohort now.
         const other = await prisma.foodRiderCohort.create({ data: { name: `${tag} Old Cohort`, cityId: city.id } });

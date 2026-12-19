@@ -1745,6 +1745,17 @@ async function orderCohortsOf(rows = []) {
   return out;
 }
 
+/** Zone name by order row id, for the admin screens: the order's own zone, else its restaurant's. */
+async function orderZoneNamesOf(rows = []) {
+  const zoneOf = (r) => r?.zoneId || r?.restaurant?.zoneId || null;
+  const ids = [...new Set(rows.map(zoneOf).filter(isId))];
+  const zones = ids.length
+    ? await prisma.foodZone.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+    : [];
+  const byId = new Map(zones.map((z) => [z.id, z.name]));
+  return new Map(rows.map((r) => [r.id, byId.get(zoneOf(r)) || '']));
+}
+
 export async function getOrderById(
   orderId,
   { userId, restaurantId, deliveryPartnerId, admin } = {},
@@ -1764,6 +1775,7 @@ export async function getOrderById(
     const out = normalizeOrderForClient(order);
     out.transaction = await buildAdminTransactionView(order.id);
     out.orderCohort = (await orderCohortsOf([row])).get(row.id) || null;
+    out.zoneName = (await orderZoneNamesOf([row])).get(row.id);
     return out;
   }
 
@@ -3182,11 +3194,12 @@ export async function listOrdersAdmin(query) {
     prisma.foodOrder.count({ where }),
   ]);
 
-  const cohorts = await orderCohortsOf(rows);
+  const [cohorts, zoneNames] = await Promise.all([orderCohortsOf(rows), orderZoneNamesOf(rows)]);
   const paginated = buildPaginatedResult({
     docs: toOrders(rows).map((order, i) => ({
       ...normalizeOrderForClient(order),
       orderCohort: cohorts.get(rows[i].id) || null,
+      zoneName: zoneNames.get(rows[i].id),
     })),
     total,
     page,

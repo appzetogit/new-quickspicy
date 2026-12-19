@@ -27,7 +27,7 @@ export const exportToCSV = (orders, filename = "orders") => {
       order.delivered
     ])
   } else {
-    headers = ["SI", "Order ID", "Order Date", "Customer Name", "Customer Phone", "Restaurant", "Total Amount", "Payment Status", "Order Status", "Delivery Type"]
+    headers = ["SI", "Order ID", "Order Date", "Customer Name", "Customer Phone", "Restaurant", "Zone", "Total Amount", "Payment Status", "Order Status", "Delivery Type"]
     rows = orders.map((order, index) => [
       index + 1,
       order.orderId || order.id,
@@ -35,6 +35,7 @@ export const exportToCSV = (orders, filename = "orders") => {
       order.customerName,
       order.customerPhone,
       order.restaurant,
+      order.zoneName || "",
       order.total || `Rs. ${(order.totalAmount || 0).toFixed(2)}`,
       order.paymentStatus === 'cod_pending' ? 'Cash on Delivery' : (order.paymentStatus || ""),
       order.stageLabel || order.orderStatus || "",
@@ -121,7 +122,7 @@ export const exportToExcel = (orders, filename = "orders") => {
       ]
     })
   } else {
-    headers = ["SI", "Order ID", "Order Date", "Customer Name", "Customer Phone", "Restaurant", "Total Amount", "Payment Status", "Order Status", "Delivery Type"]
+    headers = ["SI", "Order ID", "Order Date", "Customer Name", "Customer Phone", "Restaurant", "Zone", "Total Amount", "Payment Status", "Order Status", "Delivery Type"]
     rows = orders.map((order, index) => [
       index + 1,
       order.orderId || order.id,
@@ -129,6 +130,7 @@ export const exportToExcel = (orders, filename = "orders") => {
       order.customerName || 'N/A',
       order.customerPhone || 'N/A',
       restaurantLabel(order.restaurant, 'N/A'),
+      order.zoneName || 'N/A',
       order.total || `Rs. ${(order.totalAmount || 0).toFixed(2)}`,
       order.paymentStatus === 'cod_pending' ? 'Cash on Delivery' : (order.paymentStatus || 'N/A'),
       order.stageLabel || order.orderStatus || 'N/A',
@@ -289,7 +291,7 @@ export const exportToPDF = async (orders, filename = "orders") => {
         ]
       })
     } else {
-      headers = [["SI", "Order ID", "Order Date", "Customer Name", "Customer Phone", "Restaurant", "Total Amount", "Payment Status", "Order Status", "Delivery Type"]]
+      headers = [["SI", "Order ID", "Order Date", "Customer Name", "Customer Phone", "Restaurant", "Zone", "Total Amount", "Payment Status", "Order Status", "Delivery Type"]]
       tableData = orders.map((order, index) => {
         const amount =
           order.totalAmount ??
@@ -303,6 +305,7 @@ export const exportToPDF = async (orders, filename = "orders") => {
           order.customerName || 'N/A',
           order.customerPhone || 'N/A',
           restaurantLabel(order.restaurant, 'N/A'),
+          order.zoneName || 'N/A',
           amount ? `Rs. ${Number(amount).toFixed(2)}` : 'N/A',
           order.paymentStatus === 'cod_pending' ? 'Cash on Delivery' : (order.paymentStatus || 'N/A'),
           order.stageLabel || order.orderStatus || 'N/A',

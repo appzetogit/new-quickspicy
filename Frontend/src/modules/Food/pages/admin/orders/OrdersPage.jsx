@@ -832,7 +832,10 @@ export default function OrdersPage({ statusKey = "all" }) {
         // "Name (CHT001)": the cohort the order belongs to (null: zone in no cohort).
         orderCohort: order.orderCohort || null,
         deliveryType: order.deliveryType || "Home Delivery",
+        zoneName: order.zoneName || "",
         orderOtp: order.deliveryOtp,
+        // The code is made when the rider picks the food up; before that there is none.
+        otpAtPickup: !order.deliveryOtp && ["created", "confirmed", "preparing", "ready_for_pickup", "reached_pickup"].includes(backendStatus),
         address: order.address || order.customerAddress || order.deliveryAddress,
         refundStatus: order.payment?.refund?.status || (order.payment?.status === 'refunded' ? 'processed' : null)
       }
@@ -1507,6 +1510,7 @@ Reason (required, shown to the restaurant and the customer):`,
           si: "Serial Number",
           orderId: "Order ID",
           orderDate: "Order Date",
+          zone: "Zone",
           orderOtp: "Order OTP",
           customer: "Customer Information",
           restaurant: "Restaurant",

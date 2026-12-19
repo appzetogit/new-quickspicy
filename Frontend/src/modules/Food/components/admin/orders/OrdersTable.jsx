@@ -211,6 +211,11 @@ export default function OrdersTable({
                   </div>
                 </th>
               )}
+              {visibleColumns.zone && (
+                <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
+                  Zone
+                </th>
+              )}
               {visibleColumns.orderOtp && (
                 <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   <div className="flex items-center gap-2">
@@ -316,11 +321,20 @@ export default function OrdersTable({
                     <span className="text-sm font-medium text-slate-700">{order.date}, {order.time}</span>
                   </td>
                 )}
+                {visibleColumns.zone && (
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className="text-sm font-medium text-slate-700">{order.zoneName || "--"}</span>
+                  </td>
+                )}
                 {visibleColumns.orderOtp && (
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="text-sm font-semibold text-slate-900">
-                      {order.orderOtp || "--"}
-                    </span>
+                    {order.otpAtPickup ? (
+                      <span className="text-xs text-slate-500" title="The code is created when the rider picks up the food">
+                        At pickup
+                      </span>
+                    ) : (
+                      <span className="text-sm font-semibold text-slate-900">{order.orderOtp || "--"}</span>
+                    )}
                   </td>
                 )}
                 {visibleColumns.customer && (

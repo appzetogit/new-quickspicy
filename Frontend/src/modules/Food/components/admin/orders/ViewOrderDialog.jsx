@@ -257,6 +257,13 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
               </div>
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                  <MapPin className="w-4 h-4" />
+                  Zone
+                </p>
+                <p className="text-sm font-medium text-slate-900">{order.zoneName || "--"}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-2">
                   <Package className="w-4 h-4" />
                   Order Cohort
                 </p>
