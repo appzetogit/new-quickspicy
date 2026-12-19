@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { Settings, Info, Smartphone, Apple, Loader2 } from "lucide-react"
 import { usePlatformSetting } from "@food/hooks/usePlatformSetting"
+import { STORE_LINKS } from "@/app/oldAppUpdate"
 
 const EMPTY_VERSION = { minVersion: "", downloadUrl: "" }
 
@@ -11,6 +12,7 @@ const DEFAULTS = {
     popularRestaurants: true,
     mostReviewedFoods: true,
   },
+  oldAppUpdate: { enabled: false },
   userAppAndroid: { ...EMPTY_VERSION },
   userAppIOS: { ...EMPTY_VERSION },
   restaurantAppAndroid: { ...EMPTY_VERSION },
@@ -29,10 +31,19 @@ const GENERAL_TOGGLES = [
 const inputClass =
   "w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
 
-function ToggleSwitch({ enabled, onToggle }) {
+const PREVIEWS = [
+  { app: "user", label: "Customer" },
+  { app: "restaurant", label: "Restaurant" },
+  { app: "delivery", label: "Rider" },
+]
+
+function ToggleSwitch({ enabled, onToggle, label }) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={enabled}
+      aria-label={label}
       onClick={onToggle}
       className={`inline-flex items-center w-11 h-6 rounded-full border transition-all ${
         enabled
@@ -111,7 +122,7 @@ function VersionSection({ title, appName, android, ios, onChange, onReset, onSub
                   type="text"
                   value={group.value.downloadUrl || ""}
                   onChange={(e) => onChange(group.name, "downloadUrl", e.target.value)}
-                  placeholder="Download Url"
+                  placeholder={STORE_LINKS[group.name] || "Download Url"}
                   className={inputClass}
                 />
               </div>
@@ -203,6 +214,38 @@ export default function AppWebSettings() {
                 onSubmit={handleSave}
                 saving={saving}
               />
+            </div>
+
+            {/* Old app: the update screen (app/OldAppUpdateGate.jsx) */}
+            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4 mb-3">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">Old app: "Update now" screen</h2>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Blocks the old Quick Spicy apps and sends people to the store. Switch it on only when the new apps are live in the stores.
+                  </p>
+                </div>
+                <ToggleSwitch
+                  label="Old app update screen"
+                  enabled={value.oldAppUpdate?.enabled === true}
+                  onToggle={() => setGroupField("oldAppUpdate", "enabled", value.oldAppUpdate?.enabled !== true)}
+                />
+              </div>
+              <p className="text-xs text-slate-600 mt-3 flex flex-wrap gap-x-3 gap-y-1">
+                <span>Uses the Download URLs below, or our store pages if they are empty. Preview:</span>
+                {PREVIEWS.map(({ app, label }) => (
+                  <a
+                    key={app}
+                    href={`/?update-preview=${app}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-blue-600 font-medium hover:underline"
+                  >
+                    {label}
+                  </a>
+                ))}
+              </p>
+              <SectionButtons onReset={() => resetGroups("oldAppUpdate")} onSubmit={handleSave} saving={saving} />
             </div>
 
             <VersionSection
