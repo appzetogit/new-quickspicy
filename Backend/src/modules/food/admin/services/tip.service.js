@@ -11,8 +11,11 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 
 const MAX_PRESETS = 6;
 
+// Oldest row wins, matching businessSettings.service.js, so tips and the rest
+// of the settings never read from a different row than the admin writes to.
 const loadRow = async () =>
-    (await prisma.foodBusinessSettings.findFirst()) ?? prisma.foodBusinessSettings.create({ data: {} });
+    (await prisma.foodBusinessSettings.findFirst({ orderBy: { createdAt: 'asc' } }))
+    ?? prisma.foodBusinessSettings.create({ data: {} });
 
 const serializeSettings = (row) => ({
     tipsEnabled: row.tipsEnabled !== false,

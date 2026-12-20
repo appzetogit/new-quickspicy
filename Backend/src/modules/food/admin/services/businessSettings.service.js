@@ -81,9 +81,14 @@ const serialize = (row) => ({
     discoveryRadiusKm: row.discoveryRadiusKm == null ? null : Number(row.discoveryRadiusKm),
 });
 
-/** The settings row, created on first read. There is only ever one. */
+/**
+ * The settings row, created on first read. There is meant to be only one, but
+ * a startup race once created two; every reader orders by createdAt so they all
+ * agree on the same (oldest) row even if a duplicate ever reappears.
+ */
 const loadRow = async () =>
-    (await prisma.foodBusinessSettings.findFirst()) ?? prisma.foodBusinessSettings.create({ data: {} });
+    (await prisma.foodBusinessSettings.findFirst({ orderBy: { createdAt: 'asc' } }))
+    ?? prisma.foodBusinessSettings.create({ data: {} });
 
 export const getBusinessSettings = async () => serialize(await loadRow());
 
@@ -187,6 +192,7 @@ export const updateOrderPause = async ({ paused, zoneIds, cityIds, message, unti
  */
 export const getServiceStatus = async (zoneIds = []) => {
     const pause = pausePayload(await prisma.foodBusinessSettings.findFirst({
+        orderBy: { createdAt: 'asc' },
         select: { ordersPaused: true, ordersPausedZoneIds: true, ordersPausedMessage: true, ordersPausedUntil: true },
     }));
     // Pausing a main zone pauses its small zones.
@@ -261,6 +267,7 @@ export const getServiceStatusForAccount = async (role, id) => {
 
     const base = await getServiceStatus(homeZoneId ? [homeZoneId] : []);
     const pause = pausePayload(await prisma.foodBusinessSettings.findFirst({
+        orderBy: { createdAt: 'asc' },
         select: { ordersPaused: true, ordersPausedZoneIds: true, ordersPausedMessage: true, ordersPausedUntil: true },
     }));
     const zones = await zonePauseDetail(zoneIds, homeZoneId, pause);
@@ -291,6 +298,7 @@ export const getServiceStatusForAccount = async (role, id) => {
  */
 export const assertOrderingNotPaused = async (zoneIds = []) => {
     const pause = pausePayload(await prisma.foodBusinessSettings.findFirst({
+        orderBy: { createdAt: 'asc' },
         select: { ordersPaused: true, ordersPausedZoneIds: true, ordersPausedMessage: true, ordersPausedUntil: true },
     }));
     if (!pause.active) return;
