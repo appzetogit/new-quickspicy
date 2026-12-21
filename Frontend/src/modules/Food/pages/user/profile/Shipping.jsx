@@ -101,7 +101,7 @@ export default function Shipping() {
         </motion.div>
 
         <p className="text-center mt-10 text-[10px] text-gray-400 font-black uppercase tracking-[0.2em] leading-relaxed">
-          Last updated: {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} <br />
+          {shippingData.updatedAt && (<>Last updated: {new Date(shippingData.updatedAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })} <br /></>)}
           © {new Date().getFullYear()} Quick Spicy. All Rights Reserved.
         </p>
       </div>

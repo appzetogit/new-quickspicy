@@ -42,7 +42,8 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
             title: data.title || defaultTitle,
             content: data.content || '',
             email: data.email || '',
-            mobile: data.mobile || ''
+            mobile: data.mobile || '',
+            updatedAt: data.updatedAt
           })
         } 
         // If data is the result object from service { key, module, data: { ... } }
@@ -51,7 +52,8 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
             title: data.data.title || defaultTitle,
             content: data.data.content || '',
             email: data.data.email || '',
-            mobile: data.data.mobile || ''
+            mobile: data.data.mobile || '',
+            updatedAt: data.data.updatedAt
           })
         }
       }
@@ -188,7 +190,7 @@ export default function CMSPage({ endpoint, title: defaultTitle, module = "USER"
         </motion.div>
 
         <p className="text-center mt-10 text-[10px] text-gray-400 font-black uppercase tracking-[0.2em] leading-relaxed">
-          Last updated: {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} <br />
+          {pageData.updatedAt && (<>Last updated: {new Date(pageData.updatedAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })} <br /></>)}
           © {new Date().getFullYear()} Quick Spicy. All Rights Reserved.
         </p>
       </div>

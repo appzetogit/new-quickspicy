@@ -307,6 +307,9 @@ const readableApiError = (err) => {
   return "Something went wrong. Please try again.";
 };
 
+/** Policy and help pages anyone may open, signed in or not (app stores check them). */
+const PUBLIC_POLICY_PAGE = /\/(privacy|terms|refund|shipping|cancellation|about|help-content)\/?$/;
+
 /**
  * One toast per distinct message. Call sites that already show their own error
  * pass the same text, and sonner treats a repeated id as the same toast rather
@@ -314,6 +317,8 @@ const readableApiError = (err) => {
  */
 const notifyApiError = (err) => {
   if (err?.config?.suppressErrorToast) return;
+  // An expired sign-in has nothing to do with reading a policy.
+  if (err?.response?.status === 401 && PUBLIC_POLICY_PAGE.test(window.location.pathname)) return;
   // A request the page itself dropped for a newer one is not a failure. An
   // admin marking an order delivered refreshes the list twice (the action and
   // the socket), and the first, cancelled, read "Something went wrong".
