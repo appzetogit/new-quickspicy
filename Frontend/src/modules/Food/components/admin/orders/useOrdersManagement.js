@@ -596,6 +596,7 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
       doc.setFontSize(10)
       const summaryHeight = 12 + summaryRows.reduce(
         (sum, [label]) => sum + 7.6 + (doc.splitTextToSize(label, 40).length - 1) * 4.2, 0)
+      doc.setFont(undefined, "normal")
       if (summaryStartY + summaryHeight > doc.internal.pageSize.getHeight() - 30) {
         doc.addPage()
         summaryStartY = 20
