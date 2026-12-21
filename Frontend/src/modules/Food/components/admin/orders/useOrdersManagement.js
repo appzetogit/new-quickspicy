@@ -1,6 +1,5 @@
 import { useState, useMemo } from "react"
 import { exportToCSV, exportToExcel, exportToPDF, exportToJSON } from "./ordersExportUtils"
-import brandLogo from "@food/assets/quickspicy-logo.png"
 import { getCachedSettings, loadBusinessSettings } from "@food/utils/businessSettings"
 import { restaurantLabel } from "@food/utils/entityLabels"
 import { adminAPI } from "@food/api"
@@ -63,31 +62,36 @@ const formatOrderAddress = (address) => {
   return orderedParts.join(", ") || "Not available"
 }
 
-const blobToDataUrl = (blob) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onloadend = () => resolve(reader.result)
-    reader.onerror = reject
-    reader.readAsDataURL(blob)
-  })
+// The PDF's built-in font only has Latin letters: Telugu or Hindi prints as noise.
+const fitsPdfFont = (value) => !/[^\u0000-\u00ff\u2013\u2014\u2018-\u201d\u2022\u2026]/.test(String(value ?? ""))
 
-const imageUrlToDataUrl = async (url) => {
-  if (!url) return null
-  if (url.startsWith("data:")) return url
-  
-  const u = String(url).trim()
-  // Allow all valid URLs but handle errors gracefully
-  if (!u.startsWith("http") && !u.startsWith("/")) return null
-
-  try {
-    const response = await fetch(url, { mode: 'cors', cache: "force-cache" })
-    if (!response.ok) return null
-    const blob = await response.blob()
-    return await blobToDataUrl(blob)
-  } catch (err) {
-    debugError('Error converting image to data URL:', err)
-    return null
+/**
+ * The bill's charge lines in the order the invoice has always listed them.
+ * Amounts and any extra line (packing, GST on delivery) come from the server's
+ * bill as they are, so the lines always add up to the total charged.
+ */
+export const invoiceSummaryRows = (charges = [], total = 0) => {
+  const rank = (label) => {
+    if (label === "Item total") return 0
+    if (label === "Packaging charge") return 1
+    if (label === "Delivery fee") return 2
+    if (label.startsWith("GST on delivery")) return 3
+    if (label === "Platform fee") return 4
+    if (label.startsWith("GST")) return 5
+    if (label.startsWith("Discount")) return 7
+    return 6
   }
+  const names = { "Item total": "Subtotal", "Delivery fee": "Delivery Fee", "Platform fee": "Platform Fee", "Packaging charge": "Packaging" }
+  const lines = [...charges]
+  // Always listed, as before, even when nothing was charged.
+  if (!lines.some((l) => l.label === "Delivery fee")) lines.push({ label: "Delivery fee", amount: 0 })
+  if (!lines.some((l) => /^GST( \(|$)/.test(l.label))) lines.push({ label: "GST", amount: 0 })
+  return [
+    ...lines
+      .sort((a, b) => rank(a.label) - rank(b.label))
+      .map((l) => [names[l.label] || l.label, l.amount < 0 ? `- ${formatMoney(-l.amount)}` : formatMoney(l.amount)]),
+    ["Grand Total", formatMoney(total)],
+  ]
 }
 
 export function useOrdersManagement(orders, statusKey, title, options = {}) {
@@ -287,28 +291,33 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
     setIsViewOrderOpen(true)
   }
 
-  // The order's bill from the server: GST, platform fee, the full delivery
-  // address and ₹, exactly what the customer gets. The jsPDF sheet below is the
-  // fallback when the bill cannot be fetched (e.g. a subscription row).
+  // The green invoice sheet the client's admins know from the old panel, filled
+  // from the server's bill so every rupee matches what the customer was charged.
+  // A bill in Telugu or Hindi is printed from the server's own page instead.
   const handlePrintOrder = async (order) => {
     const billOrderId = order?._id || order?.id
-    if (billOrderId && /^[a-f0-9]{24}$/i.test(String(billOrderId))) {
-      try {
+    if (!billOrderId || !/^[a-f0-9]{24}$/i.test(String(billOrderId))) return handlePrintOrderLocal(order)
+    try {
+      const bill = (await adminAPI.getOrderInvoice(billOrderId))?.data?.data
+      if (bill?.items) {
+        const printed = [
+          bill.customer?.name, bill.customer?.address, bill.customer?.addressParts?.label, bill.restaurant?.name,
+          order.deliveryPartnerName, order.zoneName,
+          ...bill.items.flatMap((i) => [i.name, i.variant, ...i.addons.map((a) => a.name)]),
+        ]
+        if (printed.every(fitsPdfFont)) return handlePrintOrderLocal(order, bill)
         const res = await adminAPI.getOrderInvoiceHtml(billOrderId)
-        const html = typeof res?.data === "string" ? res.data : ""
-        if (html) {
-          const { invoiceHtmlToPdf } = await import("@food/utils/invoicePdf")
-          await invoiceHtmlToPdf(html, `Invoice_${order.orderId || billOrderId}.pdf`)
-          return
-        }
-      } catch (error) {
-        debugError("Server bill unavailable, building the PDF here:", error)
+        const { invoiceHtmlToPdf } = await import("@food/utils/invoicePdf")
+        await invoiceHtmlToPdf(res.data, `Invoice_${order.orderId || billOrderId}.pdf`)
+        return
       }
+    } catch (error) {
+      debugError("Server bill unavailable, building the PDF from the row:", error)
     }
     return handlePrintOrderLocal(order)
   }
 
-  const handlePrintOrderLocal = async (order) => {
+  const handlePrintOrderLocal = async (order, bill = null) => {
     try {
       const { default: jsPDF } = await import("jspdf")
       const { default: autoTable } = await import("jspdf-autotable")
@@ -327,10 +336,16 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
 
       const settings = getCachedSettings() || await loadBusinessSettings()
       const companyName = settings?.companyName || "Quick Spicy"
-      const logoUrl = settings?.logo?.url || brandLogo
-      const logoDataUrl = await imageUrlToDataUrl(logoUrl)
 
-      const items = Array.isArray(order.items) ? order.items : []
+      // Unit price includes the size and add-ons, as the bill charges them.
+      const items = bill
+        ? bill.items.map((i) => ({
+            name: [i.variant ? `${i.name} (${i.variant})` : i.name, i.addons.length ? `+ ${i.addons.map((a) => a.name).join(", ")}` : ""].filter(Boolean).join("\n"),
+            quantity: i.quantity,
+            price: i.quantity ? i.amount / i.quantity : i.unitPrice,
+            amount: i.amount,
+          }))
+        : Array.isArray(order.items) ? order.items : []
       const itemsSubtotal = items.reduce((sum, item) => {
         const qty = toNumber(item?.quantity || 1)
         const unitPrice = toNumber(item?.price)
@@ -367,6 +382,7 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
       const packagingAmount = toNumber(order.packagingFee ?? order.pricing?.packagingFee)
       const computedTotal = subtotal + deliveryFee + deliveryGstAmount + packagingAmount + platformFeeAmount + taxAmount - discountAmount
       const totalAmount = toNumber(
+        bill?.total ??
         order.totalAmount ??
         order.pricing?.total ??
         computedTotal
@@ -377,12 +393,14 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
         order.deliveryBoyName ||
         order.deliveryPartnerId?.name ||
         order.dispatch?.deliveryPartnerId?.name,
+        "Not assigned yet",
       )
       const deliveryPartnerPhone = formatDisplayText(
         order.deliveryPartnerPhone ||
         order.deliveryBoyNumber ||
         order.deliveryPartnerId?.phone ||
         order.dispatch?.deliveryPartnerId?.phone,
+        "Not assigned yet",
       )
       const orderStatus = formatDisplayText(order.orderStatus || order.status)
       const paymentStatus = formatDisplayText(
@@ -390,11 +408,13 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
           || order.paymentCollectionStatus
           || (paymentType === "Cash on Delivery" ? "Not Collected" : null),
       )
-      const customerName = formatDisplayText(order.customerName)
-      const customerPhone = formatDisplayText(order.customerPhone)
-      const restaurantName = formatDisplayText(order.restaurant)
+      const customerName = formatDisplayText(bill?.customer?.name || order.customerName)
+      const customerPhone = formatDisplayText(bill?.customer?.phone || order.customerPhone)
+      const restaurantName = formatDisplayText(bill?.restaurant?.name || order.restaurant)
       const deliveryType = formatDisplayText(order.deliveryType)
-      const deliveryAddress = formatOrderAddress(order.address || order.customerAddress || order.deliveryAddress)
+      const deliveryAddress = bill?.customer?.address
+        ? [bill.customer.addressParts?.label, bill.customer.address].filter(Boolean).join(", ")
+        : formatOrderAddress(order.address || order.customerAddress || order.deliveryAddress)
       const itemCount = items.reduce((sum, item) => sum + toNumber(item?.quantity || 1), 0) || items.length
 
       doc.setFillColor(15, 118, 110)
@@ -405,24 +425,15 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
       doc.circle(pageWidth - 6, 36, 22, "F")
       doc.setGState(new doc.GState({ opacity: 1 }))
 
-      if (logoDataUrl) {
-        try {
-          const logoFormat = logoDataUrl.includes("image/jpeg") ? "JPEG" : "PNG"
-          doc.addImage(logoDataUrl, logoFormat, 14, 8, 24, 24, undefined, "FAST")
-        } catch {
-          // Ignore logo rendering issues and continue with text-only header.
-        }
-      }
-
       doc.setTextColor(255, 255, 255)
       doc.setFontSize(17)
       doc.setFont(undefined, "bold")
-      doc.text(companyName, logoDataUrl ? 42 : 14, 17)
+      doc.text(companyName, 14, 17)
       doc.setFontSize(10)
       doc.setFont(undefined, "normal")
-      doc.text("Order Invoice", logoDataUrl ? 42 : 14, 24)
+      doc.text("Order Invoice", 14, 24)
       doc.setFontSize(8.5)
-      doc.text("Admin order summary with billing and delivery details", logoDataUrl ? 42 : 14, 30)
+      doc.text("Admin order summary with billing and delivery details", 14, 30)
 
       doc.setFontSize(9)
       doc.text(`Invoice #: ${orderId}`, pageWidth - 14, 14, { align: "right" })
@@ -483,6 +494,9 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
       ])
       const restaurantCardHeight = drawInfoCard("Restaurant", 76, 53, 58, [
         { label: "Name", value: restaurantName },
+        { label: "Zone", value: formatDisplayText(order.zoneName, "Not assigned") },
+        ...(bill?.restaurant?.gstin ? [{ label: "GSTIN", value: bill.restaurant.gstin }] : []),
+        ...(bill?.restaurant?.fssaiNumber ? [{ label: "FSSAI", value: bill.restaurant.fssaiNumber }] : []),
         { label: "Delivery", value: deliveryType },
         { label: "Items", value: `${itemCount} item${itemCount === 1 ? "" : "s"}` },
       ], [37, 99, 235])
@@ -526,7 +540,7 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
           const qty = toNumber(item.quantity || 1)
           const title = item.name || item.itemName || item.title || "Item"
           const unitPrice = toNumber(item.price)
-          const lineTotal = qty * unitPrice
+          const lineTotal = item.amount ?? qty * unitPrice
           return [qty, title, formatMoney(unitPrice), formatMoney(lineTotal)]
         })
         : [[1, "Order Total", formatMoney(totalAmount), formatMoney(totalAmount)]]
@@ -563,22 +577,35 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
         margin: { left: 14, right: 14 },
       })
 
-      const summaryStartY = (doc.lastAutoTable?.finalY || 130) + 10
+      let summaryStartY = (doc.lastAutoTable?.finalY || 130) + 10
       doc.setDrawColor(226, 232, 240)
       doc.setFillColor(248, 250, 252)
-      doc.roundedRect(pageWidth - 92, summaryStartY - 5, 78, 55, 2, 2, "FD")
+      const summaryRows = bill
+        ? invoiceSummaryRows(bill.charges, bill.total)
+        : invoiceSummaryRows([
+            { label: "Item total", amount: subtotal },
+            { label: "Delivery fee", amount: deliveryFee },
+            { label: "GST", amount: taxAmount },
+            ...(packagingAmount ? [{ label: "Packaging charge", amount: packagingAmount }] : []),
+            ...(deliveryGstAmount ? [{ label: "GST on delivery", amount: deliveryGstAmount }] : []),
+            ...(platformFeeAmount ? [{ label: "Platform fee", amount: platformFeeAmount }] : []),
+            ...(discountAmount ? [{ label: "Discount", amount: -discountAmount }] : []),
+          ], totalAmount)
+      // A long label (a coupon code) wraps, and the box grows with it.
+      doc.setFont(undefined, "bold")
+      doc.setFontSize(10)
+      const summaryHeight = 12 + summaryRows.reduce(
+        (sum, [label]) => sum + 7.6 + (doc.splitTextToSize(label, 40).length - 1) * 4.2, 0)
+      if (summaryStartY + summaryHeight > doc.internal.pageSize.getHeight() - 30) {
+        doc.addPage()
+        summaryStartY = 20
+        doc.setDrawColor(226, 232, 240)
+        doc.setFillColor(248, 250, 252)
+      }
+      doc.roundedRect(pageWidth - 92, summaryStartY - 5, 78, summaryHeight, 2, 2, "FD")
       autoTable(doc, {
         startY: summaryStartY,
-        body: [
-          ["Subtotal", formatMoney(subtotal)],
-          ...(packagingAmount ? [["Packaging", formatMoney(packagingAmount)]] : []),
-          ["GST", formatMoney(taxAmount)],
-          ["Delivery Fee", formatMoney(deliveryFee)],
-          ...(deliveryGstAmount ? [["GST on delivery", formatMoney(deliveryGstAmount)]] : []),
-          ["Platform Fee", formatMoney(platformFeeAmount)],
-          ["Discount", formatMoney(-discountAmount)],
-          ["Grand Total", formatMoney(totalAmount)],
-        ],
+        body: summaryRows,
         theme: "plain",
         styles: {
           fontSize: 10,
@@ -586,12 +613,12 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
           cellPadding: 1.8,
         },
         columnStyles: {
-          0: { cellWidth: 34, fontStyle: "bold" },
-          1: { cellWidth: 40, halign: "right" },
+          0: { cellWidth: 44, fontStyle: "bold" },
+          1: { cellWidth: 30, halign: "right" },
         },
         margin: { left: pageWidth - 88 },
         didParseCell: (hookData) => {
-          if (hookData.row.index === hookData.table.body.length - 1) {
+          if (hookData.row.index === summaryRows.length - 1) {
             hookData.cell.styles.fontStyle = "bold"
             hookData.cell.styles.fontSize = 11
             hookData.cell.styles.textColor = [15, 118, 110]
