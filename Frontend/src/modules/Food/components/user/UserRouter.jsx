@@ -252,14 +252,7 @@ export default function UserRouter() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="profile/about"
-            element={
-              <ProtectedRoute requiredRole="user" loginPath="/food/user/auth/login">
-                <About />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="profile/about" element={<About />} />
 
           <Route
             path="profile/report-safety-emergency"
