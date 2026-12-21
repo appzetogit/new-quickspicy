@@ -38,6 +38,25 @@ const RedirectToFood = () => {
   return <Navigate to={`/food${location.pathname}${location.search}`} replace />;
 };
 
+// Short and older addresses of the public policy pages. They landed on the home
+// page, a login or a blank page, and app stores open whatever link they are given.
+const POLICY_PAGES = {
+  privacy: 'privacy', 'privacy-policy': 'privacy',
+  terms: 'terms', 'terms-and-conditions': 'terms',
+  refund: 'refund', 'refund-policy': 'refund',
+  shipping: 'shipping', 'shipping-policy': 'shipping',
+  cancellation: 'cancellation', 'cancellation-policy': 'cancellation',
+  about: 'about', support: 'help-content', 'help-content': 'help-content',
+}
+const POLICY_REDIRECTS = [
+  ...Object.entries(POLICY_PAGES).flatMap(([name, page]) =>
+    [`/${name}`, `/profile/${name}`, `/food/profile/${name}`, `/food/user/${name}`].map((from) => [from, `/food/user/profile/${page}`])),
+  ['/food/restaurant/privacy-policy', '/food/restaurant/privacy'],
+  ['/food/delivery/privacy', '/food/delivery/profile/privacy'],
+  ['/food/delivery/privacy-policy', '/food/delivery/profile/privacy'],
+  ['/food/delivery/help-content', '/food/delivery/help/content'],
+]
+
 const RootEntryRoute = () => {
   const [loading, setLoading] = useState(true)
   const [showLandingAtRoot, setShowLandingAtRoot] = useState(true)
@@ -96,6 +115,10 @@ const AppRoutes = () => {
 
       {/* Auth Module */}
 
+
+      {POLICY_REDIRECTS.map(([from, to]) => (
+        <Route key={from} path={from} element={<Navigate to={to} replace />} />
+      ))}
 
       {/* Food Module */}
       <Route path="/food/*" element={<FoodAppWrapper />} />
