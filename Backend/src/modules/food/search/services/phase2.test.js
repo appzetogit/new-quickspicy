@@ -12,6 +12,7 @@ import { syncUserCart } from '../../user/services/userCart.service.js';
 import { linkOutlets, unlinkOutlet, getOtherOutlets } from '../../restaurant/services/outlets.service.js';
 import { getVideoFeed } from '../../restaurant/services/videoFeed.service.js';
 import { listApprovedRestaurants } from '../../restaurant/services/restaurant.service.js';
+import { listPublicFoods } from '../../restaurant/services/publicFoods.service.js';
 
 /**
  * Phase 2: customer discovery and cart features. Restaurants are placed at a
@@ -148,6 +149,19 @@ test('dish search openOnly hides dishes from restaurants that are offline', asyn
 
     const list = await listApprovedRestaurants({ ...at, limit: '1000', openOnly: 'true' });
     assert.ok(!list.restaurants.some((r) => r.id === off.id), 'restaurant list openOnly too');
+});
+
+test('home dish list leaves out a switched-off restaurant, and it returns when switched on', async () => {
+    const r = await makeRestaurant('Dish List Switch');
+    const dish = await makeFood(r, 'Qzswitch Curry', 99);
+    const listed = async (extra = {}) => (await listPublicFoods({ ...at, limit: '1000', ...extra })).foods.some((f) => f.id === dish.id);
+
+    assert.equal(await listed(), true, 'on: listed');
+    await prisma.foodRestaurant.update({ where: { id: r.id }, data: { isAcceptingOrders: false } });
+    assert.equal(await listed(), false, 'off: not listed');
+    assert.equal(await listed({ promo: 'switch99' }), false, 'off: not in the 99 store either');
+    await prisma.foodRestaurant.update({ where: { id: r.id }, data: { isAcceptingOrders: true } });
+    assert.equal(await listed(), true, 'on again: back');
 });
 
 test('suggestions start at the third character', async () => {

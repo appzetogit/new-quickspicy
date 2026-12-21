@@ -39,6 +39,7 @@ const invalidatePublicCaches = async () => {
         void invalidateCache('restaurants:*');
         void invalidateCache('restaurant_detail:*');
         void invalidateCache('restaurant_timings:*');
+        void invalidateCache('public_foods:*');
     } catch {
         // Caches expire on their own within a minute.
     }

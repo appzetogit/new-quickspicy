@@ -42,6 +42,10 @@ export async function listPublicFoods(query = {}) {
         where: {
             status: 'approved',
             id: { in: [...reach.distanceById.keys()] },
+            // Switched off (by the restaurant or an admin): checkout refuses the
+            // order, so its dishes are not offered. One merely outside its hours
+            // still shows, after the open ones.
+            isAcceptingOrders: true,
         },
         select: {
             id: true, restaurantName: true, zoneId: true, profileImage: true,

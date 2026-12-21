@@ -1237,6 +1237,9 @@ export const updateRestaurantAcceptingOrders = async (restaurantId, rawIsAccepti
         data: { isAcceptingOrders: Boolean(isAcceptingOrders), outsideHoursOverride: false },
     });
     if (!count) return null;
+    // After the write: a list read in between would be cached with the old switch.
+    const { invalidateCache } = await import('../../../../middleware/cache.js');
+    for (const prefix of ['public_foods', 'restaurants', 'restaurant_detail']) void invalidateCache(`${prefix}:*`);
 
     const doc = await prisma.foodRestaurant.findUnique({
         where: { id: String(restaurantId) },
