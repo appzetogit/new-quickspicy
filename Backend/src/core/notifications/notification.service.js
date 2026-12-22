@@ -53,7 +53,7 @@ export const createInboxNotifications = async ({ notifications = [] } = {}) => {
         ? notifications.filter((item) => item?.ownerType && item?.ownerId && item?.title && item?.message)
         : [];
 
-    if (!rows.length) return [];
+    if (!rows.length) return;
 
     const broadcastIds = new Set();
     const broadcastRows = [];
@@ -95,7 +95,7 @@ export const createInboxNotifications = async ({ notifications = [] } = {}) => {
         }
     }
 
-    if (broadcastIds.size === 0) return [];
+    if (broadcastIds.size === 0) return;
 
     // Written in batches: a broadcast to everyone is thousands of rows, and one
     // query per row took longer than the admin page waits for an answer.
@@ -124,11 +124,6 @@ export const createInboxNotifications = async ({ notifications = [] } = {}) => {
             data,
         });
     }
-
-    return prisma.foodNotification.findMany({
-        where: { broadcastId: { in: [...broadcastIds] } },
-        orderBy: { createdAt: 'desc' },
-    });
 };
 
 export const getInboxNotifications = async ({ ownerType, ownerId, page = 1, limit = 20 } = {}) => {
