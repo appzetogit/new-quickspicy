@@ -83,15 +83,15 @@ async function exportEodPdf({ display, totals, cards, fromDate, toDate, zoneLabe
   doc.setFontSize(9)
   doc.setFont("helvetica", "bold")
   doc.text("Report dates:", 12, 26)
-  doc.text("Zone:", 110, 26)
+  doc.text("Zone:", 12, 31)
   doc.setFont("helvetica", "normal")
   doc.text(`${formatDay(fromDate)} to ${formatDay(toDate)} (India time, delivered orders)`, 36, 26)
-  doc.text(zoneLabel, 121, 26)
+  doc.text(zoneLabel, 36, 31)
 
   // Summary: the eight figures from the top of the page, four to a row.
   const cell = (c) => `${c.label.toUpperCase()}\n${c.value.replace("₹", "Rs.")}\n${c.sub.replace(/₹/g, "Rs.")}`
   autoTable(doc, {
-    startY: 30,
+    startY: 35,
     body: [cards.slice(0, 4).map(cell), cards.slice(4, 8).map(cell)],
     theme: "grid",
     styles: { fontSize: 8, cellPadding: 2.5, textColor: [30, 41, 59], lineColor: [226, 232, 240], fillColor: [248, 250, 252] },
@@ -112,7 +112,9 @@ async function exportEodPdf({ display, totals, cards, fromDate, toDate, zoneLabe
     styles: { fontSize: 6.8, cellPadding: 1.6, halign: "right", textColor: [30, 41, 59] },
     headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold", halign: "right", valign: "middle" },
     footStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: "bold", halign: "right" },
-    columnStyles: { 0: { halign: "left", cellWidth: 20 }, 1: { halign: "left", cellWidth: 30 } },
+    columnStyles: { 0: { halign: "left", cellWidth: 20 }, 1: { halign: "left", cellWidth: 38 } },
+    // The grand total once, at the end, not on every page.
+    showFoot: "lastPage",
     didParseCell: (d) => {
       if (d.column.index < 2) d.cell.styles.halign = "left"
       if (d.section === "body" && display[d.row.index]?.zoneName === DAY_TOTAL) {
