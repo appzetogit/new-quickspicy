@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
+import { useFreshAdminBuild } from "@food/hooks/useFreshAdminBuild";
 import ProtectedRoute from "./ProtectedRoute";
 import AuthRedirect from "@food/components/AuthRedirect";
 import AdminLayout from "./AdminLayout";
@@ -222,6 +223,7 @@ function UnregisteredRestaurantsRouteGuard() {
 }
 
 export default function AdminRouter() {
+  useFreshAdminBuild();
   // Safely enforce light mode for the Admin app to prevent User dark mode bleeding
   useEffect(() => {
     document.documentElement.classList.remove("dark");

@@ -13,6 +13,10 @@ import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
  * restaurant, admin and rider amounts here add up to what that report shows
  * for the same days and zone:
  *   restaurant amount  = restaurantShare
+ *   paid to restaurant = restaurantShare of orders marked settled with the
+ *                        restaurant (Balance Sheet / Payout Statements);
+ *                        balance to pay = the rest of the restaurant amount.
+ *                        A withdrawal is not tied to orders, so it is not in here
  *   platform commission = commissionAmount
  *   admin earning      = platformNetProfit
  *   rider earning      = riderShare
@@ -32,7 +36,8 @@ const CANCELLED_STATUSES = ['cancelled_by_user', 'cancelled_by_restaurant', 'can
 
 /** The money fields of a day, in paise while summing. */
 const MONEY_FIELDS = [
-    'itemTotal', 'grossOrderValue', 'restaurantAmount', 'platformCommission', 'adminEarning',
+    'itemTotal', 'grossOrderValue', 'restaurantAmount', 'restaurantPaid', 'restaurantBalance',
+    'platformCommission', 'adminEarning',
     'riderEarning', 'deliveryCharges', 'platformFee', 'gst', 'discounts', 'refunds', 'cancelledValue',
 ];
 
@@ -65,6 +70,7 @@ export function addToDay(day, tx) {
     day.itemTotal += toPaise(tx.subtotal);
     day.grossOrderValue += orderAmount;
     day.restaurantAmount += toPaise(tx.restaurantShare);
+    day[tx.isRestaurantSettled ? 'restaurantPaid' : 'restaurantBalance'] += toPaise(tx.restaurantShare);
     day.platformCommission += toPaise(tx.commissionAmount);
     day.adminEarning += toPaise(tx.platformNetProfit);
     day.riderEarning += toPaise(tx.riderShare);
@@ -152,6 +158,28 @@ export function buildEodZoneRows(window, transactions, zonesById) {
         .map(toRupees);
 }
 
+/**
+ * All Zones: one row per branch for the whole range, by name. Same columns as
+ * the totals, so the branches add up to them. Pure.
+ */
+export function buildEodZoneTotals(window, transactions, zonesById) {
+    const byZone = new Map();
+    for (const tx of transactions) {
+        const date = istDayOf(tx.createdAt);
+        if (date < window.fromDay || date > window.toDay) continue;
+        const branch = branchOf(tx, zonesById);
+        if (!byZone.has(branch.zoneId)) byZone.set(branch.zoneId, { ...emptyDay(null), ...branch });
+        addToDay(byZone.get(branch.zoneId), tx);
+    }
+    return [...byZone.values()]
+        .filter((r) => r.deliveredOrders > 0 || r.cancelledOrders > 0)
+        .sort((a, b) => a.zoneName.localeCompare(b.zoneName))
+        .map((r) => {
+            const { date: _date, ...row } = toRupees(r);
+            return row;
+        });
+}
+
 export async function getEodReport(query = {}) {
     const window = resolveDayWindow(query, { defaultDays: EOD_DEFAULT_DAYS, maxDays: EOD_MAX_DAYS });
     const zoneId = await resolveZoneFilter(query);
@@ -159,7 +187,7 @@ export async function getEodReport(query = {}) {
     const range = { from: window.fromDay, to: window.toDay, days: window.days };
     if (zoneId === null) {
         const empty = buildEodRows(window, []);
-        return { range, zoneId: null, ...empty, zoneRows: [] };
+        return { range, zoneId: null, ...empty, zoneRows: [], zoneTotals: [] };
     }
 
     const and = [
@@ -179,14 +207,18 @@ export async function getEodReport(query = {}) {
             createdAt: true,
             subtotal: true, packagingFee: true, deliveryFee: true, tax: true, taxAmount: true,
             platformFee: true, discount: true, total: true, totalCustomerPaid: true,
-            restaurantShare: true, commissionAmount: true, riderShare: true, platformNetProfit: true,
+            restaurantShare: true, isRestaurantSettled: true, commissionAmount: true, riderShare: true, platformNetProfit: true,
             order: { select: { orderStatus: true, refundAmount: true, zoneId: true } },
             restaurant: { select: { zoneId: true } },
         },
     });
 
     const report = { range, zoneId: zoneId || null, ...buildEodRows(window, transactions) };
-    // All Zones: which branch each day's orders came from.
-    if (!zoneId) report.zoneRows = buildEodZoneRows(window, transactions, await loadZoneTree());
+    // All Zones: which branch each day's orders came from, and each branch's total.
+    if (!zoneId) {
+        const zonesById = await loadZoneTree();
+        report.zoneRows = buildEodZoneRows(window, transactions, zonesById);
+        report.zoneTotals = buildEodZoneTotals(window, transactions, zonesById);
+    }
     return report;
 }

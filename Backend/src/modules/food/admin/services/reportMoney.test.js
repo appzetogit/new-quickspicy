@@ -5,7 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { recordTransaction } from '../../../../core/payments/transaction.service.js';
-import { buildEodRows, buildEodZoneRows, getEodReport } from './reportEod.service.js';
+import { buildEodRows, buildEodZoneRows, buildEodZoneTotals, getEodReport } from './reportEod.service.js';
 import { foldWalletGroups, getCustomerWalletReport } from './reportCustomerWallet.service.js';
 import { getOnlinePaymentsReport, onlinePartOf } from './reportOnlinePayments.service.js';
 import { resolveDayWindow } from './reportDays.js';
@@ -136,6 +136,16 @@ test('EOD zone rows: a row per day per branch, small zones under their main zone
         tx('2025-03-11T05:00:00Z', null, null, 'cancelled_by_user'),
         tx('2025-03-12T05:00:00Z', 'a', 'a'), // outside the range
     ];
+    list[0].isRestaurantSettled = true; // MARKAPUR's order is paid, CUMBUM's two are not
+    const branches = buildEodZoneTotals(w, list, zones);
+    assert.deepEqual(
+        branches.map((b) => [b.zoneName, b.deliveredOrders, b.cancelledOrders, b.restaurantAmount, b.restaurantPaid, b.restaurantBalance]),
+        [['CUMBUM BRANCH', 2, 0, 810, 0, 810], ['MARKAPUR BRANCH', 1, 0, 405, 405, 0], ['No zone', 0, 1, 0, 0, 0]],
+    );
+    const { totals } = buildEodRows(w, list);
+    for (const f of ['grossOrderValue', 'restaurantAmount', 'restaurantPaid', 'restaurantBalance', 'platformCommission', 'gst']) {
+        assert.equal(branches.reduce((sum, b) => sum + b[f], 0), totals[f], f);
+    }
     const rows = buildEodZoneRows(w, list, zones);
     assert.deepEqual(rows.map((r) => [r.date, r.zoneName, r.deliveredOrders, r.cancelledOrders]), [
         ['2025-03-10', 'CUMBUM BRANCH', 2, 0],
@@ -206,6 +216,9 @@ test("EOD report for All Zones names the branch of each day row", async () => {
     assert.equal(mine[0].zoneName, `${tag} Zone`);
     assert.equal(mine[0].deliveredOrders, 2);
     assert.equal(mine[0].cancelledOrders, 1);
+    const branch = all.zoneTotals.find((r) => r.zoneId === zoneId);
+    assert.equal(branch.restaurantAmount, 810);
+    assert.equal(branch.restaurantPaid + branch.restaurantBalance, 810);
     // A zone picked: no branch rows.
     assert.equal((await getEodReport({ fromDate: DAY, toDate: DAY, zoneId })).zoneRows, undefined);
 });

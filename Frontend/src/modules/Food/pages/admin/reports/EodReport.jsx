@@ -24,6 +24,8 @@ const COLUMNS = [
   { key: "cancelledOrders", label: "Cancelled", count: true },
   { key: "grossOrderValue", label: "Gross Order Value" },
   { key: "restaurantAmount", label: "Restaurant Amount" },
+  { key: "restaurantPaid", label: "Paid to Restaurant" },
+  { key: "restaurantBalance", label: "Balance to Pay" },
   { key: "platformCommission", label: "Commission" },
   { key: "deliveryCharges", label: "Delivery Charges" },
   { key: "platformFee", label: "Platform Fee" },
@@ -36,6 +38,9 @@ const COLUMNS = [
 ]
 
 const EMPTY_TOTALS = Object.fromEntries(COLUMNS.map((c) => [c.key, 0]))
+
+// A branch's total for the whole range has no running total.
+const BRANCH_COLUMNS = COLUMNS.filter((c) => c.key !== "cumulativeGrossOrderValue")
 
 const DAY_TOTAL = "All zones (day total)"
 
@@ -62,7 +67,7 @@ function eodDisplayRows(rows, zoneRows, zoneName) {
 const plain = (n) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /** A clean A4 landscape PDF: heading, filters, summary, the full table. */
-async function exportEodPdf({ display, totals, cards, fromDate, toDate, zoneLabel, fileName }) {
+async function exportEodPdf({ display, branchTotals, totals, cards, fromDate, toDate, zoneLabel, fileName }) {
   const { default: jsPDF } = await import("jspdf")
   const { default: autoTable } = await import("jspdf-autotable")
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" })
@@ -99,22 +104,52 @@ async function exportEodPdf({ display, totals, cards, fromDate, toDate, zoneLabe
     margin: { left: 12, right: 12 },
   })
 
+  const table = {
+    theme: "striped",
+    styles: { fontSize: 6.5, cellPadding: { vertical: 1.6, horizontal: 1.1 }, halign: "right", textColor: [30, 41, 59] },
+    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold", halign: "right", valign: "middle", fontSize: 6.2 },
+    footStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: "bold", halign: "right" },
+    // The grand total once, at the end, not on every page.
+    showFoot: "lastPage",
+    margin: { left: 12, right: 12, bottom: 14 },
+  }
+  const heading = (text) => {
+    let y = doc.lastAutoTable.finalY + 8
+    // Never a heading alone at the foot of a page.
+    if (y > doc.internal.pageSize.getHeight() - 40) {
+      doc.addPage()
+      y = 16
+    }
+    doc.setFont("helvetica", "bold")
+    doc.setFontSize(10)
+    doc.setTextColor(30, 41, 59)
+    doc.text(text, 12, y)
+    return y + 2.5
+  }
   const head = ["Date", "Branch Name", ...COLUMNS.map((c) => c.label)]
   const value = (row, c) => (c.count ? String(row[c.key] ?? 0) : row[c.key] == null ? "-" : plain(row[c.key]))
+  if (branchTotals.length) {
+    autoTable(doc, {
+      ...table,
+      startY: heading("Branch totals for these dates"),
+      head: [["Branch Name", ...BRANCH_COLUMNS.map((c) => c.label)]],
+      body: branchTotals.map((row) => [row.zoneName, ...BRANCH_COLUMNS.map((c) => value(row, c))]),
+      foot: [["Total", ...BRANCH_COLUMNS.map((c) => value(totals, c))]],
+      columnStyles: { 0: { halign: "left", cellWidth: 38 } },
+      didParseCell: (d) => {
+        if (d.column.index === 0) d.cell.styles.halign = "left"
+      },
+    })
+  }
   const body = display.map((row) => [formatDay(row.date), row.zoneName || "", ...COLUMNS.map((c) => value(row, c))])
   const foot = [["Total", zoneLabel, ...COLUMNS.map((c) => value({ ...totals, cumulativeGrossOrderValue: totals.grossOrderValue }, c))]]
   autoTable(doc, {
-    startY: doc.lastAutoTable.finalY + 6,
+    ...table,
+    startY: heading("Day by day"),
     head: [head],
     body,
     foot,
-    theme: "striped",
-    styles: { fontSize: 6.8, cellPadding: 1.6, halign: "right", textColor: [30, 41, 59] },
-    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold", halign: "right", valign: "middle" },
-    footStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: "bold", halign: "right" },
-    columnStyles: { 0: { halign: "left", cellWidth: 20 }, 1: { halign: "left", cellWidth: 38 } },
-    // The grand total once, at the end, not on every page.
-    showFoot: "lastPage",
+    columnStyles: { 0: { halign: "left", cellWidth: 17 }, 1: { halign: "left", cellWidth: 32 } },
     didParseCell: (d) => {
       if (d.column.index < 2) d.cell.styles.halign = "left"
       if (d.section === "body" && display[d.row.index]?.zoneName === DAY_TOTAL) {
@@ -122,14 +157,17 @@ async function exportEodPdf({ display, totals, cards, fromDate, toDate, zoneLabe
         d.cell.styles.fillColor = [254, 226, 226]
       }
     },
-    margin: { left: 12, right: 12 },
-    didDrawPage: () => {
-      doc.setFontSize(7)
-      doc.setTextColor(100, 116, 139)
-      doc.text("Amounts in Rs. Matches the Transaction Report for the same days and zone.", 12, doc.internal.pageSize.getHeight() - 6)
-      doc.text(`Page ${doc.internal.getNumberOfPages()}`, width - 12, doc.internal.pageSize.getHeight() - 6, { align: "right" })
-    },
   })
+  const pages = doc.internal.getNumberOfPages()
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page)
+    doc.setFont("helvetica", "normal")
+    doc.setFontSize(7)
+    doc.setTextColor(100, 116, 139)
+    const y = doc.internal.pageSize.getHeight() - 6
+    doc.text("Amounts in Rs. Matches the Transaction Report for the same days and zone. Paid = orders marked settled with the restaurant.", 12, y)
+    doc.text(`Page ${page} of ${pages}`, width - 12, y, { align: "right" })
+  }
   doc.save(`${fileName}.pdf`)
 }
 
@@ -138,6 +176,7 @@ export default function EodReport() {
   const [filters, setFilters] = useState({ fromDate: istDay(-6), toDate: istDay(0), zone: "all" })
   const [rows, setRows] = useState([])
   const [zoneRows, setZoneRows] = useState(null)
+  const [zoneTotals, setZoneTotals] = useState([])
   const [totals, setTotals] = useState(EMPTY_TOTALS)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -165,12 +204,14 @@ export default function EodReport() {
         const data = res?.data?.data
         setRows(data?.rows || [])
         setZoneRows(Array.isArray(data?.zoneRows) ? data.zoneRows : null)
+        setZoneTotals(data?.zoneTotals || [])
         setTotals({ ...EMPTY_TOTALS, ...(data?.totals || {}) })
       } catch (error) {
         if (stale) return
         toast.error(error?.response?.data?.message || "Failed to fetch EOD report")
         setRows([])
         setZoneRows(null)
+        setZoneTotals([])
         setTotals(EMPTY_TOTALS)
       } finally {
         if (!stale) {
@@ -192,6 +233,8 @@ export default function EodReport() {
     [rows, zoneRows, filters.zone, zoneLabel],
   )
 
+  const branchTotals = filters.zone === "all" ? zoneTotals : []
+
   const handleExport = async (format) => {
     if (!rows.length) {
       toast.error("No data to export")
@@ -200,7 +243,7 @@ export default function EodReport() {
     const fileName = `eod_report_${zoneLabel.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}_${filters.fromDate}_${filters.toDate}`
     if (format === "pdf") {
       try {
-        await exportEodPdf({ display, totals, cards, fromDate: filters.fromDate, toDate: filters.toDate, zoneLabel, fileName })
+        await exportEodPdf({ display, branchTotals, totals, cards, fromDate: filters.fromDate, toDate: filters.toDate, zoneLabel, fileName })
       } catch {
         toast.error("Could not make the PDF")
       }
@@ -208,11 +251,22 @@ export default function EodReport() {
     }
     // "0" would show as blank in the shared exporters, so counts are text.
     const fmt = (row) => ({
-      date: row.date ? formatDay(row.date) : "Total",
+      date: row.date ? formatDay(row.date) : row.label || "Total",
       zoneName: row.zoneName || "",
       ...Object.fromEntries(COLUMNS.map((c) => [c.key, c.count ? String(row[c.key] ?? 0) : row[c.key] == null ? "-" : Number(row[c.key] || 0).toFixed(2)])),
     })
-    const data = [...display.map(fmt), fmt({ ...totals, date: null, zoneName: zoneLabel, cumulativeGrossOrderValue: totals.grossOrderValue })]
+    // All Zones: the branch totals first, then the days.
+    const period = `${formatDay(filters.fromDate)} to ${formatDay(filters.toDate)}`
+    const branchPart = branchTotals.length
+      ? [
+          { date: "BRANCH TOTALS" },
+          ...branchTotals.map((row) => fmt({ ...row, label: period })),
+          fmt({ ...totals, date: null, zoneName: zoneLabel }),
+          {},
+          { date: "DAY BY DAY" },
+        ]
+      : []
+    const data = [...branchPart, ...display.map(fmt), fmt({ ...totals, date: null, zoneName: zoneLabel, cumulativeGrossOrderValue: totals.grossOrderValue })]
     const headers = [{ key: "date", label: "Date" }, { key: "zoneName", label: "Branch Name" }, ...COLUMNS.map((c) => ({ key: c.key, label: c.label }))]
     if (format === "csv") exportReportsToCSV(data, headers, fileName)
     else exportReportsToExcel(data, headers, fileName)
@@ -221,7 +275,7 @@ export default function EodReport() {
   const cards = [
     { label: "Delivered orders", value: Number(totals.deliveredOrders || 0).toLocaleString("en-IN"), sub: `${totals.cancelledOrders || 0} cancelled` },
     { label: "Gross order value", value: money(totals.grossOrderValue), sub: `Item total ${money(totals.itemTotal)}` },
-    { label: "Restaurant amount", value: money(totals.restaurantAmount), sub: "What restaurants earn" },
+    { label: "Restaurant amount", value: money(totals.restaurantAmount), sub: `Paid ${money(totals.restaurantPaid)} · To pay ${money(totals.restaurantBalance)}` },
     { label: "Platform commission", value: money(totals.platformCommission), sub: `Admin earning ${money(totals.adminEarning)}` },
     { label: "Delivery charges", value: money(totals.deliveryCharges), sub: `Rider earning ${money(totals.riderEarning)}` },
     { label: "Platform fee", value: money(totals.platformFee), sub: "Charged to customers" },
@@ -320,6 +374,50 @@ export default function EodReport() {
           ))}
         </div>
 
+        {/* Branch totals (All Zones) */}
+        {branchTotals.length > 0 && (
+          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-3 mb-3">
+            <h2 className="text-base font-bold text-slate-900">Branch totals</h2>
+            <p className="text-[11px] text-slate-500 mb-3">
+              Each branch for {formatDay(filters.fromDate)} to {formatDay(filters.toDate)}. Paid: orders marked settled with the restaurant.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full" style={{ minWidth: "1300px" }}>
+                <thead className="bg-slate-50 border-b border-slate-200">
+                  <tr>
+                    <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider whitespace-nowrap">Branch Name</th>
+                    {BRANCH_COLUMNS.map((c) => (
+                      <th key={c.key} className="px-1.5 py-1 text-right text-[8px] font-bold text-slate-700 uppercase tracking-wider">{c.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-slate-100">
+                  {branchTotals.map((row) => (
+                    <tr key={row.zoneId || row.zoneName} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-1.5 py-1 text-[10px] font-medium text-slate-700 whitespace-nowrap">{row.zoneName}</td>
+                      {BRANCH_COLUMNS.map((c) => (
+                        <td key={c.key} className="px-1.5 py-1 text-[10px] text-slate-700 text-right whitespace-nowrap">
+                          {c.count ? row[c.key] : money(row[c.key])}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-slate-100 border-t-2 border-slate-300">
+                  <tr>
+                    <td className="px-1.5 py-1.5 text-[10px] font-bold text-slate-900">Total</td>
+                    {BRANCH_COLUMNS.map((c) => (
+                      <td key={c.key} className="px-1.5 py-1.5 text-[10px] font-bold text-slate-900 text-right whitespace-nowrap">
+                        {c.count ? totals[c.key] : money(totals[c.key])}
+                      </td>
+                    ))}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+
         {/* Day table */}
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
@@ -355,7 +453,7 @@ export default function EodReport() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full" style={{ minWidth: "1200px" }}>
+            <table className="w-full" style={{ minWidth: "1400px" }}>
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
                   <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider">Date</th>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom"
 import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus, Ruler } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@food/components/ui/dialog"
+import { toast } from "sonner"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
@@ -899,7 +900,8 @@ export default function AddZone() {
       strokeWeight: 3,
       fillColor: drawColorRef.current,
       fillOpacity: 0.35,
-      editable: !isEditMode,
+      // Saved zones too: drag a point, or a line's middle to add a point.
+      editable: true,
       draggable: false,
       clickable: false
     })
@@ -993,7 +995,10 @@ export default function AddZone() {
     const saved = savedBoundaryRef.current
     if (saved.length === coords.length && coords.every((point, index) =>
       point.latitude === saved[index].latitude && point.longitude === saved[index].longitude
-    )) return
+    )) {
+      setBoundaryChange(null)
+      return
+    }
     setBoundaryError("")
     setBoundaryChange(coords)
   }
@@ -1329,12 +1334,13 @@ export default function AddZone() {
         if (outside.length) {
           const names = outside.slice(0, 5).map((r) => r.name).join(", ")
           const more = outside.length > 5 ? ` and ${outside.length - 5} more` : ""
-          alert(
+          toast.warning(
             `Zone updated. ${outside.length} restaurant${outside.length === 1 ? " is" : "s are"} now outside its boundary: ${names}${more}. ` +
               "They still belong to this zone; move them or widen the zone if that's wrong.",
+            { duration: 20000, closeButton: true },
           )
         } else {
-          alert("Zone updated successfully!")
+          toast.success("Zone updated successfully!")
         }
       } else {
         // Create new zone
@@ -1410,7 +1416,8 @@ export default function AddZone() {
           </div>
         )}
         {!confirmOpen && (boundaryChange || savedZoneChange) && (
-          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          // Floats, so the map does not jump while points are being moved.
+          <div role="status" className="fixed bottom-4 left-1/2 z-40 flex w-[min(92vw,640px)] -translate-x-1/2 flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-lg">
             <p className="flex-1">
               {savedZoneChange
                 ? `The boundary of ${savedZoneChange.zone.name || savedZoneChange.zone.zoneName} has unsaved changes.`
