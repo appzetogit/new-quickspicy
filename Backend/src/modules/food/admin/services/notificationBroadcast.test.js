@@ -51,7 +51,7 @@ const send = async (body) => {
 test('a broadcast to thousands is saved quickly, once each, and pushed only to people with a phone', async () => {
     const tag = uniqueTag('L');
     const startId = Date.now();
-    const ids = Array.from({ length: 3000 }, (_, i) => (i + 1).toString(16).padStart(24, 'b'));
+    const ids = Array.from({ length: 3000 }, (_, i) => `bb${(i + 1).toString(16).padStart(22, '0')}`);
     await prisma.foodUser.createMany({
         data: ids.map((id, i) => ({
             id, name: `${tag} ${i}`, phone: `6${String(startId).slice(-9)}${i}`,
