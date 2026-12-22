@@ -752,6 +752,65 @@ export const sendNotificationToOwners = async (targets = [], payload = {}) => {
 };
 
 /**
+ * The targets that have at least one device to push to. Most customers have
+ * none, and asking the database about each of them separately is what made a
+ * broadcast to everyone take minutes.
+ */
+export const filterOwnersWithDevices = async (targets = []) => {
+    const idsByType = new Map();
+    for (const { ownerType, ownerId } of targets) {
+        if (!getOwnerTable(ownerType) || !ownerId) continue;
+        if (!idsByType.has(ownerType)) idsByType.set(ownerType, []);
+        idsByType.get(ownerType).push(String(ownerId));
+    }
+    const reachable = new Set();
+    for (const [ownerType, ids] of idsByType) {
+        const rows = await prisma.$queryRawUnsafe(
+            `SELECT "id" FROM "${getOwnerTable(ownerType)}" WHERE "id" = ANY($1::text[])
+             AND (cardinality("fcmTokens") > 0 OR cardinality("fcmTokenMobile") > 0)`,
+            ids,
+        );
+        for (const row of rows) reachable.add(`${ownerType}:${row.id}`);
+    }
+    return targets.filter((t) => reachable.has(`${t.ownerType}:${t.ownerId}`));
+};
+
+/** How many people a broadcast is pushed to at the same time. */
+const BROADCAST_PUSH_CONCURRENCY = 10;
+
+/** Push one broadcast to a large audience. Never throws: it runs after the admin has had the answer. */
+export const pushBroadcastSafely = async (targets = [], payload = {}) => {
+    const summary = { reachable: 0, sent: 0, failed: 0 };
+    try {
+        const queue = await filterOwnersWithDevices(targets);
+        summary.reachable = queue.length;
+        let next = 0;
+        const worker = async () => {
+            while (next < queue.length) {
+                const { ownerType, ownerId } = queue[next];
+                next += 1;
+                try {
+                    const result = await sendNotificationToOwner({ ownerType, ownerId, payload });
+                    summary.sent += result.successCount;
+                    summary.failed += result.failureCount;
+                } catch (error) {
+                    summary.failed += 1;
+                    logger.warn(`Broadcast push failed for ${ownerType}:${ownerId}: ${error.message}`);
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: BROADCAST_PUSH_CONCURRENCY }, worker));
+        logger.info(
+            `Broadcast push finished. Audience=${targets.length}, with a device=${summary.reachable}, `
+            + `Success=${summary.sent}, Failure=${summary.failed}`,
+        );
+    } catch (error) {
+        logger.warn(`Broadcast push failed: ${error.message}`);
+    }
+    return summary;
+};
+
+/**
  * The admin page an alert opens, by data.type / data.subType, for callers that
  * did not set data.link themselves. The tray tap and the panel toast use it.
  */

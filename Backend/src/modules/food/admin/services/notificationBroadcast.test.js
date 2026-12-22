@@ -42,10 +42,37 @@ test.after(async () => {
 });
 
 const send = async (body) => {
-    const { broadcast, targetPreview } = await createBroadcastNotification({ body, adminId });
+    const { broadcast, targetPreview, delivery } = await createBroadcastNotification({ body, adminId });
     created.broadcasts.push(broadcast.id);
-    return { broadcast, targetPreview };
+    // The pushes run after the answer; wait so none outlives its test.
+    return { broadcast, targetPreview, push: await delivery };
 };
+
+test('a broadcast to thousands is saved quickly, once each, and pushed only to people with a phone', async () => {
+    const tag = uniqueTag('L');
+    const startId = Date.now();
+    const ids = Array.from({ length: 3000 }, (_, i) => (i + 1).toString(16).padStart(24, 'b'));
+    await prisma.foodUser.createMany({
+        data: ids.map((id, i) => ({
+            id, name: `${tag} ${i}`, phone: `6${String(startId).slice(-9)}${i}`,
+            fcmTokenMobile: i < 2 ? [`${tag}-token-${i}`] : [],
+        })),
+    });
+    created.users.push(...ids);
+
+    const startedAt = Date.now();
+    const { broadcast, push } = await send({
+        title: 'Big', message: 'To many', targetType: 'CUSTOM', targetIds: ids,
+    });
+    assert.ok(Date.now() - startedAt < 10000, 'well inside the 30 s the admin page waits');
+
+    assert.equal(await prisma.foodNotification.count({ where: { broadcastId: broadcast.id } }), 3000);
+    assert.equal(push.reachable, 2, 'only the two with a registered phone');
+    const { items } = await getBroadcastNotifications({ page: 1, limit: 100 });
+    const row = items.find((i) => i.id === broadcast.id);
+    assert.equal(row.targetCount, 3000);
+    assert.equal(row.targets, undefined, 'the history does not carry the whole audience');
+});
 
 test('a restaurant broadcast skips restaurants that are not approved', async () => {
     const tag = uniqueTag('B');

@@ -2,7 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
 import { createInboxNotifications } from '../../../../core/notifications/notification.service.js';
-import { notifyOwnersSafely } from '../../../../core/notifications/firebase.service.js';
+import { pushBroadcastSafely } from '../../../../core/notifications/firebase.service.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { buildPublicUrl } from '../../../../services/storage.service.js';
 
@@ -426,7 +426,10 @@ export const createBroadcastNotification = async ({ body = {}, adminId } = {}) =
         })),
     });
 
-    await notifyOwnersSafely(
+    // Not awaited: the message is saved, so the admin gets the answer now and the
+    // phones are pushed to after it. Waiting here made the page time out, and
+    // each retry sent the whole broadcast again.
+    const delivery = pushBroadcastSafely(
         resolvedTargets.map(({ ownerType, ownerId }) => ({ ownerType, ownerId })),
         {
             title,
@@ -452,6 +455,7 @@ export const createBroadcastNotification = async ({ body = {}, adminId } = {}) =
         // the audience size: anyone already on the allow-list is not counted
         // again.
         coupon,
+        delivery,
     };
 };
 
@@ -464,6 +468,9 @@ export const getBroadcastNotifications = async ({ page = 1, limit = 10 } = {}) =
             orderBy: { createdAt: 'desc' },
             skip: (nextPage - 1) * nextLimit,
             take: nextLimit,
+            // The audience snapshot is thousands of rows per broadcast; the
+            // history shows only the count.
+            omit: { targets: true },
             include: { createdBy: { select: { id: true, name: true, email: true } } },
         }),
         prisma.notificationBroadcast.count(),
@@ -474,7 +481,7 @@ export const getBroadcastNotifications = async ({ page = 1, limit = 10 } = {}) =
             ...item,
             _id: item.id,
             targetLabel: item.targetType === 'CUSTOM'
-                ? `${item.targetCount || (Array.isArray(item.targets) ? item.targets.length : 0)} selected recipients`
+                ? `${item.targetCount || item.targetIds.length} selected recipients`
                 : OWNER_LABEL[item.targetType] || item.targetType,
         })),
         pagination: {

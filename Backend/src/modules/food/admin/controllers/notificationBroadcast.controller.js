@@ -8,11 +8,15 @@ import {
 
 export const createBroadcastNotificationController = async (req, res) => {
     try {
-        const data = await createBroadcastNotification({
+        const { broadcast, targetPreview, coupon } = await createBroadcastNotification({
             body: req.body,
             adminId: req.user?.userId
         });
-        return sendResponse(res, 201, 'Broadcast notification created successfully', data);
+        // The full audience stays in the database; targetPreview shows who it is.
+        const { targets, ...summary } = broadcast;
+        return sendResponse(res, 201, 'Broadcast notification created successfully', {
+            broadcast: summary, targetPreview, coupon,
+        });
     } catch (error) {
         return sendError(res, error.statusCode || 500, error.message || 'Failed to create broadcast notification');
     }
