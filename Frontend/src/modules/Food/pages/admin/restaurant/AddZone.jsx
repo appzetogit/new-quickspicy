@@ -1417,7 +1417,7 @@ export default function AddZone() {
         )}
         {!confirmOpen && (boundaryChange || savedZoneChange) && (
           // Floats, so the map does not jump while points are being moved.
-          <div role="status" className="fixed bottom-4 left-1/2 z-40 flex w-[min(92vw,640px)] -translate-x-1/2 flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-lg">
+          <div role="status" className="fixed bottom-4 right-4 z-40 flex w-[min(92vw,520px)] flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-lg">
             <p className="flex-1">
               {savedZoneChange
                 ? `The boundary of ${savedZoneChange.zone.name || savedZoneChange.zone.zoneName} has unsaved changes.`
