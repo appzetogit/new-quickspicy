@@ -53,6 +53,9 @@ export default function AddZone() {
   // A zone saved earlier on this Add Zone page whose points were dragged:
   // { zone, coords }. Same confirm dialog as editing a saved zone.
   const [savedZoneChange, setSavedZoneChange] = useState(null)
+  // Moving points only notes the change; "save changes?" is asked once, when
+  // Save Zone (or Save changes) is clicked.
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [boundaryError, setBoundaryError] = useState("")
   
   useEffect(() => {
@@ -1001,34 +1004,10 @@ export default function AddZone() {
     setCoordinates(saved)
     setBoundaryChange(null)
     setBoundaryError("")
+    setConfirmOpen(false)
     if (window.google && mapInstanceRef.current) {
       drawExistingPolygon(window.google, mapInstanceRef.current, saved)
       checkShapeOverlap(saved)
-    }
-  }
-
-  const confirmBoundaryChange = async () => {
-    if (!boundaryChange || loading) return
-    const problem = shapeProblem(boundaryChange)
-    if (problem) return setBoundaryError(problem)
-    setLoading(true)
-    setBoundaryError("")
-    try {
-      const response = await adminAPI.updateZone(id, {
-        coordinates: boundaryChange,
-        ...(loadedVersion ? { expectedUpdatedAt: loadedVersion } : {}),
-      })
-      const { zone, restaurantsOutside = [] } = response.data.data
-      savedBoundaryRef.current = zone.coordinates
-      setLoadedVersion(zone.updatedAt)
-      setBoundaryChange(null)
-      setSaveMessage(restaurantsOutside.length
-        ? `Boundary saved. ${restaurantsOutside.length} assigned restaurant(s) are now outside the boundary.`
-        : "Zone boundary saved.")
-    } catch (error) {
-      setBoundaryError(error?.response?.data?.message || "Could not save the boundary. Try again or cancel.")
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -1036,6 +1015,7 @@ export default function AddZone() {
   const cancelSavedZoneChange = () => {
     setSavedZoneChange(null)
     setBoundaryError("")
+    setConfirmOpen(false)
     if (window.google && mapInstanceRef.current) drawExistingZonesOnMap(window.google, mapInstanceRef.current)
   }
 
@@ -1057,6 +1037,7 @@ export default function AddZone() {
       setExistingZones(swap)
       setRecentlySavedZones(swap)
       setSavedZoneChange(null)
+      setConfirmOpen(false)
       setSaveMessage(restaurantsOutside.length
         ? `${saved.name || zone.name} saved. ${restaurantsOutside.length} assigned restaurant(s) are now outside its boundary.`
         : `${saved.name || zone.name} boundary saved.`)
@@ -1238,9 +1219,17 @@ export default function AddZone() {
   const measure = zoneMeasureText(coordinates, formData.unit)
   const shapeBlock = !isDrawing && coordinates.length >= 3 ? shapeProblem(coordinates) : ""
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
+  const handleSubmit = async (e, { confirmed = false } = {}) => {
+    e?.preventDefault?.()
     if (loading) return
+    // A saved zone on this Add page was reshaped and nothing new is on the
+    // form: Save Zone saves that change, after one confirm.
+    const formEmpty = !formData.zoneName.trim() && coordinates.length === 0 && drafts.length === 0
+    if (!isEditMode && savedZoneChange && formEmpty) {
+      setBoundaryError("")
+      setConfirmOpen(true)
+      return
+    }
     setSaveMessage("")
     if (isDrawingRef.current) return alert("Finish Shape before saving")
     if (shapeBlock) return alert(shapeBlock + " Move the points before saving.")
@@ -1266,6 +1255,14 @@ export default function AddZone() {
       alert("Zone colour must be a HEX code like #FF6B00")
       return
     }
+
+    // The boundary was moved: ask once, now, then save everything together.
+    if (isEditMode && boundaryChange && !confirmed) {
+      setBoundaryError("")
+      setConfirmOpen(true)
+      return
+    }
+    setConfirmOpen(false)
 
     try {
       setLoading(true)
@@ -1412,8 +1409,26 @@ export default function AddZone() {
             ))}
           </div>
         )}
-        <Dialog open={Boolean(boundaryChange || savedZoneChange)} onOpenChange={(open) => {
-          if (!open && !loading) (savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange)()
+        {!confirmOpen && (boundaryChange || savedZoneChange) && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="flex-1">
+              {savedZoneChange
+                ? `The boundary of ${savedZoneChange.zone.name || savedZoneChange.zone.zoneName} has unsaved changes.`
+                : "The boundary has unsaved changes. Adjust all the points, then click Save Zone."}
+            </p>
+            {savedZoneChange && (
+              <button type="button" onClick={() => { setBoundaryError(""); setConfirmOpen(true) }} className="rounded-lg bg-blue-600 px-3 py-1.5 text-white">
+                Save changes
+              </button>
+            )}
+            <button type="button" onClick={savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5">
+              Undo changes
+            </button>
+          </div>
+        )}
+        <Dialog open={confirmOpen && Boolean(boundaryChange || savedZoneChange)} onOpenChange={(open) => {
+          // Closing keeps the moved points; Undo changes puts them back.
+          if (!open && !loading) setConfirmOpen(false)
         }}>
           <DialogContent className="max-w-md bg-white p-6">
             <DialogTitle className="pr-10 leading-snug">
@@ -1421,8 +1436,8 @@ export default function AddZone() {
             </DialogTitle>
             {boundaryError && <p role="alert" className="mt-3 text-sm text-red-700">{boundaryError}</p>}
             <DialogFooter className="mt-6">
-              <button type="button" disabled={loading} onClick={savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange} className="rounded-lg border px-4 py-2">Cancel</button>
-              <button type="button" disabled={loading} onClick={savedZoneChange ? confirmSavedZoneChange : confirmBoundaryChange} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+              <button type="button" disabled={loading} onClick={() => setConfirmOpen(false)} className="rounded-lg border px-4 py-2">Cancel</button>
+              <button type="button" disabled={loading} onClick={savedZoneChange ? confirmSavedZoneChange : () => handleSubmit(null, { confirmed: true })} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
                 {loading ? "Saving..." : "Confirm"}
               </button>
             </DialogFooter>

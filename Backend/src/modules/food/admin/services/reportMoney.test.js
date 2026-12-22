@@ -5,7 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { recordTransaction } from '../../../../core/payments/transaction.service.js';
-import { buildEodRows, getEodReport } from './reportEod.service.js';
+import { buildEodRows, buildEodZoneRows, getEodReport } from './reportEod.service.js';
 import { foldWalletGroups, getCustomerWalletReport } from './reportCustomerWallet.service.js';
 import { getOnlinePaymentsReport, onlinePartOf } from './reportOnlinePayments.service.js';
 import { resolveDayWindow } from './reportDays.js';
@@ -117,6 +117,37 @@ test('EOD rows bucket by IST day, include empty days and run cumulative totals',
     assert.equal(totals.cancelledValue, 500);
 });
 
+test('EOD zone rows: a row per day per branch, small zones under their main zone', () => {
+    const w = resolveDayWindow({ fromDate: '2025-03-10', toDate: '2025-03-11' });
+    const zones = new Map([
+        ['a', { id: 'a', name: 'cumbum', zoneName: 'CUMBUM BRANCH', parentZoneId: null }],
+        ['a1', { id: 'a1', name: 'cumbum east', parentZoneId: 'a' }],
+        ['b', { id: 'b', name: 'MARKAPUR BRANCH', parentZoneId: null }],
+    ]);
+    const tx = (at, rz, oz, orderStatus = 'delivered') => ({
+        createdAt: new Date(at), subtotal: 450, total: 500, totalCustomerPaid: 500, restaurantShare: 405,
+        commissionAmount: 45, riderShare: 40, platformNetProfit: 15, deliveryFee: 30, tax: 20, taxAmount: 0,
+        platformFee: 0, packagingFee: 0, discount: 0, restaurant: { zoneId: rz }, order: { orderStatus, refundAmount: 0, zoneId: oz },
+    });
+    const list = [
+        tx('2025-03-10T05:00:00Z', 'b', 'b'),
+        tx('2025-03-10T06:00:00Z', 'a1', 'a'), // small zone counts under CUMBUM
+        tx('2025-03-10T07:00:00Z', null, 'a'), // restaurant with no zone: the order's
+        tx('2025-03-11T05:00:00Z', null, null, 'cancelled_by_user'),
+        tx('2025-03-12T05:00:00Z', 'a', 'a'), // outside the range
+    ];
+    const rows = buildEodZoneRows(w, list, zones);
+    assert.deepEqual(rows.map((r) => [r.date, r.zoneName, r.deliveredOrders, r.cancelledOrders]), [
+        ['2025-03-10', 'CUMBUM BRANCH', 2, 0],
+        ['2025-03-10', 'MARKAPUR BRANCH', 1, 0],
+        ['2025-03-11', 'No zone', 0, 1],
+    ]);
+    assert.equal(rows[0].grossOrderValue, 1000);
+    // The branch rows of a day add up to its day row.
+    const day = buildEodRows(w, list).rows[0];
+    assert.equal(rows[0].grossOrderValue + rows[1].grossOrderValue, day.grossOrderValue);
+});
+
 test('wallet groups split cashback and bonus out of top-ups', () => {
     const byUser = foldWalletGroups([
         { entityId: 'u1', type: 'credit', category: 'wallet_topup', _sum: { amount: '300' }, _count: { _all: 3 } },
@@ -166,6 +197,17 @@ test('EOD report for a zone and day, agreeing with the Transaction report', asyn
     assert.equal(tr.summary.restaurantEarning, report.totals.restaurantAmount);
     assert.equal(tr.summary.adminEarning, report.totals.adminEarning);
     assert.equal(tr.summary.deliverymanEarning, report.totals.riderEarning);
+});
+
+test("EOD report for All Zones names the branch of each day row", async () => {
+    const all = await getEodReport({ fromDate: DAY, toDate: DAY });
+    const mine = all.zoneRows.filter((r) => r.zoneId === zoneId);
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].zoneName, `${tag} Zone`);
+    assert.equal(mine[0].deliveredOrders, 2);
+    assert.equal(mine[0].cancelledOrders, 1);
+    // A zone picked: no branch rows.
+    assert.equal((await getEodReport({ fromDate: DAY, toDate: DAY, zoneId })).zoneRows, undefined);
 });
 
 test('customer wallet report: credits by source, spend and balance per customer', async () => {

@@ -2,7 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import {
     addDays, createdAtIn, fromPaise, istDayOf, num, resolveDayWindow, resolveZoneFilter, toPaise,
 } from './reportDays.js';
-import { zoneMatch } from '../../shared/zoneHierarchy.js';
+import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
 
 /**
  * End-of-day cumulative report: one row per India day, and the totals for the
@@ -115,6 +115,43 @@ export function buildEodRows(window, transactions) {
     return { rows, totals: rest };
 }
 
+const NO_ZONE = 'No zone';
+
+/**
+ * The branch (main zone) a money record belongs to: the restaurant's zone, or
+ * the order's own when the restaurant has none -- the same zone the zone
+ * filter matches on. A small zone counts under its main zone.
+ */
+export function branchOf(tx, zonesById) {
+    const zoneId = tx.restaurant?.zoneId || tx.order?.zoneId || null;
+    const zone = zoneId ? zonesById.get(String(zoneId)) : null;
+    const main = zone?.parentZoneId ? zonesById.get(String(zone.parentZoneId)) || zone : zone;
+    if (!main) return { zoneId: null, zoneName: NO_ZONE };
+    return { zoneId: main.id, zoneName: String(main.zoneName || main.name || '').trim() || NO_ZONE };
+}
+
+/**
+ * All Zones: a row per day per branch that had orders that day, days oldest
+ * first and branches by name within a day. Same columns as the day rows, so a
+ * day's branch rows add up to its day row. Pure, so it is tested without a
+ * database.
+ */
+export function buildEodZoneRows(window, transactions, zonesById) {
+    const byKey = new Map();
+    for (const tx of transactions) {
+        const date = istDayOf(tx.createdAt);
+        if (date < window.fromDay || date > window.toDay) continue;
+        const branch = branchOf(tx, zonesById);
+        const key = `${date}|${branch.zoneId}`;
+        if (!byKey.has(key)) byKey.set(key, { ...emptyDay(date), ...branch });
+        addToDay(byKey.get(key), tx);
+    }
+    return [...byKey.values()]
+        .filter((r) => r.deliveredOrders > 0 || r.cancelledOrders > 0)
+        .sort((a, b) => (a.date === b.date ? a.zoneName.localeCompare(b.zoneName) : a.date < b.date ? -1 : 1))
+        .map(toRupees);
+}
+
 export async function getEodReport(query = {}) {
     const window = resolveDayWindow(query, { defaultDays: EOD_DEFAULT_DAYS, maxDays: EOD_MAX_DAYS });
     const zoneId = await resolveZoneFilter(query);
@@ -122,7 +159,7 @@ export async function getEodReport(query = {}) {
     const range = { from: window.fromDay, to: window.toDay, days: window.days };
     if (zoneId === null) {
         const empty = buildEodRows(window, []);
-        return { range, zoneId: null, ...empty };
+        return { range, zoneId: null, ...empty, zoneRows: [] };
     }
 
     const and = [
@@ -143,9 +180,13 @@ export async function getEodReport(query = {}) {
             subtotal: true, packagingFee: true, deliveryFee: true, tax: true, taxAmount: true,
             platformFee: true, discount: true, total: true, totalCustomerPaid: true,
             restaurantShare: true, commissionAmount: true, riderShare: true, platformNetProfit: true,
-            order: { select: { orderStatus: true, refundAmount: true } },
+            order: { select: { orderStatus: true, refundAmount: true, zoneId: true } },
+            restaurant: { select: { zoneId: true } },
         },
     });
 
-    return { range, zoneId: zoneId || null, ...buildEodRows(window, transactions) };
+    const report = { range, zoneId: zoneId || null, ...buildEodRows(window, transactions) };
+    // All Zones: which branch each day's orders came from.
+    if (!zoneId) report.zoneRows = buildEodZoneRows(window, transactions, await loadZoneTree());
+    return report;
 }
