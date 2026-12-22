@@ -99,7 +99,7 @@ async function exportEodPdf({ display, totals, cards, fromDate, toDate, zoneLabe
     margin: { left: 12, right: 12 },
   })
 
-  const head = ["Date", "Zone", ...COLUMNS.map((c) => c.label)]
+  const head = ["Date", "Branch Name", ...COLUMNS.map((c) => c.label)]
   const value = (row, c) => (c.count ? String(row[c.key] ?? 0) : row[c.key] == null ? "-" : plain(row[c.key]))
   const body = display.map((row) => [formatDay(row.date), row.zoneName || "", ...COLUMNS.map((c) => value(row, c))])
   const foot = [["Total", zoneLabel, ...COLUMNS.map((c) => value({ ...totals, cumulativeGrossOrderValue: totals.grossOrderValue }, c))]]
@@ -213,7 +213,7 @@ export default function EodReport() {
       ...Object.fromEntries(COLUMNS.map((c) => [c.key, c.count ? String(row[c.key] ?? 0) : row[c.key] == null ? "-" : Number(row[c.key] || 0).toFixed(2)])),
     })
     const data = [...display.map(fmt), fmt({ ...totals, date: null, zoneName: zoneLabel, cumulativeGrossOrderValue: totals.grossOrderValue })]
-    const headers = [{ key: "date", label: "Date" }, { key: "zoneName", label: "Zone" }, ...COLUMNS.map((c) => ({ key: c.key, label: c.label }))]
+    const headers = [{ key: "date", label: "Date" }, { key: "zoneName", label: "Branch Name" }, ...COLUMNS.map((c) => ({ key: c.key, label: c.label }))]
     if (format === "csv") exportReportsToCSV(data, headers, fileName)
     else exportReportsToExcel(data, headers, fileName)
   }
@@ -359,7 +359,7 @@ export default function EodReport() {
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
                   <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider">Date</th>
-                  <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider">Zone</th>
+                  <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider whitespace-nowrap">Branch Name</th>
                   {COLUMNS.map((c) => (
                     <th key={c.key} className="px-1.5 py-1 text-right text-[8px] font-bold text-slate-700 uppercase tracking-wider">{c.label}</th>
                   ))}
