@@ -16,6 +16,15 @@ const FONT_OPTIONS = [
   "Merriweather", "Playfair Display", "Ubuntu", "Rubik", "Work Sans",
 ];
 
+// The customer app's seasonal look. Christmas adds snow, a bell and holly to
+// the home header and paints the app in the red picked below.
+const APP_THEMES = [
+  { key: "default", label: "Default", hint: "The app as it normally looks", emoji: "🍽️" },
+  { key: "christmas", label: "Christmas", hint: "Snowfall, bell, holly and red colours", emoji: "🎄" },
+];
+const CHRISTMAS_REDS = ["#C8102E", "#B3122E", "#A50F2D", "#8B0A1E", "#D62839", "#E53935", "#9E1B32", "#7A0019"];
+const DEFAULT_CHRISTMAS_RED = CHRISTMAS_REDS[0];
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 const hexToRgb = (hex) => {
@@ -162,6 +171,12 @@ const defaultState = MODULES.reduce((acc, item) => {
   acc[item.key] = { themeColor: item.fallbackColor, fontFamily: "Poppins" };
   return acc;
 }, {});
+defaultState.user = { ...defaultState.user, appTheme: "default", christmasColor: DEFAULT_CHRISTMAS_RED };
+
+const appThemeOf = (data) => ({
+  appTheme: data?.user?.appTheme === "christmas" ? "christmas" : "default",
+  christmasColor: normalizeHex(data?.user?.christmasColor, DEFAULT_CHRISTMAS_RED),
+});
 
 export default function PowerScanning() {
   const [loading, setLoading] = useState(true);
@@ -184,6 +199,7 @@ export default function PowerScanning() {
                 : "Poppins",
             };
           });
+          next.user = { ...next.user, ...appThemeOf(data) };
           return next;
         });
       } catch (error) {
@@ -230,6 +246,7 @@ export default function PowerScanning() {
         };
         return acc;
       }, {});
+      payload.user = { ...payload.user, ...appThemeOf(formData) };
 
       const response = await adminAPI.updatePowerScanningSettings(payload);
       const updated = response?.data?.data || payload;
@@ -244,6 +261,7 @@ export default function PowerScanning() {
               : "Poppins",
           };
         });
+        next.user = { ...next.user, ...appThemeOf(updated) };
         return next;
       });
 
@@ -275,6 +293,57 @@ export default function PowerScanning() {
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Power Scanning</h1>
         <p className="text-sm text-gray-500 mt-1">Set module-wise theme color and font for User, Restaurant, and Delivery apps.</p>
+      </div>
+
+      <div className="border border-slate-200 rounded-xl bg-white p-4 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">User App Theme</h2>
+          <p className="text-sm text-gray-500 mt-0.5">The customer app picks this up the next time it opens or comes back to the screen.</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {APP_THEMES.map((option) => {
+            const selected = (formData.user?.appTheme || "default") === option.key;
+            return (
+              <button
+                key={option.key}
+                type="button"
+                onClick={() => updateModule("user", { appTheme: option.key })}
+                aria-pressed={selected}
+                className={`flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-colors ${
+                  selected ? "border-blue-600 bg-blue-50" : "border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                <span className="text-3xl leading-none">{option.emoji}</span>
+                <span>
+                  <span className="block font-semibold text-slate-900">{option.label}</span>
+                  <span className="block text-xs text-slate-500">{option.hint}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {formData.user?.appTheme === "christmas" && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-2">Christmas red</label>
+            <div className="flex flex-wrap gap-3">
+              {CHRISTMAS_REDS.map((red) => {
+                const selected = normalizeHex(formData.user?.christmasColor, DEFAULT_CHRISTMAS_RED) === red;
+                return (
+                  <button
+                    key={red}
+                    type="button"
+                    title={red}
+                    aria-label={`Christmas red ${red}`}
+                    aria-pressed={selected}
+                    onClick={() => updateModule("user", { christmasColor: red })}
+                    className={`h-11 w-11 rounded-full border-4 shadow-sm ${selected ? "border-slate-900" : "border-white"}`}
+                    style={{ backgroundColor: red }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {MODULES.map((module) => {

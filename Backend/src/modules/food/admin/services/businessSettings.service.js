@@ -19,6 +19,9 @@ const FONT_OPTIONS = [
     'Merriweather', 'Playfair Display', 'Ubuntu', 'Rubik', 'Work Sans',
 ];
 
+/** The customer app's seasonal looks; "default" is the app as it always was. */
+const USER_APP_THEMES = ['default', 'christmas'];
+
 /** The three apps, and the column prefix each one's theme lives under. */
 const APPS = ['user', 'restaurant', 'delivery'];
 
@@ -57,12 +60,17 @@ const normalizeFontFamily = (value, fallback) => {
 };
 
 /** The apps read one nested block; the columns are flat. */
-const toPowerScanning = (row) => Object.fromEntries(
-    APPS.map((app) => [app, {
-        themeColor: row[`${app}ThemeColor`],
-        fontFamily: row[`${app}FontFamily`],
-    }])
-);
+const toPowerScanning = (row) => {
+    const out = Object.fromEntries(
+        APPS.map((app) => [app, {
+            themeColor: row[`${app}ThemeColor`],
+            fontFamily: row[`${app}FontFamily`],
+        }])
+    );
+    out.user.appTheme = USER_APP_THEMES.includes(row.userAppTheme) ? row.userAppTheme : 'default';
+    out.user.christmasColor = row.userChristmasColor;
+    return out;
+};
 
 /** The panel still expects the sub-document shape Mongo used. */
 const serialize = (row) => ({
@@ -104,6 +112,12 @@ export const updatePowerScanningSettings = async (payload = {}) => {
         data[`${app}ThemeColor`] = normalizeHexColor(payload?.[app]?.themeColor, row[`${app}ThemeColor`]);
         data[`${app}FontFamily`] = normalizeFontFamily(payload?.[app]?.fontFamily, row[`${app}FontFamily`]);
     }
+    const appTheme = payload?.user?.appTheme;
+    if (appTheme !== undefined) {
+        if (!USER_APP_THEMES.includes(appTheme)) throw new ValidationError('App theme must be default or christmas');
+        data.userAppTheme = appTheme;
+    }
+    data.userChristmasColor = normalizeHexColor(payload?.user?.christmasColor, row.userChristmasColor);
 
     const updated = await prisma.foodBusinessSettings.update({ where: { id: row.id }, data });
     return toPowerScanning(updated);
