@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
  * a single "value" field flattens if nobody is careful:
  *
  *   absent  -> the caller said nothing; leave whatever rate exists alone
- *   null    -> the field was emptied; clear back to the restaurant's rate
+ *   null    -> the field was emptied; remove the rate
  *   0       -> a real rate meaning the platform takes nothing on this dish
  *
  * Treating an emptied field as 0 would silently drop the platform's cut to
@@ -41,7 +41,7 @@ test('an emptied field clears the rate rather than setting zero', () => {
 
 test('zero is a real rate, not an empty field', () => {
     // "We take nothing on this dish" is a decision someone made, and it must
-    // survive a save rather than reverting to the restaurant rate.
+    // survive a save rather than being removed.
     const payload = commissionPayload('0');
     assert.deepEqual(payload, { commissionType: 'percentage', commissionValue: 0 });
     assert.equal(intentOf(payload), 'set');

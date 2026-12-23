@@ -467,6 +467,7 @@ router.put('/restaurants/:id/commission', async (req, res, next) => {
     }
 });
 router.get('/restaurants/:id/item-commissions', adminController.getItemCommissions);
+router.post('/restaurants/:id/item-commissions/fill', adminController.fillItemCommissions);
 router.patch('/restaurants/:id/item-commissions/:itemId', adminController.upsertItemCommission);
 
 router.get('/restaurant-commissions/bootstrap', adminController.getRestaurantCommissionBootstrap);

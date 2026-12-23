@@ -23,7 +23,7 @@ const MODES = [
     {
         value: "commission_dish",
         label: "Dish-based commission",
-        blurb: "Each dish at its own rate; dishes without one fall back to the restaurant rate.",
+        blurb: "Each dish at its own rate. The restaurant rate is not used.",
     },
     {
         value: "subscription",
@@ -143,6 +143,20 @@ export default function RestaurantBilling() {
         }
     }
 
+    const fillDishRates = async (rate) => {
+        setDishSavingId("all")
+        try {
+            const res = await adminAPI.fillItemCommissions(dishRestaurant?.id || dishRestaurant?._id, rate)
+            toast.success(res?.data?.message || "Dish rates set")
+            await openDishRates(dishRestaurant)
+            loadOverview()
+        } catch (error) {
+            // Interceptor toasts the reason.
+        } finally {
+            setDishSavingId(null)
+        }
+    }
+
     const saveDishRate = async (item, patch) => {
         const restaurantId = dishRestaurant?.id || dishRestaurant?._id
         setDishSavingId(item.itemId)
@@ -157,7 +171,7 @@ export default function RestaurantBilling() {
                         : row,
                 ),
             )
-            toast.success(patch.clear ? `${item.name} follows the restaurant rate` : `${item.name} updated`)
+            toast.success(patch.clear ? `${item.name} has no rate now` : `${item.name} updated`)
             loadOverview()
         } catch (error) {
             // Interceptor toasts the reason; the row keeps its previous value.
@@ -182,7 +196,8 @@ export default function RestaurantBilling() {
                     <div className="mb-4 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3">
                         <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                         <p className="text-sm text-blue-900">
-                            A restaurant is billed one way only. Switching to{" "}
+                            A restaurant is billed one way only: its own rate, or a rate on every
+                            dish, never both. Switching to{" "}
                             <strong>Subscription</strong> stops per-order commission entirely, so the
                             restaurant is not charged twice for the same order.
                         </p>
@@ -268,7 +283,7 @@ export default function RestaurantBilling() {
                                                 <td className="px-6 py-4">
                                                     <div className="flex flex-col items-start gap-1.5">
                                                         <ChargeCell info={overview[id]} />
-                                                        {mode !== "subscription" ? (
+                                                        {mode === "commission_overall" ? (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setCommissionFor({ restaurant, rate: overview[id]?.restaurantRate || null })}
@@ -319,6 +334,7 @@ export default function RestaurantBilling() {
                     loading={dishLoading}
                     savingId={dishSavingId}
                     onSave={saveDishRate}
+                    onFill={fillDishRates}
                     onClose={() => setDishOpen(false)}
                 />
             )}
@@ -328,7 +344,7 @@ export default function RestaurantBilling() {
 
 /**
  * Every dish is listed, not just the ones carrying a rate: which dishes have
- * none -- and so fall back to the restaurant rate -- is exactly what an admin
+ * none -- and so stop dish-based billing -- is exactly what an admin
  * needs to see before switching a restaurant to dish-based billing.
  */
 /**
@@ -414,9 +430,6 @@ function RestaurantRateDialog({ restaurant, rate, onClose, onSaved }) {
                     {type === "percentage"
                         ? "The platform keeps this percentage of each order."
                         : "The platform keeps this fixed amount from each order."}
-                    {(restaurant?.billingMode || "commission_overall") === "commission_dish"
-                        ? " Dishes with their own rate use that instead."
-                        : ""}
                 </p>
 
                 <div className="mt-5 flex justify-end gap-2">
@@ -452,10 +465,11 @@ function ChargeCell({ info }) {
         )
     }
     if (info.billingMode === "commission_dish") {
+        const missing = info.totalDishes - info.dishRates
         return (
             <span className="text-xs text-slate-700">
-                {info.dishRatesAboveZero} of {info.totalDishes} dishes have a rate
-                {info.restaurantRate?.value ? `, others ${info.restaurantRate.value}${info.restaurantRate.type === "amount" ? " Rs" : "%"}` : ""}
+                {info.dishRates} of {info.totalDishes} dishes have a rate
+                {missing > 0 && <span className="block font-semibold text-red-700">{missing} charged 0%: no rate set</span>}
             </span>
         )
     }
@@ -463,15 +477,16 @@ function ChargeCell({ info }) {
     return <span className="text-xs font-medium text-slate-800">{r.type === "amount" ? `Rs ${r.value} per order` : `${r.value}% of the order`}</span>
 }
 
-function DishRateDialog({ restaurant, items, loading, savingId, onSave, onClose }) {
+function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, onClose }) {
     const [drafts, setDrafts] = useState({})
+    const [fill, setFill] = useState({ commissionType: "percentage", commissionValue: "" })
 
     useEffect(() => {
         const next = {}
         for (const item of items) {
             next[item.itemId] = {
                 commissionType: item.commissionType || "percentage",
-                commissionValue: String(item.commissionValue ?? 0),
+                commissionValue: item.hasOwnRate ? String(item.commissionValue ?? 0) : "",
             }
         }
         setDrafts(next)
@@ -514,10 +529,42 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onClose 
                     ) : (
                         <>
                             {withoutRate > 0 && (
-                                <p className="mb-3 text-xs text-slate-600">
-                                    {withoutRate} of {items.length} dishes have no rate of their own and
-                                    fall back to the restaurant rate.
-                                </p>
+                                <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
+                                    <p className="text-xs text-amber-900">
+                                        {withoutRate} of {items.length} dishes have no rate.{" "}
+                                        {isDish
+                                            ? "They are charged nothing until you set one."
+                                            : "Every dish needs one before this restaurant can be billed per dish."}
+                                    </p>
+                                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                        <select
+                                            aria-label="Rate type for dishes without a rate"
+                                            value={fill.commissionType}
+                                            onChange={(e) => setFill((f) => ({ ...f, commissionType: e.target.value }))}
+                                            className="text-xs rounded-md border border-slate-300 px-2 py-1.5 bg-white"
+                                        >
+                                            <option value="percentage">%</option>
+                                            <option value="amount">₹</option>
+                                        </select>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            aria-label="Rate for dishes without a rate"
+                                            value={fill.commissionValue}
+                                            onChange={(e) => setFill((f) => ({ ...f, commissionValue: e.target.value }))}
+                                            className="w-24 text-sm rounded-md border border-slate-300 px-2 py-1.5 bg-white"
+                                        />
+                                        <button
+                                            type="button"
+                                            disabled={savingId === "all" || fill.commissionValue === ""}
+                                            onClick={() => onFill({ ...fill, commissionValue: Number(fill.commissionValue) })}
+                                            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60"
+                                        >
+                                            Set for these {withoutRate} dishes
+                                        </button>
+                                    </div>
+                                </div>
                             )}
                             <table className="w-full">
                                 <thead>
@@ -530,14 +577,14 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onClose 
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
                                     {items.map((item) => {
-                                        const draft = drafts[item.itemId] || { commissionType: "percentage", commissionValue: "0" }
+                                        const draft = drafts[item.itemId] || { commissionType: "percentage", commissionValue: "" }
                                         const busy = savingId === item.itemId
                                         return (
                                             <tr key={item.itemId}>
                                                 <td className="py-3 pr-3">
                                                     <p className="text-sm text-slate-900">{item.name}</p>
                                                     {!item.hasOwnRate && (
-                                                        <p className="text-[11px] text-slate-500">follows restaurant rate</p>
+                                                        <p className="text-[11px] text-amber-700">no rate</p>
                                                     )}
                                                 </td>
                                                 <td className="py-3 text-right text-sm text-slate-600 whitespace-nowrap">
@@ -569,7 +616,7 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onClose 
                                                 <td className="py-3 text-right whitespace-nowrap">
                                                     <button
                                                         type="button"
-                                                        disabled={busy}
+                                                        disabled={busy || draft.commissionValue === ""}
                                                         onClick={() =>
                                                             onSave(item, {
                                                                 commissionType: draft.commissionType,
@@ -584,7 +631,7 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onClose 
                                                         <button
                                                             type="button"
                                                             disabled={busy}
-                                                            title="Clear this rate and follow the restaurant rate"
+                                                            title="Remove this rate"
                                                             onClick={() => onSave(item, { clear: true })}
                                                             className="ml-1.5 px-2 py-1.5 text-xs rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-60"
                                                         >

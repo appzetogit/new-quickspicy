@@ -1594,6 +1594,15 @@ export async function getItemCommissions(req, res, next) {
     }
 }
 
+export async function fillItemCommissions(req, res, next) {
+    try {
+        const data = await adminService.fillItemCommissions(req.params.id, req.body || {});
+        res.status(200).json({ success: true, message: `${data.updated} dish rate(s) set`, data });
+    } catch (error) {
+        next(error);
+    }
+}
+
 export async function upsertItemCommission(req, res, next) {
     try {
         const data = await adminService.upsertItemCommission(req.params.id, req.params.itemId, req.body || {});

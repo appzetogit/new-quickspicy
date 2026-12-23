@@ -90,23 +90,19 @@ export function computeRestaurantCommissionAmount(baseAmount, rule) {
 }
 
 /**
- * Dish-mode commission: every line at its own rate, the restaurant rate
- * standing in for dishes that have none.
+ * Dish-mode commission: every line at its own rate. A restaurant pays by its
+ * own rate or by dish rates, never both, so a dish without a rate earns nothing
+ * here; the Billing screen will not turn this mode on while one is missing.
  *
  * Pure and exported so the arithmetic can be tested without a database --
  * getting this wrong bills a restaurant the wrong amount on every order, and
  * the rest of the function is lookups.
  */
-export function sumItemCommissions(lines, itemRules, fallbackRule, cap = Infinity) {
+export function sumItemCommissions(lines, itemRules, cap = Infinity) {
   let total = 0;
   for (const line of lines) {
     const lineBase = (Number(line?.price) || 0) * (Number(line?.quantity) || 0);
-    const rule =
-      (itemRules && typeof itemRules.get === 'function'
-        ? itemRules.get(String(line?.itemId))
-        : null) || fallbackRule;
-    // No rate for this dish and no restaurant fallback: that line earns
-    // nothing rather than silently inheriting some other dish's rate.
+    const rule = itemRules?.get(String(line?.itemId));
     if (!rule) continue;
     total += computeRestaurantCommissionAmount(lineBase, rule).commissionAmount;
   }
@@ -155,8 +151,7 @@ export function priceMarkupOf(orderDoc) {
  * Commission for one order, according to how the restaurant is billed.
  *
  * commission_overall  one rate against the subtotal
- * commission_dish     each line at its own rate, restaurant rate as the
- *                     fallback for dishes with none of their own
+ * commission_dish     each line at its own rate, never the restaurant's
  * subscription        nothing per order; the restaurant pays a monthly plan
  *
  * Everything downstream -- the order column, the transaction, the payout and
@@ -197,25 +192,19 @@ export async function getRestaurantCommissionSnapshot(orderDoc) {
     return { ...empty, billingMode };
   }
 
+  if (billingMode === 'commission_dish') {
+    const perItem = await getItemCommissionRules(restaurantId);
+    return {
+      commissionAmount: sumItemCommissions(orderLines(orderDoc), perItem, baseAmount),
+      commissionType: 'per_item',
+      commissionValue: 0,
+      baseAmount,
+      billingMode,
+    };
+  }
+
   const rules = await getActiveRestaurantCommissionRules();
   const rule = rules.find((r) => String(r.restaurantId) === restaurantId) || null;
-
-  if (billingMode === 'commission_dish') {
-    const lines = orderLines(orderDoc);
-    // No lines means this was called with a pricing-only draft; the
-    // restaurant rate against the subtotal is the honest approximation, and
-    // createInitialTransaction recomputes from the saved order with its items.
-    if (lines.length > 0) {
-      const perItem = await getItemCommissionRules(restaurantId);
-      return {
-        commissionAmount: sumItemCommissions(lines, perItem, rule, baseAmount),
-        commissionType: 'per_item',
-        commissionValue: 0,
-        baseAmount,
-        billingMode,
-      };
-    }
-  }
 
   if (!rule) return { ...empty, billingMode };
 
