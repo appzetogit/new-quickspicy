@@ -407,9 +407,10 @@ export default function Coupons() {
     const pct = f.discountType === "percentage"
     const value = Number(f.discountValue)
     if (!String(f.couponCode || "").trim()) e.couponCode = "Coupon code is required"
+    else if (!/^[A-Z0-9]{3,20}$/i.test(String(f.couponCode).trim())) e.couponCode = "Use 3-20 letters or numbers, no spaces or symbols like %"
     if (!Number.isFinite(value) || value <= 0) e.discountValue = "Discount must be greater than 0"
-    if (pct && (f.maxDiscount === "" || f.maxDiscount === null || f.maxDiscount === undefined)) {
-      e.maxDiscount = "Max discount is required for percentage coupons"
+    if (pct && f.maxDiscount !== "" && !(Number(f.maxDiscount) > 0)) {
+      e.maxDiscount = "Enter more than 0, or leave empty for no limit"
     }
     if (f.minOrderValue !== "" && Number(f.minOrderValue) < 0) e.minOrderValue = "Min order cannot be negative"
     if (f.usageLimit !== "" && Number(f.usageLimit) < 1) e.usageLimit = "Usage limit must be at least 1"
@@ -928,7 +929,7 @@ export default function Coupons() {
                   step="1"
                     value={formData.maxDiscount}
                     onChange={(e) => handleFormChange("maxDiscount", e.target.value)}
-                  placeholder="e.g. 100"
+                  placeholder="No limit if left empty"
                     disabled={formData.discountType === "flat-price"}
                     className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors.maxDiscount ? "border-red-500" : "border-slate-300"} bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
                 />

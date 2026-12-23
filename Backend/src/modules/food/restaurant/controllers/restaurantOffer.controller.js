@@ -14,7 +14,7 @@ const validateForRestaurant = (req) => validateCreateOfferDto({
     restaurantIds: undefined,
     adminBearPercentage: 0,
     restaurantBearPercentage: 100,
-});
+}, { capRequired: true });
 
 export const createRestaurantOfferController = async (req, res) => {
     try {

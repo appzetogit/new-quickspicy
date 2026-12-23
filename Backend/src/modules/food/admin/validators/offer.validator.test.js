@@ -42,10 +42,17 @@ test('a percentage above 100 is refused', () => {
     rejects(base({ discountValue: 150 }), /more than 100%/);
 });
 
-test('a percentage coupon must have a real cap', () => {
-    rejects(base({ maxDiscount: undefined }), /maximum discount/);
+test('an admin percentage coupon may have no cap, but not a zero one', () => {
+    for (const maxDiscount of [undefined, null, '']) {
+        assert.equal(validateCreateOfferDto(base({ maxDiscount })).maxDiscount, undefined);
+    }
     // Zero used to pass, and checkout reads a zero cap as no cap.
-    rejects(base({ maxDiscount: 0 }), /maximum discount/);
+    rejects(base({ maxDiscount: 0 }), /more than 0/);
+});
+
+test('a restaurant\'s own percentage coupon still needs a cap', () => {
+    assert.throws(() => validateCreateOfferDto(base({ maxDiscount: undefined }), { capRequired: true }), /maximum discount/);
+    assert.equal(validateCreateOfferDto(base({}), { capRequired: true }).maxDiscount, 100);
 });
 
 test('a flat discount must be less than the minimum order', () => {

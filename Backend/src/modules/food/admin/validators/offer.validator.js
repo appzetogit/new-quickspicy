@@ -97,7 +97,7 @@ const parseBound = (value, edge) => {
 
 const optionalNumber = (v) => (v === undefined || v === null || v === '' ? undefined : Number(v));
 
-export const validateCreateOfferDto = (body) => {
+export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
     const hasTime = (v) => typeof v === 'string' && v.trim() !== '';
     const normalized = {
         ...body,
@@ -172,8 +172,11 @@ export const validateCreateOfferDto = (body) => {
         }
         // Zero used to be accepted here, and checkout reads a zero cap as no
         // cap at all -- "50% off, max ₹0" meant half off without limit.
-        if (!(data.maxDiscount > 0)) {
-            throw new ValidationError('Set a maximum discount for a percentage coupon');
+        // Left empty is a choice the admin may make: no limit.
+        if (data.maxDiscount === undefined ? capRequired : !(data.maxDiscount > 0)) {
+            throw new ValidationError(capRequired
+                ? 'Set a maximum discount for a percentage coupon'
+                : 'Max discount must be more than 0, or left empty for no limit');
         }
         maxDiscount = data.maxDiscount;
     } else {
