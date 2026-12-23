@@ -1563,7 +1563,10 @@ export const adminAPI = {
     apiClient.get(`/food/admin/restaurants/${String(id)}/item-commissions`, {
       contextModule: "admin",
     }),
-  /** Set one dish rate. Pass { clear: true } to drop it back to the restaurant rate. */
+  /** Give every dish without a rate this one. */
+  fillItemCommissions: (id, body) =>
+    apiClient.post(`/food/admin/restaurants/${String(id)}/item-commissions/fill`, body, { contextModule: "admin" }),
+  /** Set one dish rate. Pass { clear: true } to remove it. */
   upsertItemCommission: (id, itemId, body) =>
     apiClient.patch(
       `/food/admin/restaurants/${String(id)}/item-commissions/${String(itemId)}`,

@@ -26,25 +26,24 @@ test('each line is charged at its own rate', () => {
     ];
     const perItem = rules([['a', pct(10)], ['b', pct(20)]]);
 
-    assert.equal(sumItemCommissions(lines, perItem, null), 30);
+    assert.equal(sumItemCommissions(lines, perItem), 30);
 });
 
-test('a dish with no rate of its own falls back to the restaurant rate', () => {
+test('a dish with no rate earns nothing, next to one that has a rate', () => {
     const lines = [
         { itemId: 'a', price: 100, quantity: 1 }, // own rate 10% = 10
-        { itemId: 'b', price: 100, quantity: 1 }, // fallback 5%  =  5
+        { itemId: 'b', price: 100, quantity: 1 }, // none = 0
     ];
-    const perItem = rules([['a', pct(10)]]);
 
-    assert.equal(sumItemCommissions(lines, perItem, pct(5)), 15);
+    assert.equal(sumItemCommissions(lines, rules([['a', pct(10)]])), 10);
 });
 
-test('a dish with no rate and no restaurant fallback earns nothing', () => {
+test('a dish with no rate on its own earns nothing', () => {
     // Not the restaurant's other dishes' rate, and not an error either: the
     // line simply carries no commission.
     const lines = [{ itemId: 'unpriced', price: 100, quantity: 1 }];
 
-    assert.equal(sumItemCommissions(lines, rules([]), null), 0);
+    assert.equal(sumItemCommissions(lines, rules([])), 0);
 });
 
 test('flat per-dish amounts are charged once per line, not per unit', () => {
@@ -52,14 +51,14 @@ test('flat per-dish amounts are charged once per line, not per unit', () => {
     // computeRestaurantCommissionAmount returns the value as-is for 'amount'.
     const lines = [{ itemId: 'a', price: 100, quantity: 3 }];
 
-    assert.equal(sumItemCommissions(lines, rules([['a', flat(15)]]), null), 15);
+    assert.equal(sumItemCommissions(lines, rules([['a', flat(15)]])), 15);
 });
 
 test('commission never exceeds the order it is charged against', () => {
     // A misconfigured 200% rate must not bill more than the order was worth.
     const lines = [{ itemId: 'a', price: 100, quantity: 1 }];
 
-    assert.equal(sumItemCommissions(lines, rules([['a', pct(200)]]), null, 100), 100);
+    assert.equal(sumItemCommissions(lines, rules([['a', pct(200)]]), 100), 100);
 });
 
 test('rounds to paise, not to a floating point tail', () => {
@@ -70,11 +69,11 @@ test('rounds to paise, not to a floating point tail', () => {
     ];
     const perItem = rules([['a', pct(33.33)], ['b', pct(33.33)]]);
 
-    assert.equal(sumItemCommissions(lines, perItem, null), 66.66);
+    assert.equal(sumItemCommissions(lines, perItem), 66.66);
 });
 
 test('an empty order carries no commission', () => {
-    assert.equal(sumItemCommissions([], rules([]), pct(10)), 0);
+    assert.equal(sumItemCommissions([], rules([])), 0);
 });
 
 test('a single rate against the subtotal is unchanged', () => {

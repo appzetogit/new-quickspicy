@@ -265,8 +265,14 @@ const getAdminFoodUpdatedPricing = (existing = {}, body = {}) => {
  * second copy of them would drift.
  *
  * Absent means "leave alone", so an edit that only changes the price cannot
- * wipe a rate. An explicit null clears it back to the restaurant rate.
+ * wipe a rate. An explicit null clears it.
  */
+/** Checked before the dish is written, so a refusal never leaves it half saved. */
+const assertDishRate = async (restaurantId, itemId) => {
+    const { assertDishRateNotRemoved } = await import('./adminCommission.service.js');
+    await assertDishRateNotRemoved(restaurantId, itemId);
+};
+
 async function applyItemCommission(restaurantId, itemId, body = {}) {
     const commission = body.commission;
     if (commission === undefined) return undefined;
@@ -333,6 +339,8 @@ export async function createFood(body = {}) {
         pureVegRestaurant: restaurant.pureVegRestaurant === true,
     });
 
+    if (body.commission === null) await assertDishRate(restaurant.id);
+
     const created = await prisma.foodItem.create({
         data: {
             restaurantId: restaurant.id,
@@ -384,6 +392,7 @@ export async function updateFood(id, body = {}) {
         select: { id: true, pureVegRestaurant: true },
     });
     if (!restaurant) throw new ValidationError('Restaurant not found');
+    if (body.commission === null) await assertDishRate(restaurant.id, existing.id);
 
     const data = {};
     if (body.name !== undefined) data.name = String(body.name || '').trim();

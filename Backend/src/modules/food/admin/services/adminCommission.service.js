@@ -56,6 +56,57 @@ const WITH_RESTAURANT = { restaurant: { select: { id: true, restaurantName: true
 
 const BILLING_MODES = ['commission_overall', 'commission_dish', 'subscription'];
 
+/** Dishes with no rate in force. In dish mode they would earn nothing. */
+const WITHOUT_RATE = { OR: [{ commissionRule: { is: null } }, { commissionRule: { is: { status: false } } }] };
+
+const isDishMode = async (restaurantId) => {
+    const row = await prisma.foodRestaurant.findUnique({
+        where: { id: String(restaurantId) },
+        select: { billingMode: true },
+    });
+    return row?.billingMode === 'commission_dish';
+};
+
+/** In dish mode a dish cannot lose its rate, or be added without one. */
+export async function assertDishRateNotRemoved(restaurantId, itemId = null) {
+    if (!(await isDishMode(restaurantId))) return;
+    // One that has none yet (added by the restaurant) can still be edited.
+    if (itemId && !(await prisma.foodItemCommission.count({ where: { itemId: String(itemId) } }))) return;
+    throw new ValidationError('This restaurant is billed per dish, so the dish needs its own commission rate');
+}
+
+const toItemRate = (payload = {}) => {
+    const commissionType = payload.commissionType === 'amount' ? 'amount' : 'percentage';
+    const raw = payload.commissionValue;
+    const commissionValue = raw === '' || raw === null || raw === undefined ? NaN : Number(raw);
+    if (!Number.isFinite(commissionValue) || commissionValue < 0) {
+        throw new ValidationError('Commission value must be zero or more');
+    }
+    if (commissionType === 'percentage' && commissionValue > 100) {
+        throw new ValidationError('A percentage commission cannot exceed 100');
+    }
+    return { commissionType, commissionValue };
+};
+
+/** Gives every dish without a rate this one; dishes with a rate keep theirs. */
+export async function fillItemCommissions(restaurantId, payload = {}) {
+    if (!isId(restaurantId)) throw new ValidationError('Restaurant not found');
+    const rate = toItemRate(payload);
+    const dishes = await prisma.foodItem.findMany({
+        where: { restaurantId: String(restaurantId), ...WITHOUT_RATE },
+        select: { id: true },
+    });
+    const ids = dishes.map((d) => d.id);
+    await prisma.$transaction([
+        prisma.foodItemCommission.updateMany({ where: { itemId: { in: ids } }, data: { ...rate, status: true } }),
+        prisma.foodItemCommission.createMany({
+            data: ids.map((itemId) => ({ itemId, restaurantId: String(restaurantId), ...rate, status: true })),
+            skipDuplicates: true,
+        }),
+    ]);
+    return { updated: ids.length };
+}
+
 /**
  * How a restaurant is billed. Commission and subscription both already
  * existed and could be configured at the same time with nothing choosing
@@ -65,6 +116,13 @@ export async function setRestaurantBillingMode(restaurantId, mode) {
     if (!isId(restaurantId)) throw new ValidationError('Restaurant not found');
     if (!BILLING_MODES.includes(String(mode))) {
         throw new ValidationError(`Billing mode must be one of: ${BILLING_MODES.join(', ')}`);
+    }
+
+    if (mode === 'commission_dish') {
+        const missing = await prisma.foodItem.count({ where: { restaurantId: String(restaurantId), ...WITHOUT_RATE } });
+        if (missing) {
+            throw new ValidationError(`${missing} ${missing === 1 ? 'dish has' : 'dishes have'} no commission rate and would be charged nothing. Set them under View rates first`);
+        }
     }
 
     const { count } = await prisma.foodRestaurant.updateMany({
@@ -100,14 +158,14 @@ export async function getItemCommissions(restaurantId) {
     return {
         restaurant,
         // Every dish, not just the ones with a rate: an admin needs to see
-        // which dishes would fall back to the restaurant rate.
+        // which dishes have none.
         items: items.map((item) => {
             const rule = byItem.get(String(item.id)) || null;
             return {
                 itemId: item.id,
                 name: item.name,
                 price: Number(item.price) || 0,
-                hasOwnRate: Boolean(rule),
+                hasOwnRate: Boolean(rule?.status),
                 commissionType: rule?.commissionType || 'percentage',
                 commissionValue: Number(rule?.commissionValue) || 0,
                 status: rule ? rule.status : true,
@@ -116,7 +174,7 @@ export async function getItemCommissions(restaurantId) {
     };
 }
 
-/** Set or clear one dish's rate. A null value clears it back to the restaurant rate. */
+/** Set or clear one dish's rate. A null value clears it. */
 export async function upsertItemCommission(restaurantId, itemId, payload = {}) {
     if (!isId(restaurantId) || !isId(itemId)) throw new ValidationError('Item not found');
 
@@ -129,18 +187,12 @@ export async function upsertItemCommission(restaurantId, itemId, payload = {}) {
     if (!item) throw new ValidationError('Item not found for this restaurant');
 
     if (payload.commissionValue === null || payload.clear === true) {
+        await assertDishRateNotRemoved(restaurantId, itemId);
         await prisma.foodItemCommission.deleteMany({ where: { itemId: String(itemId) } });
         return { itemId: String(itemId), cleared: true };
     }
 
-    const type = payload.commissionType === 'amount' ? 'amount' : 'percentage';
-    const value = Number(payload.commissionValue);
-    if (!Number.isFinite(value) || value < 0) {
-        throw new ValidationError('Commission value must be zero or more');
-    }
-    if (type === 'percentage' && value > 100) {
-        throw new ValidationError('A percentage commission cannot exceed 100');
-    }
+    const { commissionType: type, commissionValue: value } = toItemRate(payload);
 
     const row = await prisma.foodItemCommission.upsert({
         where: { itemId: String(itemId) },
@@ -477,9 +529,7 @@ export async function getCommissionOverview() {
         let charges;
         if (r.billingMode === 'subscription') charges = 'subscription';
         else if (r.billingMode === 'commission_dish') {
-            // A dish without its own rate falls back to the restaurant rate.
-            const fallbackPays = restaurantRate && restaurantRate.value > 0;
-            charges = dish.positive > 0 || fallbackPays ? 'yes' : 'nothing';
+            charges = dish.positive > 0 ? 'yes' : 'nothing';
         } else charges = restaurantRate && restaurantRate.value > 0 ? 'yes' : 'nothing';
         overview[r.id] = { billingMode: r.billingMode, restaurantRate, dishRates: dish.set, dishRatesAboveZero: dish.positive, totalDishes, charges };
     }

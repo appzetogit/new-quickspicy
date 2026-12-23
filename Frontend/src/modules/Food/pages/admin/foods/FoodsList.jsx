@@ -40,8 +40,8 @@ const createFoodForm = () => ({
   foodType: "",
   isAvailable: true,
   preparationTime: "",
-  // The platform's cut on this dish. Empty means it simply follows the
-  // restaurant's rate, which is what most dishes do.
+  // The platform's cut on this dish, used only where the restaurant is
+  // billed per dish. Empty means no rate.
   commissionType: "percentage",
   commissionValue: "",
 })
@@ -1662,15 +1662,15 @@ export default function FoodsList() {
                     onChange={(e) =>
                       setFoodForm((prev) => ({ ...prev, commissionValue: e.target.value }))
                     }
-                    placeholder="Follows restaurant rate"
+                    placeholder="No rate"
                     className="flex-1 px-3 py-2.5 border border-slate-300 rounded-lg text-sm"
                   />
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
                   {/* Blank and zero are different answers: zero is a real rate
                       meaning the platform takes nothing on this dish. */}
-                  Leave blank to charge the restaurant&rsquo;s usual rate. Applies only
-                  where the restaurant is billed per dish.
+                  Used only where the restaurant is billed per dish, and needed there.
+                  Otherwise the restaurant&rsquo;s own rate applies.
                 </p>
               </div>
               {foodImages.length ? (
