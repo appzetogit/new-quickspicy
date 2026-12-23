@@ -807,6 +807,9 @@ export const adminAPI = {
   /** Foods (admin) - separate collection */
   getFoods: (params = {}) =>
     apiClient.get("/food/admin/foods", { params, contextModule: "admin" }),
+  /** Category names dishes are filed under, with counts ({ restaurantId } optional). */
+  getFoodCategoryNames: (params = {}) =>
+    apiClient.get("/food/admin/foods/category-names", { params, contextModule: "admin" }),
   createFood: (body) =>
     apiClient.post("/food/admin/foods", body ?? {}, { contextModule: "admin" }),
   updateFood: (id, body) =>

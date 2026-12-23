@@ -12,6 +12,8 @@
  * server's clock is configured.
  */
 
+import { categoryKey } from './categoryName.util.js';
+
 export const IST_OFFSET_MINUTES = 330;
 export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -92,6 +94,63 @@ export const checkSchedule = (offer, now = new Date()) => {
 };
 
 // ---------------------------------------------------------------------------
+// Which dishes, and how many
+// ---------------------------------------------------------------------------
+
+/**
+ * The old app's limits, for a coupon that sets none of its own: steep coupons
+ * were being farmed by stacking dishes into one order. 0 in the environment
+ * removes a default.
+ */
+export const COUPON_DEFAULT_MAX_ITEMS = Number(process.env.COUPON_DEFAULT_MAX_ITEMS ?? 3);
+export const COUPON_DEFAULT_MAX_PER_DISH = Number(process.env.COUPON_DEFAULT_MAX_PER_DISH ?? 2);
+
+const limitOf = (own, fallback) => {
+    if (Number(own) > 0) return Math.floor(Number(own));
+    return Number(fallback) > 0 ? Math.floor(Number(fallback)) : Infinity;
+};
+/** Dishes one order may have with this coupon. */
+export const couponItemLimit = (offer) => limitOf(offer?.maxDiscountedQuantity, COUPON_DEFAULT_MAX_ITEMS);
+/** How many of one dish. */
+export const couponPerDishLimit = (offer) => limitOf(offer?.maxQuantityPerDish, COUPON_DEFAULT_MAX_PER_DISH);
+
+/** True when the coupon covers only some dishes or categories. */
+export const isDishRestricted = (offer) => Boolean(offer?.itemIds?.length || offer?.categoryNames?.length);
+
+/**
+ * The cart lines a coupon covers. A dish counts when it is chosen itself or its
+ * category is. Unrestricted coupons cover everything, add-ons sold as their own
+ * line included.
+ */
+export const coveredLines = (offer, lines = []) => {
+    if (!isDishRestricted(offer)) return lines;
+    const ids = new Set((offer.itemIds || []).map(String));
+    const categories = new Set((offer.categoryNames || []).map(categoryKey));
+    return lines.filter((l) => !l.isAddon && (ids.has(String(l.itemId)) || categories.has(categoryKey(l.categoryName))));
+};
+
+/**
+ * Why these quantities are over the coupon's limits, or null. As in the old
+ * app, over the limit the coupon is refused, not trimmed. The same dish in two
+ * sizes is one dish; add-ons are not counted.
+ */
+const quantityProblem = (offer, lines) => {
+    const byDish = new Map();
+    for (const l of lines) {
+        if (l.isAddon) continue;
+        const dish = byDish.get(String(l.itemId)) || { name: l.name, quantity: 0 };
+        dish.quantity += Number(l.quantity) || 1;
+        byDish.set(String(l.itemId), dish);
+    }
+    const perDish = couponPerDishLimit(offer);
+    const over = [...byDish.values()].find((d) => d.quantity > perDish);
+    if (over) return { code: 'too-many-of-dish', limit: perDish, quantity: over.quantity, name: over.name };
+    const quantity = [...byDish.values()].reduce((sum, d) => sum + d.quantity, 0);
+    const limit = couponItemLimit(offer);
+    return quantity > limit ? { code: 'too-many-items', limit, quantity } : null;
+};
+
+// ---------------------------------------------------------------------------
 // Wording
 // ---------------------------------------------------------------------------
 
@@ -126,6 +185,12 @@ export const describeConditions = (offer) => {
     const parts = [];
     const min = Number(offer?.minOrderValue) || 0;
     if (min > 0) parts.push(`on orders above ${rupees(min)}`);
+    if (offer?.itemIds?.length) parts.push('on selected dishes only');
+    else if (offer?.categoryNames?.length) parts.push(`on ${offer.categoryNames.join(', ')} only`);
+    const items = couponItemLimit(offer);
+    const perDish = couponPerDishLimit(offer);
+    if (Number.isFinite(items)) parts.push(`up to ${items} ${items === 1 ? 'item' : 'items'}`);
+    if (perDish < items) parts.push(`max ${perDish} of the same dish`);
     const days = describeDays(offer?.activeDays);
     if (days) parts.push(days);
     if (offer?.activeFromTime && offer?.activeToTime) parts.push(`${offer.activeFromTime}-${offer.activeToTime}`);
@@ -165,6 +230,11 @@ const MESSAGES = {
     'new-to-restaurant': () => 'This coupon is only for your first order from this restaurant',
     'wrong-day': (o) => `This coupon works on ${describeDays(o.activeDays)} only`,
     'wrong-time': (o) => `This coupon works between ${o.activeFromTime} and ${o.activeToTime}`,
+    'no-covered-dish': (o) => (o.itemIds?.length
+        ? 'This coupon is only for selected dishes'
+        : `This coupon is only for ${o.categoryNames.join(', ')}`),
+    'too-many-of-dish': (o, ctx) => `This coupon allows at most ${ctx.limit} of the same dish (you have ${ctx.quantity} x ${ctx.name || 'one dish'})`,
+    'too-many-items': (o, ctx) => `This coupon is valid for up to ${ctx.limit} ${ctx.limit === 1 ? 'item' : 'items'} (you have ${ctx.quantity})`,
     'fully-redeemed': () => 'This coupon has been fully redeemed',
     'used-up': (o) => (Number(o.perUserLimit) === 1
         ? 'You have already used this coupon'
@@ -221,6 +291,8 @@ export const checkOfferEligibility = ({
     zoneId = null,
     cityId = null,
     mainZoneId = null,
+    // The cart's lines; without them the dish and quantity rules are skipped.
+    lines = null,
 } = {}) => {
     if (!offer) return refuse('not-found');
     const ctx = { subtotal };
@@ -268,13 +340,21 @@ export const checkOfferEligibility = ({
         return refuse('used-up', offer);
     }
 
+    if (lines) {
+        const covered = coveredLines(offer, lines);
+        if (!covered.length) return refuse('no-covered-dish', offer);
+        const problem = quantityProblem(offer, covered);
+        if (problem) return refuse(problem.code, offer, problem);
+    }
+
     if ((Number(subtotal) || 0) < (Number(offer.minOrderValue) || 0)) return refuse('min-order', offer, ctx);
 
     return { ok: true };
 };
 
 /**
- * The rupee discount for a cart that qualifies. Unchanged from checkout: whole
+ * The rupee discount for a cart that qualifies, on the value of the dishes the
+ * coupon covers (the whole subtotal for most coupons). Unchanged from checkout: whole
  * rupees, rounded down, never more than the item total.
  */
 export const computeOfferDiscount = (offer, subtotal) => {

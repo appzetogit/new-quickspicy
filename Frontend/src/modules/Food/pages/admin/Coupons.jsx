@@ -215,6 +215,9 @@ const COUPON_CATEGORIES = [
   { value: "combo", label: "Combo deals" },
 ]
 
+/** Blank quantities = the server's defaults, 3 items and 2 of the same dish. */
+const NO_DISH_LIMITS = { dishScope: "all", itemIds: [], categoryNames: [], maxDiscountedQuantity: "", maxQuantityPerDish: "" }
+
 export default function Coupons() {
   const [searchQuery, setSearchQuery] = useState("")
   const [offers, setOffers] = useState([])
@@ -257,7 +260,10 @@ export default function Coupons() {
     category: "",
     zoneIds: [],
     cityIds: [],
+    ...NO_DISH_LIMITS,
   })
+  const [categoryOptions, setCategoryOptions] = useState([])
+  const [dishOptions, setDishOptions] = useState([])
   // Zones and cities for the "where it works" pickers. Empty = everywhere.
   const [zoneOptions, setZoneOptions] = useState([])
   const [cityOptions, setCityOptions] = useState([])
@@ -297,7 +303,7 @@ export default function Coupons() {
   useEffect(() => {
     const fetchRestaurants = async () => {
       try {
-        const response = await adminAPI.getRestaurants({ page: 1, limit: 200 })
+        const response = await adminAPI.getRestaurants({ page: 1, limit: 1000 })
         if (response?.data?.success) {
           const list = response?.data?.data?.restaurants || []
           // Backend returns `restaurantName`; normalize to `name` for this dropdown without affecting other pages.
@@ -364,6 +370,30 @@ export default function Coupons() {
       .catch((err) => debugError("Error fetching cities:", err))
   }, [])
 
+  useEffect(() => {
+    adminAPI.getFoodCategoryNames()
+      .then((res) => setCategoryOptions((res?.data?.data?.categories || []).map((c) => ({ _id: c.name, name: c.name }))))
+      .catch((err) => debugError("Error fetching categories:", err))
+  }, [])
+
+  // The chosen restaurants' dishes, for "Chosen dishes".
+  const dishRestaurantKey = formData.dishScope === "items" ? formData.restaurantIds.join(",") : ""
+  useEffect(() => {
+    let cancelled = false
+    const ids = dishRestaurantKey ? dishRestaurantKey.split(",") : []
+    Promise.all(ids.map((restaurantId) => adminAPI.getFoods({ restaurantId, limit: 1000 })))
+      .then((all) => {
+        if (cancelled) return
+        setDishOptions(all.flatMap((res) => res?.data?.data?.foods || []).map((f) => ({
+          _id: String(f.id || f._id),
+          name: ids.length > 1 ? `${f.name} · ${f.restaurantName || ""}` : f.name,
+          restaurantId: String(f.restaurantId || ""),
+        })))
+      })
+      .catch((err) => debugError("Error fetching dishes:", err))
+    return () => { cancelled = true }
+  }, [dishRestaurantKey])
+
   const todayYMD = () => {
     const d = new Date()
     const m = String(d.getMonth() + 1).padStart(2, "0")
@@ -394,6 +424,12 @@ export default function Coupons() {
     }
     if (f.restaurantScope === "selected" && (!Array.isArray(f.restaurantIds) || f.restaurantIds.length === 0)) {
       e.restaurantIds = "Select at least one restaurant"
+    }
+    if (f.dishScope === "items" && f.restaurantScope !== "selected") e.itemIds = "Set Restaurant Scope to Selected Restaurants first"
+    else if (f.dishScope === "items" && !f.itemIds.length) e.itemIds = "Choose at least one dish"
+    if (f.dishScope === "categories" && !f.categoryNames.length) e.categoryNames = "Choose at least one category"
+    for (const key of ["maxDiscountedQuantity", "maxQuantityPerDish"]) {
+      if (f[key] !== "" && !(Number.isInteger(Number(f[key])) && Number(f[key]) >= 1)) e[key] = "Enter a whole number of at least 1"
     }
     // A specific-customer coupon with nobody chosen is a code that can
     // never be redeemed and nothing on screen would explain why.
@@ -434,7 +470,7 @@ export default function Coupons() {
     }
     if (field === "restaurantScope" && value === "all") {
       setFormData((prev) => {
-        const next = { ...prev, restaurantScope: value, restaurantIds: [] }
+        const next = { ...prev, restaurantScope: value, restaurantIds: [], itemIds: [] }
         validateForm(next)
         return next
       })
@@ -457,6 +493,10 @@ export default function Coupons() {
       return
     }
     const next = { ...formData, [field]: value }
+    // A dish goes with its restaurant.
+    if (field === "restaurantIds") {
+      next.itemIds = next.itemIds.filter((id) => value.includes(dishOptions.find((d) => d._id === id)?.restaurantId))
+    }
     // Date constraints
     if (field === "startDate" && next.endDate) {
       // Ensure startDate <= endDate
@@ -509,6 +549,7 @@ export default function Coupons() {
       category: "",
       zoneIds: [],
       cityIds: [],
+      ...NO_DISH_LIMITS,
     })
   }
 
@@ -570,6 +611,10 @@ export default function Coupons() {
         category: formData.category || null,
         zoneIds: Array.isArray(formData.zoneIds) ? formData.zoneIds : [],
         cityIds: Array.isArray(formData.cityIds) ? formData.cityIds : [],
+        maxDiscountedQuantity: formData.maxDiscountedQuantity !== "" ? Number(formData.maxDiscountedQuantity) : null,
+        maxQuantityPerDish: formData.maxQuantityPerDish !== "" ? Number(formData.maxQuantityPerDish) : null,
+        itemIds: formData.dishScope === "items" ? formData.itemIds : [],
+        categoryNames: formData.dishScope === "categories" ? formData.categoryNames : [],
       }
       if (editingOfferId) {
         await adminAPI.updateAdminOffer(editingOfferId, payload)
@@ -641,6 +686,11 @@ export default function Coupons() {
       category: offer.category || "",
       zoneIds: Array.isArray(offer.zoneIds) ? offer.zoneIds : [],
       cityIds: Array.isArray(offer.cityIds) ? offer.cityIds : [],
+      dishScope: offer.itemIds?.length ? "items" : offer.categoryNames?.length ? "categories" : "all",
+      itemIds: offer.itemIds || [],
+      categoryNames: offer.categoryNames || [],
+      maxDiscountedQuantity: offer.maxDiscountedQuantity != null ? String(offer.maxDiscountedQuantity) : "",
+      maxQuantityPerDish: offer.maxQuantityPerDish != null ? String(offer.maxQuantityPerDish) : "",
     })
     setErrors({})
     setSubmitError("")
@@ -996,6 +1046,73 @@ export default function Coupons() {
                     {errors.restaurantIds && <p className="mt-1 text-xs text-red-600">{errors.restaurantIds}</p>}
                   </div>
                 )}
+
+                <div className="md:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Applies To</label>
+                    <StyledSelect
+                      value={formData.dishScope}
+                      onChange={(value) => handleFormChange("dishScope", value)}
+                      ariaLabel="Applies to"
+                      options={[
+                        { value: "all", label: "All Dishes" },
+                        { value: "categories", label: "Chosen Categories" },
+                        { value: "items", label: "Chosen Dishes" },
+                      ]}
+                    />
+                  </div>
+                  {[
+                    ["maxDiscountedQuantity", "Max Items Per Order", "3 if left empty"],
+                    ["maxQuantityPerDish", "Max Of The Same Dish", "2 if left empty"],
+                  ].map(([key, label, placeholder]) => (
+                    <div key={key}>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">{label}</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={formData[key]}
+                        onChange={(e) => handleFormChange(key, e.target.value)}
+                        placeholder={placeholder}
+                        aria-label={label}
+                        className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors[key] ? "border-red-500" : "border-slate-300"} bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
+                      />
+                      {errors[key] && <p className="mt-1 text-xs text-red-600">{errors[key]}</p>}
+                    </div>
+                  ))}
+                  <p className="md:col-span-3 -mt-1 text-xs text-slate-500">
+                    With more items than this the coupon is refused, and the customer is told why. Only the
+                    dishes it applies to are counted and discounted.
+                  </p>
+                  {formData.dishScope === "categories" && (
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Select Categories</label>
+                      <EntityMultiSelect
+                        options={categoryOptions}
+                        noun="category"
+                        plural="categories"
+                        value={formData.categoryNames}
+                        onChange={(categoryNames) => handleFormChange("categoryNames", categoryNames)}
+                        error={errors.categoryNames}
+                      />
+                      {errors.categoryNames && <p className="mt-1 text-xs text-red-600">{errors.categoryNames}</p>}
+                    </div>
+                  )}
+                  {formData.dishScope === "items" && (
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Select Dishes</label>
+                      <EntityMultiSelect
+                        options={dishOptions}
+                        noun="dish"
+                        plural="dishes"
+                        value={formData.itemIds}
+                        onChange={(itemIds) => handleFormChange("itemIds", itemIds)}
+                        error={errors.itemIds}
+                      />
+                      {errors.itemIds && <p className="mt-1 text-xs text-red-600">{errors.itemIds}</p>}
+                    </div>
+                  )}
+                </div>
 
                 {formData.customerScope === "specific" && (
                   <div className="md:col-span-2 lg:col-span-3">

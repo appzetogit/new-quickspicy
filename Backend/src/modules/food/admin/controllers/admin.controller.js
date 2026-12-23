@@ -599,6 +599,15 @@ export async function getFoods(req, res, next) {
     }
 }
 
+export async function getFoodCategoryNames(req, res, next) {
+    try {
+        const data = await adminService.getFoodCategoryNames(req.query || {});
+        res.status(200).json({ success: true, message: 'Food categories fetched successfully', data });
+    } catch (error) {
+        next(error);
+    }
+}
+
 export async function createFood(req, res, next) {
     try {
         const created = await adminService.createFood(req.body || {});
@@ -2146,6 +2155,7 @@ export async function bulkDeleteFoodItems(req, res, next) {
             foodIds,
             selectAll: selectAll === true,
             search,
+            category: req.body?.category,
         });
         res.status(200).json({
             success: true,

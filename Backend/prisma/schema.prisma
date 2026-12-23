@@ -2525,6 +2525,15 @@ model FoodOffer {
   perUserLimit  Int?
   usedCount     Int      @default(0)
 
+  /// How many dishes in one order, and of the same dish, the coupon allows.
+  /// Null = the default (offerRules.COUPON_DEFAULT_MAX_ITEMS / _PER_DISH).
+  maxDiscountedQuantity Int?
+  maxQuantityPerDish    Int?
+  /// Which dishes it covers: these dishes, plus every dish in these categories
+  /// (matched by name, see categoryName.util.js). Both empty = every dish.
+  itemIds               String[] @default([])
+  categoryNames         String[] @default([])
+
   startDate           DateTime?
   endDate             DateTime?
   isFirstOrderOnly    Boolean   @default(false)

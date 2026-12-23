@@ -37,10 +37,25 @@ const restaurantsNamedBy = async (offers) => {
     return new Map(rows.map((r) => [r.id, r]));
 };
 
+/** Chosen dishes must be on the menu of a restaurant the coupon is for. */
+const checkDishes = async (itemIds, restaurantIds) => {
+    if (!itemIds?.length) return;
+    if (!restaurantIds.length) throw new ValidationError('Choose the restaurants first, then their dishes');
+    const found = await prisma.foodItem.count({
+        where: { id: { in: itemIds }, restaurantId: { in: restaurantIds } },
+    });
+    if (found !== itemIds.length) throw new ValidationError('Some chosen dishes are not on the menu of the chosen restaurants');
+};
+
 export async function getAllOffers(_query = {}) {
     const list = await prisma.foodOffer.findMany({ orderBy: { createdAt: 'desc' } });
     const byId = await restaurantsNamedBy(list);
     const now = Date.now();
+    const itemIds = [...new Set(list.flatMap((o) => o.itemIds || []))];
+    const dishes = itemIds.length
+        ? await prisma.foodItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, name: true } })
+        : [];
+    const dishName = new Map(dishes.map((d) => [d.id, d.name]));
 
     const offers = list.map((o, index) => {
         const endTs = o.endDate ? new Date(o.endDate).getTime() : null;
@@ -63,7 +78,7 @@ export async function getAllOffers(_query = {}) {
             offerId: o.id,
             dishId: 'all',
             restaurantName,
-            dishName: 'All Items',
+            dishName: [...(o.itemIds || []).map((id) => dishName.get(id) || 'Deleted dish'), ...(o.categoryNames || [])].join(', ') || 'All Items',
             couponCode: o.couponCode,
             // The enum's Prisma name is first_time; the UI says 'new'.
             // A three-way scope cannot collapse to two: a specific coupon
@@ -93,6 +108,10 @@ export async function getAllOffers(_query = {}) {
             minOrderValue: num(o.minOrderValue),
             maxDiscount: o.maxDiscount === null ? null : num(o.maxDiscount),
             usageLimit: o.usageLimit ?? null,
+            maxDiscountedQuantity: o.maxDiscountedQuantity ?? null,
+            maxQuantityPerDish: o.maxQuantityPerDish ?? null,
+            itemIds: o.itemIds || [],
+            categoryNames: o.categoryNames || [],
             usedCount: o.usedCount ?? 0,
             restaurantScope: o.restaurantScope,
             createdByRole: o.createdByRole || 'ADMIN',
@@ -125,6 +144,7 @@ export async function createAdminOffer(body = {}) {
     const restaurantIds = selected
         ? (body.restaurantIds || []).map(String).filter(isId)
         : [];
+    await checkDishes(body.itemIds, restaurantIds);
 
     let offer;
     try {
@@ -145,6 +165,10 @@ export async function createAdminOffer(body = {}) {
                 maxDiscount: body.maxDiscount ?? null,
                 usageLimit: body.usageLimit ?? null,
                 perUserLimit: body.perUserLimit ?? null,
+                maxDiscountedQuantity: body.maxDiscountedQuantity,
+                maxQuantityPerDish: body.maxQuantityPerDish,
+                itemIds: body.itemIds,
+                categoryNames: body.categoryNames,
                 startDate: body.startDate ? new Date(body.startDate) : null,
                 endDate: body.endDate ? new Date(body.endDate) : null,
                 isFirstOrderOnly: body.isFirstOrderOnly ?? false,
@@ -209,6 +233,9 @@ export async function updateAdminOffer(id, body = {}) {
     if (!isId(id)) throw new ValidationError('Invalid offer id');
     const selected = body.restaurantScope === 'selected';
     const endDate = body.endDate ? new Date(body.endDate) : null;
+    const itemIds = body.itemIds
+        ?? (await prisma.foodOffer.findUnique({ where: { id: String(id) }, select: { itemIds: true } }))?.itemIds;
+    await checkDishes(itemIds, selected ? (body.restaurantIds || []).map(String).filter(isId) : []);
     try {
         return await prisma.foodOffer.update({
             where: { id: String(id) },
@@ -228,6 +255,10 @@ export async function updateAdminOffer(id, body = {}) {
                 maxDiscount: body.maxDiscount ?? null,
                 usageLimit: body.usageLimit ?? null,
                 perUserLimit: body.perUserLimit ?? null,
+                maxDiscountedQuantity: body.maxDiscountedQuantity,
+                maxQuantityPerDish: body.maxQuantityPerDish,
+                itemIds: body.itemIds,
+                categoryNames: body.categoryNames,
                 startDate: body.startDate ? new Date(body.startDate) : null,
                 endDate,
                 isFirstOrderOnly: body.isFirstOrderOnly ?? false,

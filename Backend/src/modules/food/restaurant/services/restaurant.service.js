@@ -2485,6 +2485,9 @@ export const listPublicOffers = async (query = {}) => {
             // Empty = everywhere; otherwise the zones/cities it works in.
             zoneIds: o.zoneIds || [],
             cityIds: o.cityIds || [],
+            // Both empty = every dish.
+            itemIds: o.itemIds || [],
+            categoryNames: o.categoryNames || [],
         };
     });
 

@@ -7,6 +7,7 @@ import {
     normalizeDiscountType,
     parseClock,
 } from '../../shared/offerRules.js';
+import { categoryKey } from '../../shared/categoryName.util.js';
 
 /** The app's "Top Coupon Categories" chips filter on this. */
 export const OFFER_CATEGORIES = ['bank', 'free_delivery', 'new_user', 'top_brands', 'combo'];
@@ -50,6 +51,24 @@ const createOfferSchema = z.object({
     zoneIds: z.array(z.string()).optional(),
     cityIds: z.array(z.string()).optional(),
 });
+
+/** A quantity limit from the form: a whole number from 1, null for the default. */
+const quantityLimit = (value, label) => {
+    if (value === undefined) return undefined;
+    if (value === null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) throw new ValidationError(`${label} must be a whole number of at least 1`);
+    return n;
+};
+
+/** Category names from the form, one per category whatever the case or spacing. */
+const categoryNameList = (value) => {
+    if (value === undefined) return undefined;
+    if (value !== null && !Array.isArray(value)) throw new ValidationError('Categories must be a list');
+    const byKey = new Map((value || []).map((name) => [categoryKey(name), String(name ?? '').trim()]));
+    byKey.delete('');
+    return [...byKey.values()];
+};
 
 /** An id list from the form: strings, de-duplicated; a non-id is refused. */
 const idList = (value, label) => {
@@ -236,6 +255,12 @@ export const validateCreateOfferDto = (body) => {
         // Empty = every zone and city.
         zoneIds: idList(body?.zoneIds, 'Zones'),
         cityIds: idList(body?.cityIds, 'Cities'),
+        // Undefined when the form did not send them, so an edit from an older
+        // page keeps what is saved.
+        maxDiscountedQuantity: quantityLimit(body?.maxDiscountedQuantity, 'Max items per order'),
+        maxQuantityPerDish: quantityLimit(body?.maxQuantityPerDish, 'Max of the same dish'),
+        itemIds: body?.itemIds === undefined ? undefined : idList(body.itemIds, 'Dishes'),
+        categoryNames: categoryNameList(body?.categoryNames),
     };
 };
 

@@ -12,7 +12,10 @@ import { fetchDrivingRoute } from '../utils/googleMaps.js';
 import { attachOutletTimingsToRestaurants } from '../../restaurant/services/outletTimings.service.js';
 import { getRestaurantAvailabilityStatus } from '../../restaurant/helpers/restaurantAvailability.helper.js';
 import { resolveOrderCartItems } from '../helpers/order-cart-items.helper.js';
-import { checkOfferEligibility, computeOfferDiscount, isZoneRestricted } from '../../shared/offerRules.js';
+import {
+  checkOfferEligibility, computeOfferDiscount, couponItemLimit, couponPerDishLimit, coveredLines,
+  isDishRestricted, isZoneRestricted,
+} from '../../shared/offerRules.js';
 import { getTipSettings } from '../../admin/services/tip.service.js';
 import { assertItemQuantities, loadOrderLimits } from '../../shared/orderLimits.js';
 import { zoneChain, withMainZones, mainZoneIdOf } from '../../shared/zoneHierarchy.js';
@@ -845,11 +848,21 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
       zoneId: couponZoneId,
       cityId: couponCityId,
       mainZoneId: couponZoneId ? await mainZoneIdOf(couponZoneId) : null,
+      lines: items,
     });
 
     if (verdict.ok) {
-      discount = computeOfferDiscount(offer, subtotal);
-      appliedCoupon = { code: codeRaw, discount };
+      const coveredTotal = isDishRestricted(offer)
+        ? round2(coveredLines(offer, items).reduce((sum, it) => sum + it.price * it.quantity, 0))
+        : subtotal;
+      discount = computeOfferDiscount(offer, coveredTotal);
+      const finite = (n) => (Number.isFinite(n) ? n : null);
+      appliedCoupon = {
+        code: codeRaw,
+        discount,
+        maxItems: finite(couponItemLimit(offer)),
+        maxPerDish: finite(couponPerDishLimit(offer)),
+      };
     } else {
       couponError = { code: verdict.code, message: verdict.message };
     }

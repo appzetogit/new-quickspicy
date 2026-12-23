@@ -508,6 +508,7 @@ router.delete('/addons/:id', addonsApprovalController.deleteRestaurantAddon);
 
 // ----- Foods -----
 router.get('/foods', adminController.getFoods);
+router.get('/foods/category-names', adminController.getFoodCategoryNames);
 router.get('/foods/bulk-upload/template', downloadBulkMenuTemplateController);
 router.post('/foods/bulk-upload', upload.single('file'), uploadAdminBulkMenuController);
 // Bulk menu upload: { restaurantId, photos[] } (photos, or one PDF with fromPage / toPage)

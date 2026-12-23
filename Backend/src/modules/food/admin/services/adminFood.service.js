@@ -3,6 +3,7 @@ import { toFoodTypeColumn, fromFoodTypeColumn } from '../../shared/foodType.util
 import { dropMenuCache } from '../../shared/menuCache.util.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { categoryKey } from '../../shared/categoryName.util.js';
 import { mustTryUpdate } from '../../shared/mustTry.util.js';
 import { normalizeFoodImages, normalizeFoodVideo } from './foodImages.util.js';
 import {
@@ -71,6 +72,31 @@ const serializeFood = (f, restaurantName) => ({
 });
 
 
+/** Every stored spelling of a category name ("Biryanis", "BIRYANIS "). */
+const categorySpellings = async (category, where = {}) => {
+    const key = categoryKey(category);
+    const rows = await prisma.foodItem.groupBy({ by: ['categoryName'], where });
+    return rows.map((r) => r.categoryName).filter((name) => categoryKey(name) === key);
+};
+
+/** The categories dishes are filed under, for the food list's filter. */
+export async function getFoodCategoryNames({ restaurantId } = {}) {
+    const rows = await prisma.foodItem.groupBy({
+        by: ['categoryName'],
+        where: isId(restaurantId) ? { restaurantId: String(restaurantId) } : {},
+        _count: { _all: true },
+    });
+    const byKey = new Map();
+    for (const row of rows) {
+        const key = categoryKey(row.categoryName);
+        if (!key) continue;
+        const entry = byKey.get(key) || { name: row.categoryName.trim().replace(/\s+/g, ' '), count: 0 };
+        entry.count += row._count._all;
+        byKey.set(key, entry);
+    }
+    return { categories: [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
 export async function getFoods(query = {}) {
     const limit = Math.min(Math.max(parseInt(query.limit, 10) || 100, 1), 1000);
     const page = Math.max(parseInt(query.page, 10) || 1, 1);
@@ -82,6 +108,10 @@ export async function getFoods(query = {}) {
     if (query.search && String(query.search).trim()) {
         const contains = { contains: String(query.search).trim(), mode: 'insensitive' };
         where.OR = [{ name: contains }, { categoryName: contains }];
+    }
+
+    if (categoryKey(query.category)) {
+        where.categoryName = { in: await categorySpellings(query.category, where.restaurantId ? { restaurantId: where.restaurantId } : {}) };
     }
 
     if (['pending', 'approved', 'rejected'].includes(String(query.approvalStatus))) {
@@ -459,7 +489,7 @@ export async function deleteFood(id) {
     return { id: food.id };
 }
 
-export async function bulkDeleteFoods({ restaurantId, foodIds = [], selectAll = false, search = '' }) {
+export async function bulkDeleteFoods({ restaurantId, foodIds = [], selectAll = false, search = '', category = '' }) {
     if (!isId(restaurantId)) throw new ValidationError('Valid restaurantId is required');
 
     const restaurant = await prisma.foodRestaurant.findUnique({
@@ -477,6 +507,9 @@ export async function bulkDeleteFoods({ restaurantId, foodIds = [], selectAll = 
         if (term) {
             const contains = { contains: term, mode: 'insensitive' };
             where.OR = [{ name: contains }, { categoryName: contains }];
+        }
+        if (categoryKey(category)) {
+            where.categoryName = { in: await categorySpellings(category, { restaurantId: restaurant.id }) };
         }
     } else {
         const ids = (Array.isArray(foodIds) ? foodIds : []).map(String).filter(isId);

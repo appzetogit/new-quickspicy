@@ -213,6 +213,8 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
         isVeg: String(foodDoc.foodType || '').toLowerCase() === 'veg',
         // Veg / Egg / NonVeg (Prisma enum member) — isVeg alone shows Egg as non-veg.
         foodType: toFoodTypeColumn(foodDoc.foodType),
+        // For coupons that cover only some categories.
+        categoryName: String(foodDoc.categoryName || ''),
         image: String(foodDoc.image || rawItem?.image || ''),
         notes: String(rawItem?.notes || ''),
       });
@@ -239,6 +241,7 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
         quantity,
         isVeg: published.foodType !== 'non-veg',
         foodType: published.foodType !== 'non-veg' ? 'Veg' : 'NonVeg',
+        isAddon: true,
         image: String(published.image || rawItem?.image || ''),
         notes: String(rawItem?.notes || ''),
       });

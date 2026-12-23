@@ -5,6 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import {
     getFoods,
+    getFoodCategoryNames,
     createFood,
     updateFood,
     deleteFood,
@@ -381,4 +382,27 @@ test('the in-stock switch flips availability alone and drops a timed resume', as
     await updateFood(foodId, { isAvailable: false });
     row = await prisma.foodItem.findUnique({ where: { id: foodId } });
     assert.equal(row.isAvailable, false);
+});
+
+test('the category filter matches by name, and "select all" deletes only inside it', async () => {
+    const restaurant = await makeRestaurant();
+    const tag = uniqueTag('Bir');
+    const dish = (name, categoryName) => prisma.foodItem.create({
+        data: { restaurantId: restaurant.id, name, price: 100, categoryName, approvalStatus: 'approved' },
+    });
+    await dish('One', tag);
+    await dish('Two', `${tag.toUpperCase()} `);
+    await dish('Soup', `${tag} Soups`);
+
+    const { categories } = await getFoodCategoryNames({ restaurantId: restaurant.id });
+    assert.equal(categories.length, 2);
+    assert.equal(categories.find((c) => c.name.toLowerCase() === tag.toLowerCase()).count, 2);
+
+    const list = await getFoods({ restaurantId: restaurant.id, category: tag });
+    assert.equal(list.total, 2);
+
+    const gone = await bulkDeleteFoods({ restaurantId: restaurant.id, selectAll: true, category: tag });
+    assert.equal(gone.deletedCount, 2);
+    const left = await getFoods({ restaurantId: restaurant.id });
+    assert.deepEqual(left.foods.map((f) => f.name), ['Soup']);
 });
