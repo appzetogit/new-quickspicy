@@ -124,6 +124,19 @@ test('order timings: accept/ready to pickup, transit, total and lateness', () =>
     assert.equal(scheduled.late, null);
 });
 
+test('a pickup stamped together with the delivery is not a pickup time', () => {
+    const t0 = new Date('2026-12-16T13:27:21Z');
+    const history = [{ to: 'confirmed', at: t0 }, { to: 'ready_for_pickup', at: at(t0, 12) }];
+    const closedByAdmin = { createdAt: t0, pickedUpAt: at(t0, 93.6), deliveredAt: at(t0, 93.6), restaurant: {}, statusHistory: history };
+    const t = orderTimings(closedByAdmin);
+    assert.equal(t.transit, null, 'not 0 minutes');
+    assert.equal(t.acceptToPickup, null);
+    assert.equal(t.readyToPickup, null);
+    assert.ok(Math.abs(t.total - 93.6) < 0.01, 'placed to delivered still counts');
+    assert.equal(orderTimings({ ...closedByAdmin, pickedUpAt: null }).transit, null);
+    assert.equal(orderTimings({ ...closedByAdmin, pickedUpAt: at(t0, 90) }).transit > 3, true);
+});
+
 test('coupon rows: redemptions, funding split, revenue and ROI', () => {
     const offers = new Map([['SAVE', { id: 'x', couponCode: 'SAVE', usageLimit: 10, usedCount: 4, adminBearPercentage: 60, restaurantBearPercentage: 40, discountValue: 50 }]]);
     const [row] = summariseCoupons([
@@ -163,11 +176,18 @@ test('delivery performance per rider, with utilisation from shifts', async () =>
         pickedUpAt: at(t0, 80), deliveredAt: at(t0, 110),
     });
 
+    const before = await deliveryPerformanceReport({ zoneId });
+    await makeOrder({ createdAt: at(t0, 60), deliveredAt: at(t0, 100) });
+    const everyone = await deliveryPerformanceReport({ zoneId });
+    assert.equal(everyone.overall.withoutRider, before.overall.withoutRider + 1, 'a delivery with no rider is reported');
+    assert.equal(everyone.overall.deliveries, before.overall.deliveries, 'but belongs to no rider row');
+
     const report = await deliveryPerformanceReport({ zoneId, deliveryPartnerId: rider.id });
     const row = report.riders.find((r) => r.deliveryPartnerId === rider.id);
     assert.equal(row.deliveries, 2);
     assert.equal(row.lateDeliveries, 1);
     assert.equal(row.avgTransitMinutes, 22.5);
+    assert.equal(row.pickupNotRecorded, 0);
     assert.equal(row.avgTotalMinutes, 40);
     assert.equal(row.avgReadyToPickupMinutes, 2);
     assert.equal(row.onlineMinutes, 120);

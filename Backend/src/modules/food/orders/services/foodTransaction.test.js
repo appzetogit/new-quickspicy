@@ -154,3 +154,14 @@ for (const shape of ['mapped', 'raw']) {
         assert.equal(tx.restaurantId, restaurantId);
     });
 }
+
+test('a tip is the rider\'s money: it does not lower our earning', async () => {
+    // 1000 + 30 + 40 + fees as every order here; the only difference is the tip.
+    const plain = await createInitialTransaction(await makeOrder());
+    const tipped = await createInitialTransaction(await makeOrder({
+        tipAmount: 30, riderEarning: 35 + 30, total: Number(plain.total) + 30,
+    }));
+    assert.equal(Number(tipped.riderShare), Number(plain.riderShare) + 30);
+    assert.equal(Number(tipped.platformNetProfit), Number(plain.platformNetProfit));
+    assert.equal(Number(tipped.restaurantShare), Number(plain.restaurantShare));
+});

@@ -65,8 +65,8 @@ export default function DeliveryPerformanceReport() {
   const o = data.overall
 
   const exportCsv = () => {
-    const head = ["Rider", "Phone", "Zone", "Deliveries", "Accept to pickup (min)", "Ready to pickup (min)", "Transit (min)", "Placed to delivered (min)", "Late", "Late %", "Online (min)", "Busy (min)", "Utilisation %", "Online days", "Deliveries / online hour"]
-    const lines = [head, ...data.riders.map((r) => [r.name, r.phone, r.zoneName, r.deliveries, r.avgAcceptToPickupMinutes, r.avgReadyToPickupMinutes, r.avgTransitMinutes, r.avgTotalMinutes, r.lateDeliveries, r.latePercent, r.onlineMinutes, r.busyMinutes, r.utilisationPercent, r.onlineDays, r.deliveriesPerOnlineHour])]
+    const head = ["Rider", "Phone", "Zone", "Deliveries", "Accept to pickup (min)", "Ready to pickup (min)", "Transit (min)", "Pickup time not recorded", "Placed to delivered (min)", "Late", "Late %", "Online (min)", "Busy (min)", "Utilisation %", "Online days", "Deliveries / online hour"]
+    const lines = [head, ...data.riders.map((r) => [r.name, r.phone, r.zoneName, r.deliveries, r.avgAcceptToPickupMinutes, r.avgReadyToPickupMinutes, r.avgTransitMinutes, r.pickupNotRecorded, r.avgTotalMinutes, r.lateDeliveries, r.latePercent, r.onlineMinutes, r.busyMinutes, r.utilisationPercent, r.onlineDays, r.deliveriesPerOnlineHour])]
     const a = document.createElement("a")
     a.href = URL.createObjectURL(new Blob([lines.map((l) => l.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }))
     a.download = `delivery-performance-${from || "start"}-to-${to || "today"}.csv`
@@ -77,7 +77,7 @@ export default function DeliveryPerformanceReport() {
   const cards = o ? [
     { label: "Deliveries", value: o.deliveries.toLocaleString("en-IN"), sub: `${o.riders} riders delivered` },
     { label: "Accept → pickup", value: mins(o.avgAcceptToPickupMinutes), sub: `Ready → pickup ${mins(o.avgReadyToPickupMinutes)}` },
-    { label: "Transit (pickup → delivered)", value: mins(o.avgTransitMinutes) },
+    { label: "Transit (pickup → delivered)", value: mins(o.avgTransitMinutes), sub: o.pickupNotRecorded ? `Pickup time not recorded for ${o.pickupNotRecorded} of ${o.deliveries}` : "" },
     { label: "Placed → delivered", value: mins(o.avgTotalMinutes), sub: o.scheduledExcluded ? `${o.scheduledExcluded} scheduled left out` : "" },
     { label: "Late deliveries", value: o.lateDeliveries.toLocaleString("en-IN"), sub: o.latePercent == null ? "" : `${o.latePercent}% of timed orders` },
     { label: "Utilisation", value: pct(o.utilisationPercent), sub: `${hours(o.busyMinutes)} busy of ${hours(o.onlineMinutes)} online` },
@@ -138,6 +138,8 @@ export default function DeliveryPerformanceReport() {
               ))}
             </div>
 
+            {o?.withoutRider > 0 && <p className="mb-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">{o.withoutRider.toLocaleString("en-IN")} delivered {o.withoutRider === 1 ? "order has" : "orders have"} no rider assigned, so {o.withoutRider === 1 ? "it is" : "they are"} not counted here. Assign the rider to the order for it to show in this report.</p>}
+
             {data.truncated && <p className="mb-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">Only the most recent 20,000 deliveries were read. Narrow the dates for exact figures.</p>}
 
             <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-x-auto mb-3">
@@ -166,7 +168,7 @@ export default function DeliveryPerformanceReport() {
                         <td className="px-3 py-2 text-right font-semibold">{r.deliveries}</td>
                         <td className="px-3 py-2 text-right">{mins(r.avgAcceptToPickupMinutes)}</td>
                         <td className="px-3 py-2 text-right">{mins(r.avgReadyToPickupMinutes)}</td>
-                        <td className="px-3 py-2 text-right">{mins(r.avgTransitMinutes)}</td>
+                        <td className="px-3 py-2 text-right">{mins(r.avgTransitMinutes)}{r.pickupNotRecorded ? <div className="text-slate-500">{r.pickupNotRecorded === r.deliveries ? "pickup not recorded" : `${r.pickupNotRecorded} not recorded`}</div> : null}</td>
                         <td className="px-3 py-2 text-right">{mins(r.avgTotalMinutes)}</td>
                         <td className="px-3 py-2 text-right">{r.lateDeliveries}{r.latePercent != null ? <span className="text-slate-500"> ({r.latePercent}%)</span> : null}</td>
                         <td className="px-3 py-2 text-right">{hours(r.onlineMinutes)}<div className="text-slate-500">{r.onlineDays} day{r.onlineDays === 1 ? "" : "s"}</div></td>

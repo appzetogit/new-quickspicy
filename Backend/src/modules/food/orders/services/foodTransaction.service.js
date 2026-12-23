@@ -234,6 +234,8 @@ export async function createInitialTransaction(order) {
 
   const totalCustomerPaid = Number(order.total) || 0;
   const riderShare = Number(order.riderEarning) || 0;
+  // Part of riderShare, and paid by the customer on top of the fees.
+  const tipAmount = Number(order.tipAmount) || 0;
 
   // Prefer the commission already computed and stored on the order (source of truth
   // for this order); fall back to the rule snapshot for older orders.
@@ -255,7 +257,10 @@ export async function createInitialTransaction(order) {
   const priceMarkupAmount = priceMarkupOf(order);
   let restaurantNet = subtotal - priceMarkupAmount + packagingFee - restaurantCommission;
   let platformNetProfit =
-    platformFee + deliveryFee + deliveryFeeGst + restaurantCommission - riderShare + priceMarkupAmount;
+    platformFee + deliveryFee + deliveryFeeGst + restaurantCommission + priceMarkupAmount
+    // Net of the tip: it goes from the customer to the rider, so it is neither
+    // our income nor our cost.
+    - (riderShare - tipAmount);
   let adminDiscountShare = 0;
   let restaurantDiscountShare = 0;
   let discountAdminBearPercentage = 0;

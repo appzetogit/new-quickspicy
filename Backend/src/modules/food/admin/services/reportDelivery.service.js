@@ -84,6 +84,21 @@ const resolveRange = (q, now) => {
     return { start, end, explicit: Boolean(r.gte || r.lte) };
 };
 
+/**
+ * When the rider really picked the order up, or null when nobody recorded it.
+ *
+ * An order closed by an admin in one click gets its pickup stamped together
+ * with its delivery. That is not a pickup time: read as one it showed a transit
+ * of 0 minutes and put the whole trip into accept -> pickup.
+ */
+const MIN_REAL_TRANSIT_MS = MIN;
+export const recordedPickupAt = (o) => {
+    if (!o.pickedUpAt) return null;
+    const picked = new Date(o.pickedUpAt).getTime();
+    if (o.deliveredAt && new Date(o.deliveredAt).getTime() - picked < MIN_REAL_TRANSIT_MS) return null;
+    return picked;
+};
+
 /** Per-order timings, all in minutes; null where a timestamp is missing. */
 export const orderTimings = (o, { lateAfterMinutes = null } = {}) => {
     const hist = o.statusHistory || [];
@@ -93,13 +108,13 @@ export const orderTimings = (o, { lateAfterMinutes = null } = {}) => {
         .sort((a, b) => a - b)[0];
     const acceptedAt = firstAt(['confirmed', 'preparing', 'ready_for_pickup']);
     const readyAt = firstAt(['ready_for_pickup']);
-    const pickedUp = o.pickedUpAt ? new Date(o.pickedUpAt).getTime() : null;
+    const pickedUp = recordedPickupAt(o);
 
     const acceptToPickup = acceptedAt && pickedUp ? Math.max(0, (pickedUp - acceptedAt) / MIN) : null;
     // A restaurant that marks ready after the rider has already left did not
     // make the rider wait: count that as 0 rather than a negative.
     const readyToPickup = readyAt && pickedUp ? Math.max(0, (pickedUp - readyAt) / MIN) : null;
-    const transit = minutesBetween(o.pickedUpAt, o.deliveredAt);
+    const transit = minutesBetween(pickedUp, o.deliveredAt);
     const scheduled = Boolean(o.scheduledAt);
     const total = scheduled ? null : minutesBetween(o.createdAt, o.deliveredAt);
     const promised = lateAfterMinutes ?? promisedMinutes(o.restaurant) ?? DEFAULT_LATE_AFTER_MINUTES;
@@ -115,6 +130,8 @@ const summarise = (timings) => {
         avgAcceptToPickupMinutes: avg(timings.map((t) => t.acceptToPickup)),
         avgReadyToPickupMinutes: avg(timings.map((t) => t.readyToPickup)),
         avgTransitMinutes: avg(timings.map((t) => t.transit)),
+        // Deliveries the pickup and transit averages cannot include.
+        pickupNotRecorded: timings.filter((t) => t.transit == null).length,
         avgTotalMinutes: avg(timings.map((t) => t.total)),
         lateDeliveries: late,
         latePercent: judged.length ? round1((late / judged.length) * 100) : null,
@@ -156,6 +173,17 @@ export async function deliveryPerformanceReport(q = {}) {
         },
     });
 
+    // Delivered with no rider of ours on the order: closed by an admin, or
+    // carried by an outside rider. Told to the reader, since the rows leave them out.
+    const withoutRider = riderId ? 0 : await prisma.foodOrder.count({
+        where: {
+            orderStatus: 'delivered',
+            deliveredAt: { gte: start, lte: end },
+            dispatchDeliveryPartnerId: null,
+            ...(zoneId ? { zoneId } : {}),
+        },
+    });
+
     const byRider = new Map();
     const allTimings = [];
     for (const o of orders) {
@@ -163,7 +191,7 @@ export async function deliveryPerformanceReport(q = {}) {
         allTimings.push(t);
         const row = byRider.get(o.dispatchDeliveryPartnerId) || { timings: [], busy: [] };
         row.timings.push(t);
-        const from = o.dispatchAcceptedAt || o.pickedUpAt;
+        const from = o.dispatchAcceptedAt || recordedPickupAt(o);
         if (from && o.deliveredAt) row.busy.push([new Date(from).getTime(), new Date(o.deliveredAt).getTime()]);
         byRider.set(o.dispatchDeliveryPartnerId, row);
     }
@@ -241,6 +269,7 @@ export async function deliveryPerformanceReport(q = {}) {
         range: { from: start, to: end, defaulted: !explicit },
         overall: {
             ...summarise(allTimings),
+            withoutRider,
             riders: riders.filter((r) => r.deliveries > 0).length,
             ridersOnline: riders.filter((r) => r.onlineMinutes > 0).length,
             onlineMinutes: Math.round(onlineTotal / MIN),
@@ -252,7 +281,7 @@ export async function deliveryPerformanceReport(q = {}) {
         definitions: {
             acceptToPickup: 'Restaurant accepted (first confirmed/preparing in status history) to rider picked up.',
             readyToPickup: 'Restaurant marked ready to rider picked up (0 when marked ready after pickup).',
-            transit: 'Picked up to delivered.',
+            transit: 'Picked up to delivered. Shown as — when no pickup time was recorded, for example when an admin marks the order delivered.',
             total: 'Order placed to delivered. Scheduled orders are left out.',
             late: lateAfterMinutes
                 ? `Placed to delivered took longer than ${lateAfterMinutes} minutes.`
