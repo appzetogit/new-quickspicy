@@ -2,6 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import {
     addDays, createdAtIn, fromPaise, istDayOf, num, resolveDayWindow, resolveZoneFilter, toPaise,
 } from './reportDays.js';
+import { ONLINE_METHODS, onlinePartOf } from './reportOnlinePayments.service.js';
 import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
 
 /**
@@ -21,6 +22,8 @@ import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
  *   admin earning      = platformNetProfit
  *   rider earning      = riderShare
  *   order value        = totalCustomerPaid, or total when that is 0
+ *   how it was paid    = online (gateway or payment QR) + wallet + COD, which
+ *                        always add up to the order value
  *   GST                = taxAmount, or tax when that is 0
  *   platform fee       = platformFee, or the gap in the pricing equation
  *
@@ -36,7 +39,7 @@ const CANCELLED_STATUSES = ['cancelled_by_user', 'cancelled_by_restaurant', 'can
 
 /** The money fields of a day, in paise while summing. */
 const MONEY_FIELDS = [
-    'itemTotal', 'grossOrderValue', 'restaurantAmount', 'restaurantPaid', 'restaurantBalance',
+    'itemTotal', 'grossOrderValue', 'onlinePayments', 'codPayments', 'walletPayments', 'restaurantAmount', 'restaurantPaid', 'restaurantBalance',
     'platformCommission', 'adminEarning',
     'riderEarning', 'deliveryCharges', 'platformFee', 'gst', 'discounts', 'refunds', 'cancelledValue',
 ];
@@ -56,6 +59,22 @@ const platformFeeOf = (tx) => {
         - num(tx.deliveryFee) - num(tx.tax) + num(tx.discount));
 };
 
+/**
+ * How a delivered order was paid, in paise. Wallet money is kept apart: it was
+ * collected (or given) earlier, so it is neither that day's online payments nor
+ * its cash. What is not online or wallet was paid in cash.
+ */
+export function paymentSplit(tx) {
+    const total = toPaise(num(tx.totalCustomerPaid) || num(tx.total));
+    const order = tx.order || {};
+    if (order.paymentMethod === 'wallet') return { online: 0, wallet: total, cod: 0 };
+    const wallet = Math.min(total, toPaise(order.walletAmount));
+    const online = ONLINE_METHODS.includes(order.paymentMethod)
+        ? Math.min(total - wallet, toPaise(onlinePartOf({ ...order, total: total / 100 })))
+        : 0;
+    return { online, wallet, cod: total - wallet - online };
+}
+
 /** One money record's contribution to its day (paise). Exported for tests. */
 export function addToDay(day, tx) {
     const status = tx.order?.orderStatus;
@@ -69,6 +88,10 @@ export function addToDay(day, tx) {
     day.deliveredOrders += 1;
     day.itemTotal += toPaise(tx.subtotal);
     day.grossOrderValue += orderAmount;
+    const paid = paymentSplit(tx);
+    day.onlinePayments += paid.online;
+    day.codPayments += paid.cod;
+    day.walletPayments += paid.wallet;
     day.restaurantAmount += toPaise(tx.restaurantShare);
     day[tx.isRestaurantSettled ? 'restaurantPaid' : 'restaurantBalance'] += toPaise(tx.restaurantShare);
     day.platformCommission += toPaise(tx.commissionAmount);
@@ -208,7 +231,12 @@ export async function getEodReport(query = {}) {
             subtotal: true, packagingFee: true, deliveryFee: true, tax: true, taxAmount: true,
             platformFee: true, discount: true, total: true, totalCustomerPaid: true,
             restaurantShare: true, isRestaurantSettled: true, commissionAmount: true, riderShare: true, platformNetProfit: true,
-            order: { select: { orderStatus: true, refundAmount: true, zoneId: true } },
+            order: {
+                select: {
+                    orderStatus: true, refundAmount: true, zoneId: true,
+                    paymentMethod: true, walletAmount: true, onlineAmount: true,
+                },
+            },
             restaurant: { select: { zoneId: true } },
         },
     });

@@ -5,7 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { recordTransaction } from '../../../../core/payments/transaction.service.js';
-import { buildEodRows, buildEodZoneRows, buildEodZoneTotals, getEodReport } from './reportEod.service.js';
+import { buildEodRows, buildEodZoneRows, buildEodZoneTotals, getEodReport, paymentSplit } from './reportEod.service.js';
 import { foldWalletGroups, getCustomerWalletReport } from './reportCustomerWallet.service.js';
 import { getOnlinePaymentsReport, onlinePartOf } from './reportOnlinePayments.service.js';
 import { resolveDayWindow } from './reportDays.js';
@@ -158,6 +158,16 @@ test('EOD zone rows: a row per day per branch, small zones under their main zone
     assert.equal(rows[0].grossOrderValue + rows[1].grossOrderValue, day.grossOrderValue);
 });
 
+test('EOD: how an order was paid always adds up to its value', () => {
+    const split = (order, total = 500) => paymentSplit({ total, totalCustomerPaid: total, order });
+    assert.deepEqual(split({ paymentMethod: 'cash' }), { online: 0, wallet: 0, cod: 50000 });
+    assert.deepEqual(split({ paymentMethod: 'razorpay', onlineAmount: 500 }), { online: 50000, wallet: 0, cod: 0 });
+    assert.deepEqual(split({ paymentMethod: 'razorpay', onlineAmount: 0 }), { online: 50000, wallet: 0, cod: 0 }, 'old orders kept no online amount');
+    assert.deepEqual(split({ paymentMethod: 'razorpay_qr' }), { online: 50000, wallet: 0, cod: 0 }, 'QR at the door');
+    assert.deepEqual(split({ paymentMethod: 'razorpay', walletAmount: 120, onlineAmount: 380 }), { online: 38000, wallet: 12000, cod: 0 });
+    assert.deepEqual(split({ paymentMethod: 'wallet', walletAmount: 500 }), { online: 0, wallet: 50000, cod: 0 });
+});
+
 test('wallet groups split cashback and bonus out of top-ups', () => {
     const byUser = foldWalletGroups([
         { entityId: 'u1', type: 'credit', category: 'wallet_topup', _sum: { amount: '300' }, _count: { _all: 3 } },
@@ -266,4 +276,21 @@ test('online payments: Razorpay and QR orders that were paid, at their online pa
 
     const dash = await getDashboardStats({ from: DAY, to: DAY, zoneId });
     assert.equal(dash.onlinePayments.total, 1080, 'the dashboard tile agrees with the screen');
+});
+
+// Last: the tests above count the orders of this day.
+test('EOD report: online and COD per branch and in total', async () => {
+    const before = await getEodReport({ fromDate: DAY, toDate: DAY, zoneId });
+    await makeOrder({ method: 'razorpay', total: 500, wallet: 120, online: 380 });
+    await makeOrder({ total: 500 });
+    const { totals, rows } = await getEodReport({ fromDate: DAY, toDate: DAY, zoneId });
+    assert.equal(totals.onlinePayments - before.totals.onlinePayments, 380);
+    assert.equal(totals.walletPayments - before.totals.walletPayments, 120);
+    assert.equal(totals.codPayments - before.totals.codPayments, 500);
+    assert.equal(totals.onlinePayments + totals.walletPayments + totals.codPayments, totals.grossOrderValue);
+    assert.equal(rows[0].codPayments, totals.codPayments);
+    const all = await getEodReport({ fromDate: DAY, toDate: DAY });
+    const branch = all.zoneTotals.find((r) => r.zoneId === zoneId);
+    assert.equal(branch.onlinePayments, totals.onlinePayments);
+    assert.equal(branch.codPayments, totals.codPayments);
 });
