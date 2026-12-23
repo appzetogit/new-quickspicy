@@ -3,6 +3,7 @@ import { toFoodTypeColumn, fromFoodTypeColumn } from '../../shared/foodType.util
 import { dropMenuCache } from '../../shared/menuCache.util.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { mustTryUpdate } from '../../shared/mustTry.util.js';
 import { normalizeFoodImages, normalizeFoodVideo } from './foodImages.util.js';
 import {
     extractRawFoodVariants,
@@ -62,6 +63,7 @@ const serializeFood = (f, restaurantName) => ({
     commission: serializeItemCommission(f.commissionRule),
     foodType: fromFoodTypeColumn(f.foodType),
     isAvailable: f.isAvailable !== false,
+    isMustTry: f.isMustTry === true,
     preparationTime: f.preparationTime || '',
     approvalStatus: f.approvalStatus || 'approved',
     createdAt: f.createdAt,
@@ -356,6 +358,8 @@ export async function updateFood(id, body = {}) {
     const data = {};
     if (body.name !== undefined) data.name = String(body.name || '').trim();
     if (body.description !== undefined) data.description = String(body.description || '').trim();
+    const mustTry = await mustTryUpdate(body, existing.restaurantId, existing.id);
+    if (mustTry !== undefined) data.isMustTry = mustTry;
 
     const targetFoodType =
         body.foodType !== undefined

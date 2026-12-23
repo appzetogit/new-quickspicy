@@ -6,6 +6,7 @@ import {
 } from '../../shared/foodType.util.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { mustTryUpdate } from '../../shared/mustTry.util.js';
 import { toMenuPrice } from '../validators/restaurant.validator.js';
 import { normalizeFoodImages, normalizeFoodVideo } from '../../admin/services/foodImages.util.js';
 import {
@@ -291,6 +292,7 @@ export async function createRestaurantFood(restaurantId, body = {}) {
             foodType: toFoodTypeColumn(foodType),
             isAvailable: body.isAvailable !== false,
             isRecommended: body.isRecommended === true,
+            isMustTry: (await mustTryUpdate(body, context.restaurantId)) === true,
             preparationTime: toStr(body.preparationTime),
             approvalStatus: 'pending',
             requestedAt: new Date(),
@@ -344,6 +346,8 @@ export async function updateRestaurantFood(restaurantId, foodId, body = {}) {
     Object.assign(update, buildAvailabilityUpdate(body));
     if (body.preparationTime !== undefined) update.preparationTime = toStr(body.preparationTime);
     if (body.isRecommended !== undefined) update.isRecommended = body.isRecommended === true;
+    const mustTry = await mustTryUpdate(body, context.restaurantId, existing.id);
+    if (mustTry !== undefined) update.isMustTry = mustTry;
 
     const targetFoodType =
         body.foodType !== undefined

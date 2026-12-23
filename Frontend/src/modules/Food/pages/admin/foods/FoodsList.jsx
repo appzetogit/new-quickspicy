@@ -247,6 +247,33 @@ export default function FoodsList() {
     }
   }
 
+  // Row-level "Must Try" star: the dishes the customer app shows in the Must
+  // Try strip on this restaurant's card. The server allows 5 per restaurant
+  // and says so when a sixth is tried; that message is shown as is.
+  const [mustTryTogglingIds, setMustTryTogglingIds] = useState(() => new Set())
+  const handleToggleMustTry = async (food) => {
+    if (!ensureActionAccess("edit")) return
+    const foodId = food?._id || food?.id
+    if (!foodId || mustTryTogglingIds.has(food.id)) return
+    const next = food.isMustTry !== true
+    const apply = (value) => setFoods((prev) => prev.map((f) => (f.id === food.id ? { ...f, isMustTry: value } : f)))
+    setMustTryTogglingIds((prev) => new Set(prev).add(food.id))
+    apply(next)
+    try {
+      await adminAPI.updateFood(foodId, { isMustTry: next })
+      toast.success(next ? `${food.name} added to Must Try` : `${food.name} removed from Must Try`)
+    } catch (error) {
+      apply(!next)
+      toast.error(error?.response?.data?.message || "Failed to update Must Try")
+    } finally {
+      setMustTryTogglingIds((prev) => {
+        const copy = new Set(prev)
+        copy.delete(food.id)
+        return copy
+      })
+    }
+  }
+
   const withImageVersion = (url) => {
     if (!url || typeof url !== "string") return FOOD_FALLBACK_IMAGE
     // A signed S3 link covers every query parameter, so appending one breaks
@@ -329,6 +356,7 @@ export default function FoodsList() {
             description: f.description || "",
             preparationTime: f.preparationTime || "",
             isAvailable: f.isAvailable !== false,
+            isMustTry: f.isMustTry === true,
             createdAt: f.createdAt,
             updatedAt: f.updatedAt,
           }))
@@ -1068,6 +1096,12 @@ export default function FoodsList() {
                 <th className="px-6 py-4 text-center text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   In stock
                 </th>
+                <th
+                  className="px-6 py-4 text-center text-[10px] font-bold text-slate-700 uppercase tracking-wider"
+                  title="Shown in the Must Try strip on the restaurant's card in the app (up to 5 per restaurant)"
+                >
+                  Must Try
+                </th>
                 <th className="px-6 py-4 text-center text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   Action
                 </th>
@@ -1076,7 +1110,7 @@ export default function FoodsList() {
             <tbody className="bg-white divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={isRestaurantSelected ? 8 : 7} className="px-6 py-20 text-center">
+                  <td colSpan={isRestaurantSelected ? 9 : 8} className="px-6 py-20 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <Loader2 className="w-8 h-8 animate-spin text-blue-600 mb-2" />
                       <p className="text-sm text-slate-500">Loading foods...</p>
@@ -1085,7 +1119,7 @@ export default function FoodsList() {
                 </tr>
               ) : foods.length === 0 ? (
                 <tr>
-                  <td colSpan={isRestaurantSelected ? 8 : 7} className="px-6 py-20 text-center">
+                  <td colSpan={isRestaurantSelected ? 9 : 8} className="px-6 py-20 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <p className="text-lg font-semibold text-slate-700 mb-1">No Data Found</p>
                       <p className="text-sm text-slate-500">No food items match your search or restaurant filter</p>
@@ -1165,6 +1199,20 @@ export default function FoodsList() {
                           <span className="text-[10px] font-semibold text-rose-600">Out of stock</span>
                         )}
                       </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-center">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={food.isMustTry === true}
+                        aria-label={`${food.name} Must Try`}
+                        title={food.isMustTry ? "Must Try (click to remove)" : "Click to add to Must Try"}
+                        onClick={() => handleToggleMustTry(food)}
+                        disabled={mustTryTogglingIds.has(food.id)}
+                        className={`text-xl leading-none disabled:opacity-60 ${food.isMustTry ? "text-amber-500" : "text-slate-300 hover:text-amber-400"}`}
+                      >
+                        {food.isMustTry ? "★" : "☆"}
+                      </button>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-center">
                       <div className="flex items-center justify-center gap-2">
