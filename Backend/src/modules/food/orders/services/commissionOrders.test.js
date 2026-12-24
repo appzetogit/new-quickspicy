@@ -16,7 +16,7 @@ import { createOrder } from './order.service.js';
  * in both modes. Every rate is changed between orders with no wait: a saved
  * rate must be the next order's rate.
  */
-const HERE = testPatch(61);
+const HERE = testPatch(29);
 const tag = uniqueTag('Comm');
 let zone; let restaurant; let user; let biryani; let naan;
 const ADDRESS = {
