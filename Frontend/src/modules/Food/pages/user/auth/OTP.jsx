@@ -166,7 +166,12 @@ export default function OTP() {
       let fcmToken = null;
       let platform = "web";
       try {
-        const resolved = await resolveDeviceFcmToken("user", { allowPrompt: true });
+        // Never hold the login for an unanswered notification prompt; the
+        // registration after login picks the token up if it is allowed later.
+        const resolved = await Promise.race([
+          resolveDeviceFcmToken("user", { allowPrompt: true }),
+          new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+        ]);
         fcmToken = resolved?.token || null;
         platform = resolved?.platform || "web";
       } catch (e) {
@@ -210,7 +215,7 @@ export default function OTP() {
       setUserAuthData("user", accessToken, user, refreshToken)
       window.dispatchEvent(new Event("userAuthChanged"))
       // Force sync after login (bypass throttle / recover after logout).
-      await registerWebPushForCurrentModule("/food/user", { force: true }).catch(() => {})
+      void registerWebPushForCurrentModule("/food/user", { force: true }).catch(() => {})
       setSuccess(true)
       setTimeout(() => navigate("/food/user"), 600)
     } catch (err) {
@@ -255,7 +260,7 @@ export default function OTP() {
       sessionStorage.removeItem("userAuthData")
       setUserAuthData("user", accessToken, { ...user, name: normalizedName }, refreshToken)
       window.dispatchEvent(new Event("userAuthChanged"))
-      await registerWebPushForCurrentModule("/food/user", { force: true }).catch(() => {})
+      void registerWebPushForCurrentModule("/food/user", { force: true }).catch(() => {})
       setSuccess(true)
       setTimeout(() => navigate("/food/user"), 600)
     } catch (err) {

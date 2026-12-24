@@ -43,6 +43,7 @@ let seq = 0;
 const order = (userId, orderStatus = 'delivered', extra = {}) => prisma.foodOrder.create({
     data: {
         userId, restaurantId: restaurant.id, zoneId: zone.id, orderStatus, paymentMethod: 'cash', paymentStatus: 'paid',
+        addrStreet: '1 Road', addrCity: 'Indore', addrState: 'MP',
         subtotal: 200, total: 200, deliveredAt: orderStatus === 'delivered' ? new Date(Date.now() - 1000000 + (seq += 1000)) : null, ...extra,
     },
 });
