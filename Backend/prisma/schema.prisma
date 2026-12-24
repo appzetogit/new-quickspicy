@@ -1108,6 +1108,7 @@ model FoodDeliveryPartner {
   bonusTransactions DeliveryBonusTransaction[]
   earningAddonRuns  FoodEarningAddonHistory[]
   sessions          FoodDeliveryPartnerSession[]
+  dutyPhotos        FoodRiderDutyPhoto[]
 
   @@index([referralCode])
   @@index([referredById])
@@ -1931,6 +1932,9 @@ model FoodSettings {
   /// How near a rider must be to tap "Reached restaurant" / "Reached customer".
   restaurantArrivalMeters   Int       @default(50)
   customerArrivalMeters     Int       @default(50)
+  /// The rider's daily photo when going online: off, optional or mandatory.
+  riderPhotoMode            String    @default("off") @db.VarChar(10)
+  riderPhotoKeepDays        Int       @default(90)
   updatedByRole             String?
   updatedByAdminId          String?   @db.VarChar(24)
   updatedAtBy               DateTime?
@@ -3053,12 +3057,35 @@ model FoodDeliveryPartnerSession {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  deliveryPartner FoodDeliveryPartner @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  deliveryPartner FoodDeliveryPartner  @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  photos          FoodRiderDutyPhoto[]
 
   @@index([deliveryPartnerId, wentOnlineAt(sort: Desc)])
   /// Finding the open session for a rider, and for the reaper sweep.
   @@index([deliveryPartnerId, wentOfflineAt])
   @@map("food_delivery_partner_sessions")
+}
+
+/// The live photo a rider takes when going online; see riderDutyPhoto.service.js.
+model FoodRiderDutyPhoto {
+  id String @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
+
+  deliveryPartnerId String   @db.VarChar(24)
+  /// The shift it was taken for; null until the rider goes online.
+  sessionId         String?  @db.VarChar(24)
+  /// Path inside the private folder, never a public link.
+  file              String   @db.VarChar(200)
+  takenAt           DateTime @default(now())
+  lat               Float?
+  lng               Float?
+
+  deliveryPartner FoodDeliveryPartner         @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  session         FoodDeliveryPartnerSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryPartnerId, takenAt(sort: Desc)])
+  @@index([sessionId])
+  @@index([takenAt])
+  @@map("food_rider_duty_photos")
 }
 
 model FoodDeliveryCashLimit {

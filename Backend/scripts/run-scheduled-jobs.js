@@ -176,6 +176,13 @@ const start = async () => {
             } catch (err) {
                 logger.error(`Funnel cleanup error: ${err.message}`);
             }
+            try {
+                const { cleanupOldDutyPhotos } = await import('../src/modules/food/delivery/services/riderDutyPhoto.service.js');
+                const removed = await cleanupOldDutyPhotos();
+                if (removed) logger.info(`Rider photo cleanup: ${removed} removed`);
+            } catch (err) {
+                logger.error(`Rider photo cleanup error: ${err.message}`);
+            }
         };
 
         await runExpire();

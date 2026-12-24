@@ -8,6 +8,7 @@ import { logger } from '../../../../utils/logger.js';
 import { collectDynamicRegistration } from './driverRegistrationField.service.js';
 import { saveRiderActiveOrdersPosition } from './riderPosition.service.js';
 import { toFix } from './riderFix.js';
+import { assertDutyPhotoTaken, linkDutyPhotoToSession, removeRiderDutyPhotos } from './riderDutyPhoto.service.js';
 import { TERMINAL_ORDER_STATUSES } from '../../orders/services/order.helpers.js';
 import { offerPeriod, offerTargets, grantKey, targetMet, riderTargeted, normalizeRecurrence } from '../../shared/incentiveRules.js';
 import { onlineMinutesInWindow, riderOfferZones } from '../../admin/services/adminEarningAddon.service.js';
@@ -565,6 +566,7 @@ export const updateDeliveryAvailability = async (userId, payload) => {
     // transition -- otherwise the log would be one row per ping.
     const wasOnline = partner.availabilityStatus === 'online';
     const isOnline = validStatus === 'online';
+    if (!wasOnline && isOnline) await assertDutyPhotoTaken(partner.id);
 
     // The heartbeat's position also goes on the orders the rider is carrying.
     if (hasFix) {
@@ -580,7 +582,7 @@ export const updateDeliveryAvailability = async (userId, payload) => {
             // died) close it before opening the next, so a rider never has two
             // open sessions and duty hours cannot double-count.
             await closeOpenSessions(tx, partner.id, { bySystem: true });
-            await tx.foodDeliveryPartnerSession.create({
+            const session = await tx.foodDeliveryPartnerSession.create({
                 data: {
                     deliveryPartnerId: partner.id,
                     wentOnlineAt: new Date(),
@@ -588,6 +590,7 @@ export const updateDeliveryAvailability = async (userId, payload) => {
                     onlineLng: hasFix ? lng : null,
                 },
             });
+            await linkDutyPhotoToSession(tx, partner.id, session.id);
         } else if (wasOnline && !isOnline) {
             await closeOpenSessions(tx, partner.id, {
                 bySystem: false,

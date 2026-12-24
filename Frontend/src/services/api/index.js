@@ -1579,6 +1579,9 @@ export const adminAPI = {
       { contextModule: "admin" },
     ),
   /** A rider's shift history: when they went online and offline. */
+  /** A rider's going-online photo, as a file: it has no public link. */
+  getRiderDutyPhoto: (photoId) =>
+    apiClient.get(`/food/admin/delivery/duty-photos/${String(photoId)}`, { contextModule: "admin", responseType: "blob" }),
   getDeliveryPartnerSessions: (id, params = {}) =>
     apiClient.get(`/food/admin/delivery/${String(id)}/sessions`, {
       params: { limit: 50, ...params },

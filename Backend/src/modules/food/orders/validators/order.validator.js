@@ -267,7 +267,9 @@ export function validateDispatchSettingsDto(body) {
         maxRequestsPerRider: z.number().finite().int().optional(),
         retryIntervalSeconds: z.number().finite().int().nullable().optional(),
         restaurantArrivalMeters: z.number().finite().int().optional(),
-        customerArrivalMeters: z.number().finite().int().optional()
+        customerArrivalMeters: z.number().finite().int().optional(),
+        riderPhotoMode: z.string().optional(),
+        riderPhotoKeepDays: z.number().finite().int().optional()
     });
     const result = schema.safeParse(body);
     if (!result.success) {

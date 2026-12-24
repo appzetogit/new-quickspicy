@@ -6,6 +6,7 @@ coverage/
 .DS_Store
 /backups/
 /uploads/
+/uploads-private/
 
 # Service account keys and anything else with a private key in it. The Firebase
 # admin credential lives here; committing it would publish the ability to send

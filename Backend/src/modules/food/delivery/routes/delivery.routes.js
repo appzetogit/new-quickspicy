@@ -67,6 +67,9 @@ router.post('/profile/photo-base64', authMiddleware, requireRoles('DELIVERY_PART
 router.patch('/profile/bank-details', authMiddleware, requireRoles('DELIVERY_PARTNER'), uploadFields, updateDeliveryPartnerBankDetailsController);
 router.delete('/profile/account', authMiddleware, requireRoles('DELIVERY_PARTNER'), deleteDeliveryPartnerAccountController);
 
+// The daily photo before going online (multipart, file field "photo").
+router.get('/duty-photo', authMiddleware, requireRoles('DELIVERY_PARTNER'), riderOps.dutyPhotoStatusController);
+router.post('/duty-photo', authMiddleware, requireRoles('DELIVERY_PARTNER'), uploadRateLimiter, upload.single('photo'), riderOps.saveDutyPhotoController);
 router.patch('/availability', authMiddleware, requireRoles('DELIVERY_PARTNER'), updateAvailabilityController);
 
 router.get('/support-tickets', authMiddleware, requireRoles('DELIVERY_PARTNER'), listSupportTicketsController);

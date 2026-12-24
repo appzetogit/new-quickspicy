@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react"
 import { Clock, Loader2, Radio, AlertTriangle, Search } from "lucide-react"
 import { adminAPI } from "@food/api"
+import DutyPhotoButton from "@food/components/admin/DutyPhotoButton"
 import { toDayInput } from "@food/utils/dayInput"
 
 /**
@@ -237,6 +238,7 @@ export default function DutyLog() {
                   <tr>
                     <Th>Went online</Th>
                     <Th>Went offline</Th>
+                    <Th>Photo</Th>
                     <Th align="right">Duration</Th>
                   </tr>
                 </thead>
@@ -256,6 +258,7 @@ export default function DutyLog() {
                           <span className="text-slate-700">{fmt(session.wentOfflineAt)}</span>
                         )}
                       </td>
+                      <td className="px-4 py-3 whitespace-nowrap"><DutyPhotoButton photo={session.photo} /></td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <span className="text-slate-900">
                           {fmtDuration(session.durationMinutes)}

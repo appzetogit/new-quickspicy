@@ -215,6 +215,7 @@ export const ADMIN_SUBMENU_API_RULES = Object.freeze([
 
     // Delivery.
     rule('/delivery/join-requests', 'delivery_management', 'delivery-partners/join-request'),
+    rule('/delivery/duty-photos', 'delivery_management', 'delivery-partners/duty-log'),
     rule('/delivery/reviews', 'delivery_management', 'delivery-partners/reviews'),
     rule('/delivery/bonus', 'delivery_management', 'delivery-partners/bonus'),
     rule('/delivery/bonus-transactions', 'delivery_management', 'delivery-partners/bonus'),

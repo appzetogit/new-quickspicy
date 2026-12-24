@@ -1,3 +1,4 @@
+import { RIDER_PHOTO_MODES } from '../../delivery/services/riderDutyPhoto.service.js';
 import { prisma } from '../../../../config/prisma.js';
 import { toOrder, orderInclude } from '../order.mapper.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
@@ -149,6 +150,7 @@ const LIMITS = {
   retryIntervalSeconds: [null, 5, 150, 'Retry interval must be 5 to 150 seconds'],
   restaurantArrivalMeters: [50, 10, 5000, 'Restaurant arrival distance must be 10 to 5000 metres'],
   customerArrivalMeters: [50, 10, 5000, 'Customer arrival distance must be 10 to 5000 metres'],
+  riderPhotoKeepDays: [90, 7, 365, 'Rider photos can be kept 7 to 365 days'],
 };
 
 /**
@@ -346,6 +348,7 @@ export async function getDispatchSettings() {
     maxActiveOrdersPerRider: Math.min(MAX_ORDERS_PER_RIDER_CAP, Math.max(1,
       Math.trunc(Number(row?.maxActiveOrdersPerRider)) || 1)),
     ...Object.fromEntries(Object.entries(LIMITS).map(([key, [fallback]]) => [key, row?.[key] ?? fallback])),
+    riderPhotoMode: row?.riderPhotoMode || 'off',
   };
 }
 
@@ -395,6 +398,10 @@ export async function updateDispatchSettings(dispatchMode, adminId, extra = {}) 
     const value = extra[key] === null ? NaN : Number(extra[key]);
     if (!Number.isFinite(value) || value < min || value > max) throw new ValidationError(message);
     data[key] = Math.round(value);
+  }
+  if (extra.riderPhotoMode !== undefined) {
+    if (!RIDER_PHOTO_MODES.includes(extra.riderPhotoMode)) throw new ValidationError('Rider photo must be off, optional or mandatory');
+    data.riderPhotoMode = extra.riderPhotoMode;
   }
   const before = await getDispatchSettings();
   await prisma.foodSettings.upsert({

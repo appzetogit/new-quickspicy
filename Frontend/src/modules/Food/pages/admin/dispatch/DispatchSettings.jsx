@@ -20,7 +20,7 @@ const MANUAL_WARNING = (where) =>
 
 export default function DispatchSettings() {
   const [data, setData] = useState(null)
-  const [form, setForm] = useState({ dispatchMode: "auto", riderAcceptWindowSeconds: 45, manualAcceptWindowSeconds: 120, manualQueueAlertMinutes: 5, maxActiveOrdersPerRider: 1, maxRequestsPerRider: 3, retryIntervalSeconds: "", restaurantArrivalMeters: 50, customerArrivalMeters: 50 })
+  const [form, setForm] = useState({ dispatchMode: "auto", riderAcceptWindowSeconds: 45, manualAcceptWindowSeconds: 120, manualQueueAlertMinutes: 5, maxActiveOrdersPerRider: 1, maxRequestsPerRider: 3, retryIntervalSeconds: "", restaurantArrivalMeters: 50, customerArrivalMeters: 50, riderPhotoMode: "off", riderPhotoKeepDays: 90 })
   const [saving, setSaving] = useState("")
 
   const load = async () => {
@@ -37,6 +37,8 @@ export default function DispatchSettings() {
         retryIntervalSeconds: d.retryIntervalSeconds ?? "",
         restaurantArrivalMeters: d.restaurantArrivalMeters || 50,
         customerArrivalMeters: d.customerArrivalMeters || 50,
+        riderPhotoMode: d.riderPhotoMode || "off",
+        riderPhotoKeepDays: d.riderPhotoKeepDays || 90,
       })
     } catch (e) {
       toast.error(errText(e, "Could not load dispatch settings"))
@@ -60,6 +62,8 @@ export default function DispatchSettings() {
         retryIntervalSeconds: form.retryIntervalSeconds === "" ? null : Number(form.retryIntervalSeconds),
         restaurantArrivalMeters: Number(form.restaurantArrivalMeters),
         customerArrivalMeters: Number(form.customerArrivalMeters),
+        riderPhotoMode: form.riderPhotoMode,
+        riderPhotoKeepDays: Number(form.riderPhotoKeepDays),
       })))
       toast.success("Dispatch settings saved")
     } catch (e) {
@@ -121,6 +125,19 @@ export default function DispatchSettings() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm text-slate-700">
+              Rider photo when going online (once a day)
+              <select
+                value={form.riderPhotoMode}
+                onChange={(e) => setForm((f) => ({ ...f, riderPhotoMode: e.target.value }))}
+                className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="off">Off</option>
+                <option value="optional">Optional</option>
+                <option value="mandatory">Mandatory</option>
+              </select>
+              <span className="block text-xs text-slate-400 mt-1">Mandatory: no photo, no going online. Choose it only after every rider has the app version with the camera screen. Photos are in Deliveryman, Duty Log.</span>
+            </label>
+            <label className="text-sm text-slate-700">
               Rider must accept an automatic offer within (seconds)
               <input
                 type="number"
@@ -171,6 +188,7 @@ export default function DispatchSettings() {
               ["retryIntervalSeconds", "Wait before asking the riders again (seconds)", 5, 150, "Same as the accept time", "Used once every free rider has been asked and none accepted."],
               ["restaurantArrivalMeters", "Rider can tap Reached Restaurant within (metres)", 10, 5000, "", "Checked against the restaurant's map pin by the rider's live GPS."],
               ["customerArrivalMeters", "Rider can tap Reached Customer within (metres)", 10, 5000, "", "Checked against the pin on the customer's address."],
+              ["riderPhotoKeepDays", "Keep rider photos for (days)", 7, 365, "", "Older photos are deleted automatically."],
             ].map(([key, label, min, max, placeholder, help]) => (
               <label key={key} className="text-sm text-slate-700">
                 {label}

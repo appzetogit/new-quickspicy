@@ -117,6 +117,10 @@ export async function deleteOwnAccount(role, accountId) {
         return ok;
     });
     if (!removed) throw new NotFoundError('Account not found');
+    if (role === 'DELIVERY_PARTNER') {
+        const { removeRiderDutyPhotos } = await import('../../modules/food/delivery/services/riderDutyPhoto.service.js');
+        await removeRiderDutyPhotos(id);
+    }
     return { deleted: true };
 }
 

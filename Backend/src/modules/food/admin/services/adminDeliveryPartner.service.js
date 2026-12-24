@@ -1,5 +1,6 @@
 import { panRegex, aadharRegex, drivingLicenseRegex } from '../../delivery/validators/delivery.validator.js';
 import { uploadImageBuffer } from '../../../../services/cloudinary.service.js';
+import { dutyPhotosOfSessions, removeRiderDutyPhotos } from '../../delivery/services/riderDutyPhoto.service.js';
 import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
 import { isId, riderDisplayId, searchTerm } from '../../../../utils/helpers.js';
@@ -494,6 +495,7 @@ export async function getDeliveryPartnerSessions(id, query = {}) {
     ]);
 
     const now = Date.now();
+    const photos = await dutyPhotosOfSessions(rows.map((row) => row.id));
     const sessions = rows.map((row) => ({
         id: row.id,
         wentOnlineAt: row.wentOnlineAt,
@@ -505,6 +507,8 @@ export async function getDeliveryPartnerSessions(id, query = {}) {
             row.durationMinutes ??
             Math.max(0, Math.round((now - new Date(row.wentOnlineAt).getTime()) / 60000)),
         closedBySystem: row.closedBySystem,
+        // The photo taken when going online, or null.
+        photo: photos.get(row.id) || null,
         onlineLocation: row.onlineLat != null ? { lat: row.onlineLat, lng: row.onlineLng } : null,
         offlineLocation: row.offlineLat != null ? { lat: row.offlineLat, lng: row.offlineLng } : null,
     }));
@@ -987,6 +991,7 @@ export async function deleteDeliveryPartnerPermanently(id) {
             prisma.foodRefreshToken.deleteMany({ where: { userId: partnerId } }),
             prisma.foodDeliveryPartnerSession.deleteMany({ where: { deliveryPartnerId: partnerId } }),
         ]);
+        await removeRiderDutyPhotos(partnerId);
         await deleteDeliveryPartnerAccount(partnerId);
     } catch (error) {
         if (error?.code === 'P2003') {

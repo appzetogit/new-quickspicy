@@ -749,6 +749,7 @@ router.get('/delivery/active-orders', adminController.getRiderActiveOrders);
 // Add Deliveryman: an admin-created rider, approved at once.
 router.post('/delivery/partners', upload.any(), createDeliveryPartnerByAdmin);
 router.post('/delivery-partners', upload.any(), createDeliveryPartnerByAdmin);
+router.get('/delivery/duty-photos/:photoId', requireAdminPermission('delivery_management', 'view'), adminController.getRiderDutyPhoto);
 router.get('/delivery/:id/sessions', adminController.getDeliveryPartnerSessions);
 router.get('/delivery/:id', adminController.getDeliveryPartnerById);
 router.patch('/delivery/:id/approve', adminController.approveDeliveryPartner);

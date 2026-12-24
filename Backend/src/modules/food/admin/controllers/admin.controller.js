@@ -3,6 +3,7 @@ import { getOutletTimingsForRestaurant, upsertOutletTimingsForRestaurant } from 
 import { listRestaurantVideos, uploadRestaurantVideos, deleteRestaurantVideo } from '../../restaurant/services/restaurantBanner.service.js';
 import { isId } from '../../../../utils/helpers.js';
 import * as adminService from '../services/admin.service.js';
+import { readRiderDutyPhoto } from '../../delivery/services/riderDutyPhoto.service.js';
 import * as featureSettingsService from '../services/featureSettings.service.js';
 import { validateCategoryListQuery, validateCategoryRejectDto, validateCategoryUpsertDto } from '../validators/category.validator.js';
 import { normalizeOfferCategory, validateCreateOfferDto, validateUpdateOfferCartVisibilityDto } from '../validators/offer.validator.js';
@@ -1607,6 +1608,16 @@ export async function upsertItemCommission(req, res, next) {
     try {
         const data = await adminService.upsertItemCommission(req.params.id, req.params.itemId, req.body || {});
         res.status(200).json({ success: true, message: 'Dish commission updated', data });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/** A rider's going-online photo. Never cached: it is personal data. */
+export async function getRiderDutyPhoto(req, res, next) {
+    try {
+        const { buffer, type } = await readRiderDutyPhoto(req.params.photoId);
+        res.set({ 'Content-Type': type, 'Cache-Control': 'private, no-store' }).send(buffer);
     } catch (error) {
         next(error);
     }

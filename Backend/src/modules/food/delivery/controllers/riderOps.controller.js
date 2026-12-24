@@ -1,4 +1,5 @@
 import { sendResponse } from '../../../../utils/response.js';
+import { getDutyPhotoStatus, saveDutyPhoto } from '../services/riderDutyPhoto.service.js';
 import { reportRunningLate } from '../../orders/services/orderDelay.service.js';
 import { recordChangeOwed, getChangeOwedForRider } from '../../orders/services/changeCredit.service.js';
 import { confirmCompanyUpiPayment } from '../../orders/services/companyCollection.service.js';
@@ -8,6 +9,23 @@ import { confirmCompanyUpiPayment } from '../../orders/services/companyCollectio
  * and confirming a payment made to the company UPI QR.
  * Mounted under /food/delivery/orders/:orderId (DELIVERY_PARTNER only).
  */
+
+/** The rider's daily photo: does the app need it now, and the photo itself. */
+export const dutyPhotoStatusController = async (req, res, next) => {
+    try {
+        return sendResponse(res, 200, 'Photo status', await getDutyPhotoStatus(req.user?.userId));
+    } catch (error) {
+        return next(error);
+    }
+};
+
+export const saveDutyPhotoController = async (req, res, next) => {
+    try {
+        return sendResponse(res, 200, 'Photo saved', await saveDutyPhoto(req.user?.userId, req.file, req.body));
+    } catch (error) {
+        return next(error);
+    }
+};
 
 export async function runningLateController(req, res, next) {
     try {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Clock, Loader2, Radio, AlertTriangle } from "lucide-react"
+import DutyPhotoButton from "@food/components/admin/DutyPhotoButton"
 import { adminAPI } from "@food/api"
 
 /**
@@ -131,6 +132,7 @@ export default function DeliveryDutyLog({ partnerId }) {
                                 <tr key={session.id} className="text-sm">
                                     <td className="px-4 py-2.5 text-slate-900 whitespace-nowrap">
                                         {fmtTime(session.wentOnlineAt)}
+                                        {session.photo && <span className="ml-2"><DutyPhotoButton photo={session.photo} /></span>}
                                     </td>
                                     <td className="px-4 py-2.5 whitespace-nowrap">
                                         {session.isOpen ? (
