@@ -654,6 +654,7 @@ model FoodUser {
   payments      Payment[]
   refunds       Refund[]
   offerUsages   FoodOfferUsage[]
+  offerUnlocks  FoodOfferUnlock[]
   safetyReports FoodSafetyEmergencyReport[]
 
   @@index([referredById])
@@ -1689,6 +1690,7 @@ model FoodOrder {
   refundLegs        FoodOrderRefund[]
   transactions      Transaction[]
   foodTransaction   FoodTransaction?
+  offerUnlocks      FoodOfferUnlock[]
   chatMessages      FoodChatMessage[]
   chatConversations FoodChatConversation[]
   supportTickets    FoodSupportTicket[]
@@ -2563,6 +2565,18 @@ model FoodOffer {
   /// Cannot be used together with another offer.
   isExclusive         Boolean   @default(false)
 
+  /// 1, 2 or 3: only for the customer's first, second or third order; see
+  /// orderStageOffers.service.js. Null = an ordinary coupon.
+  orderStage          Int?
+  /// Days an unlocked second/third-order offer works. Null = until endDate.
+  unlockValidDays     Int?
+  /// Whether a fully refunded order still counts towards the next offer.
+  countRefundedOrders Boolean   @default(false)
+  /// The push and popup when it unlocks; empty = the standard words.
+  unlockTitle         String?   @db.VarChar(120)
+  unlockMessage       String?   @db.VarChar(500)
+  unlockImage         String?   @db.VarChar(1000)
+
   status     OfferStatus @default(active)
   showInCart Boolean     @default(true)
   /// bank | free_delivery | new_user | top_brands | combo, for the app's category chips.
@@ -2577,6 +2591,7 @@ model FoodOffer {
 
   restaurant FoodRestaurant?  @relation(fields: [restaurantId], references: [id])
   usages     FoodOfferUsage[]
+  unlocks    FoodOfferUnlock[]
 
   @@index([restaurantId, createdAt(sort: Desc)])
   @@index([discountType])
@@ -2584,7 +2599,32 @@ model FoodOffer {
   @@index([restaurantScope])
   @@index([status])
   @@index([createdByRole])
+  @@index([orderStage])
   @@map("food_offers")
+}
+
+/// A second- or third-order offer a customer has earned: one row each.
+model FoodOfferUnlock {
+  id String @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
+
+  offerId    String    @db.VarChar(24)
+  userId     String    @db.VarChar(24)
+  stage      Int
+  /// The delivered order that unlocked it.
+  orderId    String?   @db.VarChar(24)
+  unlockedAt DateTime  @default(now())
+  expiresAt  DateTime?
+  notifiedAt DateTime?
+  seenAt     DateTime?
+
+  offer FoodOffer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  user  FoodUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order FoodOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([offerId, userId])
+  @@index([userId])
+  @@index([orderId])
+  @@map("food_offer_unlocks")
 }
 
 model FoodOfferUsage {

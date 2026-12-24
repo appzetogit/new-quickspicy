@@ -8,6 +8,7 @@ import {
     parseClock,
 } from '../../shared/offerRules.js';
 import { categoryKey } from '../../shared/categoryName.util.js';
+import { normalizeBroadcastImage } from '../services/notificationBroadcast.service.js';
 
 /** The app's "Top Coupon Categories" chips filter on this. */
 export const OFFER_CATEGORIES = ['bank', 'free_delivery', 'new_user', 'top_brands', 'combo'];
@@ -77,6 +78,35 @@ const idList = (value, label) => {
     const ids = [...new Set(value.map((id) => String(id || '').trim()).filter(Boolean))];
     if (ids.some((id) => !isId(id))) throw new ValidationError(`Choose valid ${label.toLowerCase()}`);
     return ids;
+};
+
+const shortText = (value, max, label) => {
+    const text = String(value ?? '').trim();
+    if (text.length > max) throw new ValidationError(`${label} can be at most ${max} characters`);
+    return text || null;
+};
+
+/**
+ * The first / second / third order settings. Not sent at all (an older page) =
+ * keep what is saved. The stage decides who may use it, so the customer rules
+ * of an ordinary coupon are cleared, and each customer gets it once.
+ */
+const orderStageFields = (body) => {
+    if (body?.orderStage === undefined) return {};
+    const stage = body.orderStage === null || body.orderStage === '' ? null : Number(body.orderStage);
+    if (stage !== null && ![1, 2, 3].includes(stage)) throw new ValidationError('Order stage must be the first, second or third order');
+    const unlocks = stage > 1;
+    const days = unlocks ? quantityLimit(body.unlockValidDays ?? null, 'Valid for (days)') : null;
+    if (days > 365) throw new ValidationError('Valid for (days) can be at most 365');
+    return {
+        orderStage: stage,
+        unlockValidDays: days,
+        countRefundedOrders: unlocks && body.countRefundedOrders === true,
+        unlockTitle: unlocks ? shortText(body.unlockTitle, 120, 'Message title') : null,
+        unlockMessage: unlocks ? shortText(body.unlockMessage, 500, 'Message') : null,
+        unlockImage: unlocks ? normalizeBroadcastImage(body.unlockImage) || null : null,
+        ...(stage ? { customerScope: 'all', customerIds: [], isFirstOrderOnly: false, newToRestaurantOnly: false, perUserLimit: 1 } : {}),
+    };
 };
 
 const IST = '+05:30';
@@ -273,6 +303,7 @@ export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
         maxQuantityPerDish: quantityLimit(body?.maxQuantityPerDish, 'Max of the same dish'),
         itemIds: body?.itemIds === undefined ? undefined : idList(body.itemIds, 'Dishes'),
         categoryNames: categoryNameList(body?.categoryNames),
+        ...orderStageFields(body),
     };
 };
 

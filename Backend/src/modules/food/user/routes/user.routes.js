@@ -60,7 +60,9 @@ import {
 } from '../controllers/userFavorite.controller.js';
 import {
     getCashbackHistoryController,
-    getRefundHistoryController
+    getOrderRewardsController,
+    getRefundHistoryController,
+    seenOrderRewardController
 } from '../controllers/cashback.controller.js';
 
 const router = express.Router();
@@ -79,6 +81,8 @@ router.post('/wallet/topup/verify', verifyWalletTopupPaymentController);
 
 // Wallet sub-ledgers (both derived from the wallet/order records, no separate store)
 router.get('/cashback', getCashbackHistoryController);
+router.get('/order-rewards', getOrderRewardsController);
+router.post('/order-rewards/:id/seen', seenOrderRewardController);
 router.get('/refunds', getRefundHistoryController);
 
 // Referral stats (Bearer USER)

@@ -176,6 +176,8 @@ export const describeDiscount = (offer) => {
     return `${rupees(value)} OFF`;
 };
 
+const STAGE_CONDITION = { 1: 'first order only', 2: 'after your first order', 3: 'after your second order' };
+
 /** The conditions under the headline, as short phrases. */
 export const describeConditions = (offer) => {
     const parts = [];
@@ -190,7 +192,8 @@ export const describeConditions = (offer) => {
     const days = describeDays(offer?.activeDays);
     if (days) parts.push(days);
     if (offer?.activeFromTime && offer?.activeToTime) parts.push(`${offer.activeFromTime}-${offer.activeToTime}`);
-    if (offer?.newToRestaurantOnly) parts.push('new customers only');
+    if (STAGE_CONDITION[offer?.orderStage]) parts.push(STAGE_CONDITION[offer.orderStage]);
+    else if (offer?.newToRestaurantOnly) parts.push('new customers only');
     else if (normalizeCustomerScope(offer?.customerScope) === 'first_time' || offer?.isFirstOrderOnly) {
         parts.push('first order only');
     }

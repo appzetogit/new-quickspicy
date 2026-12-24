@@ -1,5 +1,6 @@
 import { notifyCustomer } from './customerNotify.service.js';
 import { isManualForOrder } from './manualDispatch.service.js';
+import { unlockOrderStageOffers } from '../../user/services/orderStageOffers.service.js';
 import { prisma } from '../../../../config/prisma.js';
 import { toOrder, toOrders, orderInclude } from '../order.mapper.js';
 import {
@@ -1273,6 +1274,9 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
   import('../../user/services/cashback.service.js')
     .then(({ awardOrderCashback }) => awardOrderCashback(row.id))
     .catch((e) => logger.warn(`cashback award hook failed: ${e?.message || e}`));
+
+  // The offer for the customer's next order, if there is one. Never throws.
+  void unlockOrderStageOffers(row.id);
 
   const ledgerKind =
     payMethod === 'cash' && prevPayStatus === 'cod_pending'

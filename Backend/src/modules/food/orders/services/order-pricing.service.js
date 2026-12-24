@@ -18,6 +18,7 @@ import {
 } from '../../shared/offerRules.js';
 import { getTipSettings } from '../../admin/services/tip.service.js';
 import { assertItemQuantities, loadOrderLimits } from '../../shared/orderLimits.js';
+import { checkOrderStage } from '../../user/services/orderStageOffers.service.js';
 import { MAX_OFFERS_PER_ORDER, requestedCodes } from '../../shared/orderOffers.js';
 import { zoneChain, withMainZones, mainZoneIdOf } from '../../shared/zoneHierarchy.js';
 import { findZoneForPoint } from '../../shared/zone.service.js';
@@ -844,8 +845,12 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
       ? (await prisma.foodZone.findUnique({ where: { id: String(couponZoneId) }, select: { cityId: true } }))?.cityId || null
       : null;
 
-    const verdict = checkOfferEligibility({
-      offer,
+    // An offer for the first, second or third order. Once unlocked it works
+    // until it expires, even if the campaign is switched off meanwhile.
+    const stage = await checkOrderStage(offer, userId, now);
+
+    let verdict = checkOfferEligibility({
+      offer: stage.ok && offer?.orderStage > 1 ? { ...offer, status: "active" } : offer,
       subtotal,
       restaurantId: dto.restaurantId,
       userId: signedIn ? String(userId) : null,
@@ -859,6 +864,7 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
       lines: items,
     });
 
+    if (verdict.ok && !stage.ok) verdict = stage;
     const other = appliedCoupons[0];
     if (verdict.ok && other && (offer.isExclusive || other.exclusive)) {
       const alone = offer.isExclusive ? codeRaw : other.code;

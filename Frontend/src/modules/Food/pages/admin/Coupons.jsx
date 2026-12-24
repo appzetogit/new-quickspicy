@@ -1,12 +1,13 @@
 import usePagedRows from "@food/components/admin/usePagedRows"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { Check, ChevronDown, Search, X } from "lucide-react"
-import { adminAPI } from "@food/api"
+import { adminAPI, uploadAPI } from "@food/api"
+import { resolveMediaUrl } from "@/shared/utils/mediaUrl"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
 
-function StyledSelect({ value, options, onChange, ariaLabel }) {
+function StyledSelect({ value, options, onChange, ariaLabel, disabled = false }) {
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef(null)
   const selectedOption = options.find((option) => option.value === value) || options[0]
@@ -32,6 +33,7 @@ function StyledSelect({ value, options, onChange, ariaLabel }) {
     <div ref={rootRef} className="relative">
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setIsOpen((open) => !open)}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
@@ -216,6 +218,11 @@ const COUPON_CATEGORIES = [
 ]
 
 /** Blank quantities = no limit. */
+// First / second / third order offers.
+const NO_STAGE = { orderStage: "", unlockValidDays: "", countRefundedOrders: false, unlockTitle: "", unlockMessage: "", unlockImage: "" }
+const STAGE_LABEL = { 1: "First", 2: "Second", 3: "Third" }
+const STAGE_FIELD = "mt-1 w-full px-3 py-2.5 text-sm font-normal rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+
 const NO_DISH_LIMITS = { dishScope: "all", itemIds: [], categoryNames: [], maxDiscountedQuantity: "", maxQuantityPerDish: "" }
 
 export default function Coupons() {
@@ -256,6 +263,7 @@ export default function Coupons() {
     perUserLimit: "",
     isFirstOrderOnly: false,
     isExclusive: false,
+    ...NO_STAGE,
     adminBearPercentage: "100",
     restaurantBearPercentage: "0",
     category: "",
@@ -474,10 +482,31 @@ export default function Coupons() {
     return { valid: Object.keys(e).length === 0, e }
   }
 
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const uploadStageImage = async (file) => {
+    if (!file) return
+    setUploadingImage(true)
+    try {
+      const res = await uploadAPI.uploadMedia(file, { folder: "food/offers" })
+      const url = res?.data?.data?.url || res?.data?.url
+      if (!url) throw new Error("No picture link came back")
+      setFormData((prev) => ({ ...prev, unlockImage: url }))
+    } catch (err) {
+      setSubmitError(err?.response?.data?.message || "The picture could not be uploaded")
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
   const handleFormChange = (field, rawValue) => {
     let value = rawValue
     if (field === "couponCode") {
       value = String(value || "").toUpperCase()
+    }
+    if (field === "orderStage" && value) {
+      // The stage decides who may use it, once each.
+      setFormData((prev) => ({ ...prev, orderStage: value, customerScope: "all", customerIds: [], perUserLimit: "1" }))
+      return
     }
     if (field === "discountType") {
       // When switching to flat-price, clear and disable maxDiscount
@@ -573,6 +602,7 @@ export default function Coupons() {
       perUserLimit: "",
       isFirstOrderOnly: false,
       isExclusive: false,
+      ...NO_STAGE,
       adminBearPercentage: "100",
       restaurantBearPercentage: "0",
       category: "",
@@ -637,6 +667,12 @@ export default function Coupons() {
         // "First-time Users" scope is the single first-order switch; the flag mirrors it.
         isFirstOrderOnly: formData.customerScope === "first-time",
         isExclusive: formData.isExclusive,
+        orderStage: formData.orderStage ? Number(formData.orderStage) : null,
+        unlockValidDays: formData.unlockValidDays !== "" ? Number(formData.unlockValidDays) : null,
+        countRefundedOrders: formData.countRefundedOrders,
+        unlockTitle: formData.unlockTitle,
+        unlockMessage: formData.unlockMessage,
+        unlockImage: formData.unlockImage,
         adminBearPercentage: Number(formData.adminBearPercentage),
         restaurantBearPercentage: Number(formData.restaurantBearPercentage),
         category: formData.category || null,
@@ -713,6 +749,12 @@ export default function Coupons() {
       perUserLimit: offer.perUserLimit != null ? String(offer.perUserLimit) : "",
       isFirstOrderOnly: Boolean(offer.isFirstOrderOnly),
       isExclusive: Boolean(offer.isExclusive),
+      orderStage: offer.orderStage ? String(offer.orderStage) : "",
+      unlockValidDays: offer.unlockValidDays != null ? String(offer.unlockValidDays) : "",
+      countRefundedOrders: Boolean(offer.countRefundedOrders),
+      unlockTitle: offer.unlockTitle || "",
+      unlockMessage: offer.unlockMessage || "",
+      unlockImage: offer.unlockImage || "",
       adminBearPercentage: String(offer.adminBearPercentage ?? 100),
       restaurantBearPercentage: String(offer.restaurantBearPercentage ?? 0),
       category: offer.category || "",
@@ -872,6 +914,7 @@ export default function Coupons() {
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Customer Scope</label>
                   <StyledSelect
                     value={formData.customerScope}
+                    disabled={Boolean(formData.orderStage)}
                     onChange={(value) => handleFormChange("customerScope", value)}
                     ariaLabel="Customer scope"
                     options={[
@@ -1026,6 +1069,60 @@ export default function Coupons() {
                 />
                 {errors.perUserLimit && <p className="mt-1 text-xs text-red-600">{errors.perUserLimit}</p>}
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">For which order</label>
+                <StyledSelect
+                  value={formData.orderStage}
+                  onChange={(value) => handleFormChange("orderStage", value)}
+                  ariaLabel="For which order"
+                  options={[
+                    { value: "", label: "Any order" },
+                    { value: "1", label: "First order" },
+                    { value: "2", label: "Second order (after 1st is delivered)" },
+                    { value: "3", label: "Third order (after 2nd is delivered)" },
+                  ]}
+                />
+                <p className="mt-1 text-xs text-slate-500">Each customer gets it once, on that order only.</p>
+              </div>
+
+              {Number(formData.orderStage) > 1 && (
+                <div className="md:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <label className="text-xs font-semibold text-slate-600">
+                    Valid for (days after it unlocks)
+                    <input type="number" min="1" max="365" value={formData.unlockValidDays} onChange={(e) => handleFormChange("unlockValidDays", e.target.value)} placeholder="Until the coupon's end date" className={STAGE_FIELD} />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    If the order before was fully refunded
+                    <select value={formData.countRefundedOrders ? "yes" : "no"} onChange={(e) => handleFormChange("countRefundedOrders", e.target.value === "yes")} className={STAGE_FIELD}>
+                      <option value="no">No offer</option>
+                      <option value="yes">Still give the offer</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Notification title (optional)
+                    <input type="text" maxLength={120} value={formData.unlockTitle} onChange={(e) => handleFormChange("unlockTitle", e.target.value)} placeholder={formData.orderStage === "3" ? "Your Third Order Reward!" : "Your Next Order Reward!"} className={STAGE_FIELD} />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Notification message (optional)
+                    <textarea rows={2} maxLength={500} value={formData.unlockMessage} onChange={(e) => handleFormChange("unlockMessage", e.target.value)} placeholder="Empty = the standard message with the discount and code" className={STAGE_FIELD} />
+                  </label>
+                  <div className="text-xs font-semibold text-slate-600">
+                    Popup picture (optional)
+                    <div className="mt-1 flex items-center gap-3">
+                      <input type="file" accept="image/*" aria-label="Popup picture" disabled={uploadingImage} onChange={(e) => uploadStageImage(e.target.files?.[0])} className="text-xs" />
+                      {uploadingImage && <span>Uploading...</span>}
+                    </div>
+                    {formData.unlockImage && (
+                      <div className="mt-2 flex items-end gap-2">
+                        <img src={resolveMediaUrl(formData.unlockImage)} alt="Popup" className="h-20 rounded border border-slate-200" />
+                        <button type="button" onClick={() => handleFormChange("unlockImage", "")} className="text-red-600">Take off</button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 md:col-span-2">The customer gets one push when the order before is delivered. Switching the coupon off stops new customers from getting it; those who already have it can use it until it expires.</p>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Use with other offers</label>
@@ -1312,8 +1409,9 @@ export default function Coupons() {
                             ? "bg-purple-100 text-purple-700"
                             : "bg-slate-100 text-slate-700"
                         }`}>
-                          {offer.customerGroup === "new" ? "First-time Users" : "All Users"}
+                          {offer.orderStage ? `${STAGE_LABEL[offer.orderStage]} order` : offer.customerGroup === "new" ? "First-time Users" : "All Users"}
                         </span>
+                        {offer.orderStage > 1 && <p className="mt-1 text-xs text-slate-500">Unlocked by {offer.unlockedCount} {offer.unlockedCount === 1 ? "customer" : "customers"}</p>}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-sm text-slate-700 whitespace-nowrap">

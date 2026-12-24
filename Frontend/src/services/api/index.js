@@ -1993,6 +1993,9 @@ export const restaurantAPI = {
   updateMyOffer: (id, body) => apiClient.put(`/food/restaurant/my-offers/${id}`, body, { contextModule: "restaurant" }),
   /** Public Offers for users (global/selected restaurant) */
   getPublicOffers: (params = {}) => apiClient.get("/food/restaurant/offers", { params }),
+  /** Second- and third-order offers this customer unlocked, and the popup to show. */
+  getOrderRewards: () => apiClient.get("/food/user/order-rewards", { contextModule: "user" }),
+  markOrderRewardSeen: (id) => apiClient.post(`/food/user/order-rewards/${String(id)}/seen`, {}, { contextModule: "user" }),
   /** Backward-compat helper used by Cart: returns coupons array for an item by adapting public offers */
   getCouponsByItemIdPublic: (restaurantId, _itemId, subtotal) =>
     apiClient.get("/food/restaurant/offers", { params: { restaurantId, subtotal } }).then((res) => {

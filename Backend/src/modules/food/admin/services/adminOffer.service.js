@@ -18,6 +18,11 @@ import { logger } from '../../../../utils/logger.js';
 
 const num = (value) => Number(value || 0);
 
+/** The order-stage columns; undefined ones are left as they are. */
+const stageData = ({ orderStage, unlockValidDays, countRefundedOrders, unlockTitle, unlockMessage, unlockImage }) => ({
+    orderStage, unlockValidDays, countRefundedOrders, unlockTitle, unlockMessage, unlockImage,
+});
+
 /** Hydrate every restaurant any of these offers names, in one query. */
 const restaurantsNamedBy = async (offers) => {
     const ids = [
@@ -55,6 +60,8 @@ export async function getAllOffers(_query = {}) {
     const dishes = itemIds.length
         ? await prisma.foodItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, name: true } })
         : [];
+    const unlockCounts = new Map((await prisma.foodOfferUnlock.groupBy({ by: ['offerId'], _count: { _all: true } }))
+        .map((r) => [r.offerId, r._count._all]));
     const dishName = new Map(dishes.map((d) => [d.id, d.name]));
 
     const offers = list.map((o, index) => {
@@ -132,6 +139,8 @@ export async function getAllOffers(_query = {}) {
             cityIds: Array.isArray(o.cityIds) ? o.cityIds : [],
             isFirstOrderOnly: Boolean(o.isFirstOrderOnly),
             isExclusive: Boolean(o.isExclusive),
+            ...stageData(o),
+            unlockedCount: unlockCounts.get(o.id) || 0,
             storedStatus: o.status || 'active',
             customerScope: o.customerScope === 'first_time' ? 'first-time' : o.customerScope,
         };
@@ -171,6 +180,7 @@ export async function createAdminOffer(body = {}) {
                 itemIds: body.itemIds,
                 categoryNames: body.categoryNames,
                 isExclusive: body.isExclusive,
+                ...stageData(body),
                 startDate: body.startDate ? new Date(body.startDate) : null,
                 endDate: body.endDate ? new Date(body.endDate) : null,
                 isFirstOrderOnly: body.isFirstOrderOnly ?? false,
@@ -262,6 +272,7 @@ export async function updateAdminOffer(id, body = {}) {
                 itemIds: body.itemIds,
                 categoryNames: body.categoryNames,
                 isExclusive: body.isExclusive,
+                ...stageData(body),
                 startDate: body.startDate ? new Date(body.startDate) : null,
                 endDate,
                 isFirstOrderOnly: body.isFirstOrderOnly ?? false,

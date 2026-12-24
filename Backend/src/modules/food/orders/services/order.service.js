@@ -1,6 +1,7 @@
 import { notifyCustomer, notifyCustomerForStatus } from './customerNotify.service.js';
 import { normalizeRecipientFields } from '../validators/order.validator.js';
 import { offersOnOrder } from "../../shared/orderOffers.js";
+import { checkOrderStage, unlockOrderStageOffers } from "../../user/services/orderStageOffers.service.js";
 import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
 import { toOrder, toOrders, fromOrder, orderInclude } from '../order.mapper.js';
@@ -653,7 +654,8 @@ async function claimCouponUsage(pricing, userId, restaurantId = null) {
     for (const couponCode of codes) {
     const [offer] = await tx.$queryRaw`
       SELECT "id", "usageLimit", "usedCount", "perUserLimit",
-             "customerScope"::text AS "customerScope", "isFirstOrderOnly", "newToRestaurantOnly"
+             "customerScope"::text AS "customerScope", "isFirstOrderOnly", "newToRestaurantOnly",
+             "orderStage", "countRefundedOrders"
       FROM "food_offers" WHERE "couponCode" = ${couponCode} FOR UPDATE`;
     if (!offer) continue;
     const uid = String(userId);
@@ -672,6 +674,15 @@ async function claimCouponUsage(pricing, userId, restaurantId = null) {
       if (orders > 0 || claimed > 0) {
         throw new ValidationError("This coupon is for your first order only. Remove the coupon to continue.");
       }
+    }
+    if (offer.orderStage) {
+      const stage = await checkOrderStage(offer, uid, new Date(), tx);
+      if (!stage.ok) throw new ValidationError(`${stage.message}. Remove the coupon to continue.`);
+      // Two first orders at the same moment, each with its own first-order offer.
+      const taken = offer.orderStage === 1 && await tx.foodOfferUsage.count({
+        where: { userId: uid, count: { gt: 0 }, offerId: { notIn: claimedNow }, offer: { orderStage: 1 } },
+      });
+      if (taken) throw new ValidationError("This coupon is for your first order only. Remove the coupon to continue.");
     }
     if (offer.newToRestaurantOnly === true && isId(restaurantId)) {
       const [ordersHere, usedThis] = await Promise.all([
@@ -1923,6 +1934,7 @@ export async function autoDeliverStaleOrders() {
       await import('../../delivery/services/salariedIncentive.service.js')
         .then((m) => m.applySalariedPayRuleSafely(order.id))
         .catch(() => {});
+      await unlockOrderStageOffers(order.id);
 
       closed += 1;
       logger.warn(
@@ -3567,6 +3579,7 @@ export async function markOrderDeliveredAdmin(orderId, adminId, note = "") {
   const orderLabel = updated.order_id || updated.id;
   // The customer gets the one "delivered" push, however delivery was marked.
   void notifyCustomer(updated.id, "delivered");
+  void unlockOrderStageOffers(updated.id);
   const notifyList = [
     { ownerType: "RESTAURANT", ownerId: updated.restaurantId },
   ];

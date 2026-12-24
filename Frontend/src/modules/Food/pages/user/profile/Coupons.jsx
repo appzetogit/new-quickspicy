@@ -4,11 +4,19 @@ import { ArrowLeft, Copy, MapPin, TicketPercent } from "lucide-react"
 import AnimatedPage from "@food/components/user/AnimatedPage"
 import { Button } from "@food/components/ui/button"
 import { restaurantAPI } from "@food/api"
+import { isModuleAuthenticated } from "@food/utils/auth"
 import { toast } from "sonner"
 
 export default function Coupons() {
   const [loading, setLoading] = useState(true)
   const [offers, setOffers] = useState([])
+  // Second- and third-order offers earned, usable or not.
+  const [rewards, setRewards] = useState([])
+
+  useEffect(() => {
+    if (!isModuleAuthenticated("user")) return
+    restaurantAPI.getOrderRewards().then((res) => setRewards(res?.data?.data?.rewards || [])).catch(() => {})
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -36,8 +44,9 @@ export default function Coupons() {
 
   const sortedOffers = useMemo(() => {
     if (!Array.isArray(offers)) return []
-    return [...offers].sort((a, b) => String(a?.couponCode || "").localeCompare(String(b?.couponCode || "")))
-  }, [offers])
+    const shown = new Set(rewards.map((r) => r.couponCode))
+    return offers.filter((o) => !shown.has(o.couponCode)).sort((a, b) => String(a?.couponCode || "").localeCompare(String(b?.couponCode || "")))
+  }, [offers, rewards])
 
   const handleCopy = async (code) => {
     const value = String(code || "").trim()
@@ -67,8 +76,27 @@ export default function Coupons() {
           <div className="flex items-center justify-center min-h-[60vh] text-sm text-gray-600 dark:text-gray-400">
             Loading coupons...
           </div>
-        ) : sortedOffers.length > 0 ? (
+        ) : sortedOffers.length + rewards.length > 0 ? (
           <div className="space-y-3 pb-6">
+            {rewards.map((r) => {
+              const usable = r.state === "available"
+              const label = { available: r.expiresAt ? `Valid till ${new Date(r.expiresAt).toLocaleDateString()}` : "No expiry", redeemed: "Already used", expired: "Expired", unavailable: r.reason }[r.state]
+              return (
+                <div key={r.id} className={`bg-white dark:bg-[#1a1a1a] rounded-2xl border p-4 flex items-start justify-between gap-3 ${usable ? "border-emerald-400" : "border-gray-200 dark:border-gray-800 opacity-60"}`}>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 dark:text-white">{r.headline}</p>
+                    <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">{r.stage === 3 ? "Third order reward" : "Next order reward"}: {r.couponCode}</p>
+                    <p className="text-[11px] text-gray-500 mt-1">{label}</p>
+                  </div>
+                  {usable && (
+                    <Button type="button" variant="outline" className="h-9 px-3 rounded-xl" onClick={() => handleCopy(r.couponCode)}>
+                      <Copy className="h-4 w-4 mr-2" />
+                      Copy
+                    </Button>
+                  )}
+                </div>
+              )
+            })}
             {sortedOffers.map((offer) => {
               const code = offer?.couponCode || ""
               const title = offer?.title || ""

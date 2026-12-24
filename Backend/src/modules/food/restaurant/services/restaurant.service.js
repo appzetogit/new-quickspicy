@@ -1,5 +1,6 @@
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
 import { logger } from '../../../../utils/logger.js';
+import { realOrdersOf, usableStageOffers } from '../../user/services/orderStageOffers.service.js';
 import { offerValue, offersOnOrder, usedAnyCode } from '../../shared/orderOffers.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId, restaurantDisplayId } from '../../../../utils/helpers.js';
@@ -282,6 +283,8 @@ const attachPublicOffersToRestaurants = async (restaurants = []) => {
             customerScope: { not: 'specific' },
             AND: [
                 ...activeOfferFilter.AND,
+                // Second- and third-order offers are only for who unlocked them.
+                { OR: [{ orderStage: null }, { orderStage: 1 }] },
                 {
                     OR: [
                         { restaurantScope: 'all' },
@@ -2356,6 +2359,14 @@ export const listPublicOffers = async (query = {}) => {
         filter.AND.push({ customerScope: { not: 'specific' } });
     }
 
+    // Order-stage offers: the first-order one until there is an order, the
+    // others once unlocked.
+    const unlockedOffers = await usableStageOffers(userId);
+    const hasOrdered = isId(userId) && (await prisma.foodOrder.count({ where: realOrdersOf(userId) })) > 0;
+    filter.AND.push({
+        OR: [{ orderStage: null }, ...(hasOrdered ? [] : [{ orderStage: 1 }]), { id: { in: [...unlockedOffers.keys()] } }],
+    });
+
     // A returning customer does not see first-order-only coupons.
     if (isId(userId)) {
         const orderCount = await prisma.foodOrder.count({ where: { userId: String(userId) } });
@@ -2476,7 +2487,9 @@ export const listPublicOffers = async (query = {}) => {
             restaurantImage: restaurant?.profileImage || null,
             deliveryTime: restaurant?.estimatedDeliveryTime || null,
             restaurantRating: Number(restaurant?.rating) || 0,
-            endDate: o.endDate || null,
+            endDate: unlockedOffers.get(o.id) || o.endDate || null,
+            // 1, 2 or 3 for a first, second or third order offer, else null.
+            orderStage: o.orderStage ?? null,
             showInCart: o.showInCart !== false,
             minOrderValue: Number(o.minOrderValue) || 0,
             // "50% OFF up to ₹100" and ["on orders above ₹199", "Mon-Fri", ...],

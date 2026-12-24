@@ -1,4 +1,5 @@
 import { sendResponse } from '../../../../utils/response.js';
+import { listOrderRewards, markOrderRewardSeen } from '../services/orderStageOffers.service.js';
 import {
     getCashbackHistory,
     getUserRefundHistory,
@@ -9,6 +10,23 @@ export async function getCashbackHistoryController(req, res, next) {
     try {
         const data = await getCashbackHistory(req.user?.userId, req.query || {});
         return sendResponse(res, 200, 'Cashback history fetched', data);
+    } catch (e) {
+        next(e);
+    }
+}
+
+/** Second- and third-order offers this customer unlocked, and the popup to show. */
+export async function getOrderRewardsController(req, res, next) {
+    try {
+        return sendResponse(res, 200, 'Order rewards fetched', await listOrderRewards(req.user?.userId));
+    } catch (e) {
+        next(e);
+    }
+}
+
+export async function seenOrderRewardController(req, res, next) {
+    try {
+        return sendResponse(res, 200, 'Saved', await markOrderRewardSeen(req.user?.userId, req.params.id));
     } catch (e) {
         next(e);
     }
