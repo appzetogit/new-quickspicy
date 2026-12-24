@@ -375,6 +375,7 @@ export default function Coupons() {
   useEffect(() => {
     if (!categoryRestaurantKey) {
       setCategoryOptions([])
+      setFormData((prev) => (prev.categoryNames.length ? { ...prev, categoryNames: [] } : prev))
       return
     }
     let cancelled = false
