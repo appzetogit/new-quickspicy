@@ -131,10 +131,10 @@ test('the menu shows what the order charges: sizes, add-ons and strikethrough pr
             { itemId: thali.id, variantId: thali.variants[0].id, quantity: 1, addons: [{ addonId: addon.id }] },
             { itemId: addon.id, quantity: 1 },
         ]);
-        assert.equal(line.price, menu.variants[0].price + addons[0].price, 'charged exactly what is shown');
+        assert.equal(line.price, Number(menu.variants[0].price) + addons[0].price, 'charged exactly what is shown');
         assert.equal(own.price, addons[0].price);
         assert.equal(line.basePrice, 300);
-        return { size: menu.variants[0].price, was: menu.variants[0].otherPrice, addon: addons[0].price, commission: line.commissionOnTop };
+        return { size: Number(menu.variants[0].price), was: Number(menu.variants[0].otherPrice), addon: addons[0].price, commission: line.commissionOnTop };
     };
     await setRestaurantBillingMode(restaurant.id, 'commission_overall');
     await overall('percentage', 10);
