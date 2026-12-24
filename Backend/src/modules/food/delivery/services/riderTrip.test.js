@@ -311,6 +311,15 @@ test('reached restaurant and reached customer need the rider within 50 m, by liv
     try {
         const near = await newOrder({ dispatchStatus: 'accepted', dispatchDeliveryPartnerId: rider.id });
         await confirmReachedPickupDelivery(near.id, rider.id, { lat: 22.7206, lng: 75.8577 });
+        // The rider app unlocks its buttons at the same distances.
+        const { getActiveTripsDeliveryController } = await import('../../orders/controllers/order.controller.js');
+        const reply = await new Promise((resolve, reject) => {
+            const res = { status: () => res, json: resolve };
+            getActiveTripsDeliveryController({ user: { userId: rider.id } }, res, reject);
+        });
+        assert.equal(reply.data.reach.restaurantMeters, 150);
+        assert.equal(reply.data.reach.customerMeters, (await getDispatchSettings()).customerArrivalMeters);
+        assert.ok(reply.data.orders.length > 0);
     } finally {
         await updateDispatchSettings(dispatchMode, null, { restaurantArrivalMeters: 50 });
     }
