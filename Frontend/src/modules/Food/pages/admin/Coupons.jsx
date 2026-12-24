@@ -1083,7 +1083,7 @@ export default function Coupons() {
                     { value: "3", label: "Third order (after 2nd is delivered)" },
                   ]}
                 />
-                <p className="mt-1 text-xs text-slate-500">Each customer gets it once, on that order only.</p>
+                {formData.orderStage && <p className="mt-1 text-xs text-slate-500">Each customer gets it once, on that order only.</p>}
               </div>
 
               {Number(formData.orderStage) > 1 && (
