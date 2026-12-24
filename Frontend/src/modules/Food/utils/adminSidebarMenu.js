@@ -243,6 +243,7 @@ export const adminSidebarMenu = [
     items: [
       { type: "link", label: "Transaction Report", path: "/admin/food/transaction-report", icon: "FileText" },
       { type: "link", label: "EOD Cumulative Report", path: "/admin/food/order-report/eod", icon: "FileText" },
+      { type: "link", label: "Restaurant EOD Report", path: "/admin/food/order-report/restaurant-eod", icon: "FileText" },
       { type: "link", label: "Online Payments", path: "/admin/food/transaction-report/online-payments", icon: "FileText" },
       { type: "link", label: "Customer Wallet Report", path: "/admin/food/customer-report/wallet", icon: "Wallet" },
       { type: "link", label: "Order Report", path: "/admin/food/order-report/regular", icon: "FileText" },

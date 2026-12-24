@@ -1382,6 +1382,9 @@ export const adminAPI = {
   /** One row per IST day: { range, rows, totals }. params: fromDate, toDate (YYYY-MM-DD), zoneId */
   getEodReport: (params = {}) =>
     apiClient.get("/food/admin/reports/eod", { params, contextModule: "admin" }),
+  /** Every delivered and cancelled order of the days, with who gets what. */
+  getRestaurantEodReport: (params = {}) =>
+    apiClient.get("/food/admin/reports/restaurant-eod", { params, contextModule: "admin" }),
   /** { summary, creditsBySource, customers, pagination }. params: fromDate, toDate, search, sort */
   getCustomerWalletReport: (params = {}) =>
     apiClient.get("/food/admin/reports/customer-wallet", { params, contextModule: "admin" }),

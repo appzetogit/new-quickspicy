@@ -102,6 +102,7 @@ export const ADMIN_SUBMENU_CATALOG = Object.freeze({
     report_management: [
         entry(P('transaction-report'), 'Transaction Report'),
         entry(P('order-report/eod'), 'EOD Cumulative Report'),
+        entry(P('order-report/restaurant-eod'), 'Restaurant EOD Report'),
         entry(P('transaction-report/online-payments'), 'Online Payments'),
         entry(P('customer-report/wallet'), 'Customer Wallet Report'),
         entry(P('order-report/regular'), 'Order Report'),
@@ -176,6 +177,7 @@ export const ADMIN_SUBMENU_API_RULES = Object.freeze([
     rule('/reports/transactions', 'report_management', 'transaction-report'),
     rule('/reports/online-payments', 'report_management', 'transaction-report/online-payments'),
     rule('/reports/eod', 'report_management', 'order-report/eod'),
+    rule('/reports/restaurant-eod', 'report_management', 'order-report/restaurant-eod'),
     rule('/reports/customer-wallet', 'report_management', 'customer-report/wallet'),
     rule('/reports/tax', 'report_management', 'tax-report'),
     rule('/reports/popular-items', 'report_management', 'popular-items-report'),

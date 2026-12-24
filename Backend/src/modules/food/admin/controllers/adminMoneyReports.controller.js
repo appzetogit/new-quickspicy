@@ -1,5 +1,6 @@
 import { ForbiddenError } from '../../../../core/auth/errors.js';
 import { getEodReport } from '../services/reportEod.service.js';
+import { getRestaurantEodReport } from '../services/reportRestaurantEod.service.js';
 import { getCustomerWalletReport } from '../services/reportCustomerWallet.service.js';
 import { getOnlinePaymentsReport } from '../services/reportOnlinePayments.service.js';
 
@@ -17,6 +18,7 @@ const handle = (message, run) => async (req, res, next) => {
 };
 
 export const eodReport = handle('EOD report fetched', (req) => getEodReport(req.query || {}));
+export const restaurantEodReport = handle('Restaurant EOD report fetched', (req) => getRestaurantEodReport(req.query || {}));
 
 // Customers belong to no city, so a city-limited sub-admin has no slice of
 // them -- the same rule as the Customers screens.

@@ -337,6 +337,7 @@ router.get('/reports/promo-usage', reportPerformance.getPromoUsageReport);
 router.get('/reports/restaurants', adminController.getRestaurantReport);
 router.get('/reports/transactions', adminController.getTransactionReport);
 router.get('/reports/eod', moneyReports.eodReport);
+router.get('/reports/restaurant-eod', moneyReports.restaurantEodReport);
 router.get('/reports/customer-wallet', moneyReports.customerWalletReport);
 router.get('/reports/online-payments', moneyReports.onlinePaymentsReport);
 router.get('/reports/tax', adminController.getTaxReport);

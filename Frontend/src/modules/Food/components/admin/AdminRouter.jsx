@@ -98,6 +98,7 @@ const DutyLog = lazy(() => import("@food/pages/admin/delivery-partners/DutyLog")
 // Report Management
 const TransactionReport = lazy(() => import("@food/pages/admin/reports/TransactionReport"));
 const EodReport = lazy(() => import("@food/pages/admin/reports/EodReport"));
+const RestaurantEodReport = lazy(() => import("@food/pages/admin/reports/RestaurantEodReport"));
 const CustomerWalletReport = lazy(() => import("@food/pages/admin/reports/CustomerWalletReport"));
 const OnlinePaymentsReport = lazy(() => import("@food/pages/admin/reports/OnlinePaymentsReport"));
 const ExpenseReport = lazy(() => import("@food/pages/admin/reports/ExpenseReport"));
@@ -377,6 +378,7 @@ export default function AdminRouter() {
             <Route path="transaction-report" element={<TransactionReport />} />
             <Route path="transaction-report/online-payments" element={<OnlinePaymentsReport />} />
             <Route path="order-report/eod" element={<EodReport />} />
+            <Route path="order-report/restaurant-eod" element={<RestaurantEodReport />} />
             <Route path="customer-report/wallet" element={<CustomerWalletReport />} />
             <Route path="expense-report" element={<ExpenseReport />} />
             <Route path="disbursement-report/restaurants" element={<DisbursementReportRestaurants />} />

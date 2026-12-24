@@ -35,7 +35,7 @@ import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
 export const EOD_MAX_DAYS = 92;
 export const EOD_DEFAULT_DAYS = 7;
 
-const CANCELLED_STATUSES = ['cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin'];
+export const CANCELLED_STATUSES = ['cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin'];
 
 /** The money fields of a day, in paise while summing. */
 const MONEY_FIELDS = [

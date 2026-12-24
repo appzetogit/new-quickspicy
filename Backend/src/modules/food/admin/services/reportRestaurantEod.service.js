@@ -1,0 +1,174 @@
+import { prisma } from '../../../../config/prisma.js';
+import { ValidationError } from '../../../../core/auth/errors.js';
+import { isId } from '../../../../utils/helpers.js';
+import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
+import { createdAtIn, fromPaise, istDayOf, num, pageOf, resolveDayWindow, resolveZoneFilter, toPaise } from './reportDays.js';
+import { CANCELLED_STATUSES, EOD_MAX_DAYS, branchOf } from './reportEod.service.js';
+
+/**
+ * Restaurant end-of-day report (client's CR-6): every delivered and cancelled
+ * order of the chosen day(s), with who gets what.
+ *
+ * Same money record and same rules as the EOD Cumulative report, so its totals
+ * match that report for the same days and zone. A cancelled order is listed
+ * with its value but earns nobody anything, and is in no money total.
+ * "Paid" is the restaurant's amount of orders marked settled with it (Balance
+ * Sheet / Payout Statements) -- what was recorded, never assumed.
+ */
+
+const EMPTY = { deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0 };
+const MONEY = ['totalAmount', 'cancelledAmount', 'restaurantAmount', 'restaurantPaid', 'riderAmount', 'commission'];
+
+/** One order's amounts, in paise. */
+const moneyOf = (tx) => {
+    const amount = toPaise(num(tx.totalCustomerPaid) || num(tx.total));
+    if (tx.order.orderStatus !== 'delivered') return { ...EMPTY, cancelledOrders: 1, cancelledAmount: amount };
+    const share = toPaise(tx.restaurantShare);
+    return {
+        ...EMPTY,
+        deliveredOrders: 1,
+        totalAmount: amount,
+        restaurantAmount: share,
+        restaurantPaid: tx.isRestaurantSettled ? share : 0,
+        riderAmount: toPaise(tx.riderShare),
+        commission: toPaise(tx.commissionAmount),
+    };
+};
+
+const addTo = (sum, m) => {
+    for (const key of Object.keys(EMPTY)) sum[key] += m[key];
+    return sum;
+};
+const inRupees = (sum) => ({ ...sum, ...Object.fromEntries(MONEY.map((k) => [k, fromPaise(sum[k])])) });
+
+const CANCELLED_BY = { cancelled_by_user: 'customer', cancelled_by_restaurant: 'restaurant', cancelled_by_admin: 'admin' };
+
+export async function getRestaurantEodReport(query = {}) {
+    const window = resolveDayWindow(query, { defaultDays: 1, maxDays: EOD_MAX_DAYS });
+    const { page, limit, skip } = pageOf(query, { defaultLimit: 50, maxLimit: 1000 });
+    const zoneId = await resolveZoneFilter(query);
+    for (const key of ['cityId', 'restaurantId']) {
+        if (query[key] && !isId(query[key])) throw new ValidationError(`Invalid ${key}`);
+    }
+
+    const and = [
+        createdAtIn(window),
+        { order: { orderStatus: { in: ['delivered', ...CANCELLED_STATUSES] } } },
+    ];
+    if (query.restaurantId) and.push({ restaurantId: String(query.restaurantId) });
+    // As the EOD Cumulative report: the restaurant's zone, or the order's own.
+    const inZones = (match) => ({ OR: [{ restaurant: { zoneId: match } }, { order: { zoneId: match } }] });
+    // A zone that does not exist matches nothing, rather than everything.
+    if (zoneId === null) and.push({ id: { in: [] } });
+    else if (zoneId) and.push(inZones(await zoneMatch(zoneId)));
+    if (query.cityId) {
+        const zones = await prisma.foodZone.findMany({
+            where: { OR: [{ cityId: String(query.cityId) }, { parentZone: { cityId: String(query.cityId) } }] },
+            select: { id: true },
+        });
+        and.push(inZones({ in: zones.map((z) => z.id) }));
+    }
+    const where = { AND: and };
+
+    // Totals cover every matching order, whatever page is shown.
+    const [all, rows, zonesById] = await Promise.all([
+        prisma.foodTransaction.findMany({
+            where,
+            select: {
+                restaurantId: true, total: true, totalCustomerPaid: true, restaurantShare: true,
+                isRestaurantSettled: true, riderShare: true, commissionAmount: true,
+                order: { select: { orderStatus: true } },
+            },
+        }),
+        prisma.foodTransaction.findMany({
+            where,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            skip,
+            take: limit,
+            select: {
+                createdAt: true, restaurantId: true, total: true, totalCustomerPaid: true, restaurantShare: true,
+                isRestaurantSettled: true, riderShare: true, commissionAmount: true,
+                subtotal: true, packagingFee: true, deliveryFee: true, platformFee: true, tax: true, taxAmount: true, discount: true, couponCode: true,
+                restaurantSettledAt: true,
+                deliveryPartner: { select: { name: true } },
+                restaurant: { select: { restaurantName: true, zoneId: true } },
+                order: {
+                    select: {
+                        id: true, order_id: true, orderStatus: true, zoneId: true, customerName: true,
+                        paymentMethod: true, refundAmount: true, deliveredAt: true,
+                        items: { select: { name: true, variantName: true, quantity: true, price: true } },
+                    },
+                },
+            },
+        }),
+        loadZoneTree(),
+    ]);
+
+    const totals = { ...EMPTY };
+    const perRestaurant = new Map();
+    for (const tx of all) {
+        const m = moneyOf(tx);
+        addTo(totals, m);
+        if (!perRestaurant.has(tx.restaurantId)) perRestaurant.set(tx.restaurantId, { ...EMPTY });
+        addTo(perRestaurant.get(tx.restaurantId), m);
+    }
+    const names = new Map((await prisma.foodRestaurant.findMany({
+        where: { id: { in: [...perRestaurant.keys()] } },
+        select: { id: true, restaurantName: true, zoneId: true },
+    })).map((r) => [r.id, r]));
+
+    return {
+        range: { from: window.fromDay, to: window.toDay, days: window.days },
+        summary: { totalOrders: totals.deliveredOrders + totals.cancelledOrders, ...inRupees(totals) },
+        restaurants: [...perRestaurant].map(([id, sum]) => ({
+            restaurantId: id,
+            restaurantName: names.get(id)?.restaurantName || '',
+            branch: branchOf({ restaurant: names.get(id) }, zonesById).zoneName,
+            ...inRupees(sum),
+        })).sort((a, b) => a.restaurantName.localeCompare(b.restaurantName)),
+        orders: rows.map((tx, i) => {
+            const m = inRupees(moneyOf(tx));
+            const delivered = tx.order.orderStatus === 'delivered';
+            return {
+                sl: skip + i + 1,
+                id: tx.order.id,
+                orderId: tx.order.order_id || tx.order.id,
+                date: istDayOf(tx.createdAt),
+                createdAt: tx.createdAt,
+                restaurantId: tx.restaurantId,
+                restaurantName: tx.restaurant?.restaurantName || '',
+                branch: branchOf(tx, zonesById).zoneName,
+                items: tx.order.items.map((it) => `${it.quantity} x ${it.name}${it.variantName ? ` (${it.variantName})` : ''}`).join(', '),
+                status: delivered ? 'Delivered' : 'Cancelled',
+                cancelledBy: delivered ? null : CANCELLED_BY[tx.order.orderStatus],
+                restaurantAmount: m.restaurantAmount,
+                restaurantPaid: m.restaurantPaid,
+                riderAmount: m.riderAmount,
+                commission: m.commission,
+                orderAmount: delivered ? m.totalAmount : m.cancelledAmount,
+                // What the row opens to.
+                detail: {
+                    customer: tx.order.customerName,
+                    rider: tx.deliveryPartner?.name || '',
+                    paymentMethod: tx.order.paymentMethod,
+                    deliveredAt: tx.order.deliveredAt,
+                    settledAt: tx.isRestaurantSettled ? tx.restaurantSettledAt : null,
+                    lines: tx.order.items.map((it) => ({
+                        name: `${it.name}${it.variantName ? ` (${it.variantName})` : ''}`,
+                        quantity: it.quantity,
+                        amount: fromPaise(toPaise(it.price) * it.quantity),
+                    })),
+                    itemTotal: num(tx.subtotal),
+                    packagingFee: num(tx.packagingFee),
+                    deliveryFee: num(tx.deliveryFee),
+                    platformFee: num(tx.platformFee),
+                    gst: num(tx.taxAmount) || num(tx.tax),
+                    discount: num(tx.discount),
+                    couponCode: tx.couponCode || '',
+                    refunded: num(tx.order.refundAmount),
+                },
+            };
+        }),
+        pagination: { page, limit, total: all.length, totalPages: Math.max(1, Math.ceil(all.length / limit)) },
+    };
+}

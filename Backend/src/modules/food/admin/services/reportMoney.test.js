@@ -9,6 +9,7 @@ import { buildEodRows, buildEodZoneRows, buildEodZoneTotals, getEodReport, payme
 import { foldWalletGroups, getCustomerWalletReport } from './reportCustomerWallet.service.js';
 import { getOnlinePaymentsReport, onlinePartOf } from './reportOnlinePayments.service.js';
 import { resolveDayWindow } from './reportDays.js';
+import { getRestaurantEodReport } from './reportRestaurantEod.service.js';
 import { getTransactionReport } from './adminFinanceReport.service.js';
 import { getDashboardStats } from './adminDashboard.service.js';
 
@@ -217,6 +218,54 @@ test('EOD report for a zone and day, agreeing with the Transaction report', asyn
     assert.equal(tr.summary.restaurantEarning, report.totals.restaurantAmount);
     assert.equal(tr.summary.adminEarning, report.totals.adminEarning);
     assert.equal(tr.summary.deliverymanEarning, report.totals.riderEarning);
+});
+
+test('restaurant EOD: one row per order, totals agree with the EOD report', async () => {
+    const q = { fromDate: DAY, toDate: DAY };
+    const mine = { ...q, zoneId, restaurantId };
+    const { summary, orders, restaurants, pagination } = await getRestaurantEodReport(mine);
+    const eod = (await getEodReport({ ...q, zoneId })).totals;
+    assert.deepEqual([summary.totalOrders, summary.deliveredOrders, summary.cancelledOrders], [3, 2, 1]);
+    assert.deepEqual(
+        [summary.totalAmount, summary.restaurantAmount, summary.commission, summary.riderAmount],
+        [eod.grossOrderValue, eod.restaurantAmount, eod.platformCommission, eod.riderEarning],
+    );
+    assert.equal(orders.length, 3);
+    const cancelled = orders.find((o) => o.status === 'Cancelled');
+    assert.deepEqual([cancelled.cancelledBy, cancelled.orderAmount, cancelled.restaurantAmount, cancelled.commission], ['restaurant', 500, 0, 0]);
+    const delivered = orders.filter((o) => o.status === 'Delivered');
+    assert.equal(delivered.reduce((s, o) => s + o.restaurantAmount, 0), summary.restaurantAmount, 'rows add up to the tile');
+    assert.equal(orders[0].branch, `${tag} Zone`);
+    assert.deepEqual([delivered[0].detail.itemTotal, delivered[0].detail.deliveryFee, delivered[0].detail.settledAt], [450, 30, null]);
+    assert.equal(restaurants.length, 1);
+    assert.equal(restaurants[0].restaurantAmount, 810);
+    assert.equal(pagination.total, 3);
+
+    // Paid only once the order is marked settled.
+    assert.equal(summary.restaurantPaid, 0);
+    await prisma.foodTransaction.update({ where: { orderId: delivered[0].id }, data: { isRestaurantSettled: true } });
+    try {
+        assert.equal((await getRestaurantEodReport(mine)).summary.restaurantPaid, 405);
+    } finally {
+        await prisma.foodTransaction.update({ where: { orderId: delivered[0].id }, data: { isRestaurantSettled: false } });
+    }
+
+    // Pages: the tiles still cover every order.
+    const second = await getRestaurantEodReport({ ...mine, limit: 2, page: 2 });
+    assert.deepEqual([second.orders.length, second.orders[0].sl, second.summary.totalOrders, second.pagination.totalPages], [1, 3, 3, 2]);
+
+    // City, and filters that match nothing.
+    const city = await prisma.foodCity.create({ data: { name: `${tag} City`, nameKey: `${tag} city`.toLowerCase(), state: 'AP' } });
+    try {
+        assert.equal((await getRestaurantEodReport({ ...q, cityId: city.id })).summary.totalOrders, 0);
+        await prisma.foodZone.update({ where: { id: zoneId }, data: { cityId: city.id } });
+        assert.equal((await getRestaurantEodReport({ ...q, cityId: city.id })).summary.totalOrders, 3);
+    } finally {
+        await prisma.foodZone.update({ where: { id: zoneId }, data: { cityId: null } });
+        await prisma.foodCity.delete({ where: { id: city.id } });
+    }
+    assert.equal((await getRestaurantEodReport({ ...q, zoneId: 'No such zone' })).summary.totalOrders, 0);
+    await assert.rejects(() => getRestaurantEodReport({ ...q, restaurantId: 'x' }), /Invalid restaurantId/);
 });
 
 test("EOD report for All Zones names the branch of each day row", async () => {
