@@ -398,6 +398,14 @@ test('the category filter matches by name, and "select all" deletes only inside 
     assert.equal(categories.length, 2);
     assert.equal(categories.find((c) => c.name.toLowerCase() === tag.toLowerCase()).count, 2);
 
+    // Several restaurants: the categories of those, and no others.
+    const second = await makeRestaurant();
+    const third = await makeRestaurant();
+    await prisma.foodItem.create({ data: { restaurantId: second.id, name: 'Shake', price: 50, categoryName: `${tag} Shakes`, approvalStatus: 'approved' } });
+    await prisma.foodItem.create({ data: { restaurantId: third.id, name: 'Cake', price: 50, categoryName: `${tag} Cakes`, approvalStatus: 'approved' } });
+    const both = await getFoodCategoryNames({ restaurantIds: `${restaurant.id},${second.id}` });
+    assert.deepEqual(both.categories.map((c) => c.name.toLowerCase()), [tag, `${tag} Shakes`, `${tag} Soups`].map((n) => n.toLowerCase()));
+
     const list = await getFoods({ restaurantId: restaurant.id, category: tag });
     assert.equal(list.total, 2);
 

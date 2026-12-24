@@ -85,7 +85,7 @@ function StyledSelect({ value, options, onChange, ariaLabel }) {
  * over customers, and two copies of a dropdown with click-outside
  * handling and a search box is two places for it to drift.
  */
-function EntityMultiSelect({ options, value, onChange, error, noun = "restaurant", plural = `${noun}s` }) {
+function EntityMultiSelect({ options, value, onChange, error, noun = "restaurant", plural = `${noun}s`, emptyText }) {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState("")
   const rootRef = useRef(null)
@@ -175,7 +175,7 @@ function EntityMultiSelect({ options, value, onChange, error, noun = "restaurant
                 </button>
               )
             }) : (
-              <p className="px-3 py-6 text-center text-sm text-slate-500">{`No ${plural} found`}</p>
+              <p className="px-3 py-6 text-center text-sm text-slate-500">{(!options.length && emptyText) || `No ${plural} found`}</p>
             )}
           </div>
         </div>
@@ -370,11 +370,31 @@ export default function Coupons() {
       .catch((err) => debugError("Error fetching cities:", err))
   }, [])
 
+  // Every category, or only those on the chosen restaurants' menus.
+  const categoryRestaurantKey = formData.restaurantScope === "selected" ? formData.restaurantIds.join(",") : "all"
   useEffect(() => {
-    adminAPI.getFoodCategoryNames()
-      .then((res) => setCategoryOptions((res?.data?.data?.categories || []).map((c) => ({ _id: c.name, name: c.name }))))
+    if (!categoryRestaurantKey) {
+      setCategoryOptions([])
+      return
+    }
+    let cancelled = false
+    adminAPI.getFoodCategoryNames(categoryRestaurantKey === "all" ? {} : { restaurantIds: categoryRestaurantKey })
+      .then((res) => {
+        if (cancelled) return
+        const names = (res?.data?.data?.categories || []).map((c) => c.name)
+        setCategoryOptions(names.map((name) => ({ _id: name, name })))
+        if (categoryRestaurantKey === "all") return
+        // A category goes with its restaurants. Names match whatever the case, as on the server.
+        const keyOf = (name) => String(name).trim().replace(/\s+/g, " ").toLowerCase()
+        const byKey = new Map(names.map((name) => [keyOf(name), name]))
+        setFormData((prev) => ({
+          ...prev,
+          categoryNames: [...new Set(prev.categoryNames.map((name) => byKey.get(keyOf(name))).filter(Boolean))],
+        }))
+      })
       .catch((err) => debugError("Error fetching categories:", err))
-  }, [])
+    return () => { cancelled = true }
+  }, [categoryRestaurantKey])
 
   // The chosen restaurants' dishes, for "Chosen dishes".
   const dishRestaurantKey = formData.dishScope === "items" ? formData.restaurantIds.join(",") : ""
@@ -1092,6 +1112,7 @@ export default function Coupons() {
                         options={categoryOptions}
                         noun="category"
                         plural="categories"
+                        emptyText={formData.restaurantScope === "selected" && !formData.restaurantIds.length ? "Choose the restaurants first" : undefined}
                         value={formData.categoryNames}
                         onChange={(categoryNames) => handleFormChange("categoryNames", categoryNames)}
                         error={errors.categoryNames}
@@ -1106,6 +1127,7 @@ export default function Coupons() {
                         options={dishOptions}
                         noun="dish"
                         plural="dishes"
+                        emptyText={!formData.restaurantIds.length ? "Choose the restaurants first" : undefined}
                         value={formData.itemIds}
                         onChange={(itemIds) => handleFormChange("itemIds", itemIds)}
                         error={errors.itemIds}

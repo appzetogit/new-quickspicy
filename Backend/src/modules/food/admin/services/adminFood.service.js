@@ -80,10 +80,12 @@ const categorySpellings = async (category, where = {}) => {
 };
 
 /** The categories dishes are filed under, for the food list's filter. */
-export async function getFoodCategoryNames({ restaurantId } = {}) {
+export async function getFoodCategoryNames({ restaurantId, restaurantIds } = {}) {
+    // restaurantIds: several, comma separated (a coupon for chosen restaurants).
+    const ids = [restaurantId, ...String(restaurantIds || '').split(',')].filter(isId).map(String);
     const rows = await prisma.foodItem.groupBy({
         by: ['categoryName'],
-        where: isId(restaurantId) ? { restaurantId: String(restaurantId) } : {},
+        where: ids.length ? { restaurantId: { in: ids } } : {},
         _count: { _all: true },
     });
     const byKey = new Map();
