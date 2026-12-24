@@ -311,8 +311,16 @@ export async function updateOrderStatusDeliveryController(req, res, next) {
 
 export async function getActiveTripsDeliveryController(req, res, next) {
     try {
-        const orders = await orderService.getActiveTripsDelivery(req.user?.userId);
-        return sendResponse(res, 200, 'Active trips retrieved', { orders });
+        const [orders, settings] = await Promise.all([
+            orderService.getActiveTripsDelivery(req.user?.userId),
+            orderService.getDispatchSettings(),
+        ]);
+        // How close the "Reached" buttons unlock, as the server checks it.
+        const reach = {
+            restaurantMeters: settings.restaurantArrivalMeters,
+            customerMeters: settings.customerArrivalMeters,
+        };
+        return sendResponse(res, 200, 'Active trips retrieved', { orders, reach });
     } catch (err) {
         next(err);
     }
