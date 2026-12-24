@@ -1651,7 +1651,7 @@ export default function FoodsList() {
                     className="w-32 px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white"
                   >
                     <option value="percentage">Percent</option>
-                    <option value="amount">Amount</option>
+                    <option value="amount">₹ each sold</option>
                   </select>
                   <input
                     type="number"

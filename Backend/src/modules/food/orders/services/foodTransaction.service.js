@@ -5,65 +5,24 @@ import { offersOnOrder } from '../../shared/orderOffers.js';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-const RESTAURANT_COMMISSION_CACHE_MS = 60 * 1000;
-let restaurantCommissionRulesCache = null;
-let restaurantCommissionRulesLoadedAt = 0;
-
-async function getActiveRestaurantCommissionRules() {
-  const now = Date.now();
-  if (
-    restaurantCommissionRulesCache &&
-    now - restaurantCommissionRulesLoadedAt < RESTAURANT_COMMISSION_CACHE_MS
-  ) {
-    return restaurantCommissionRulesCache;
-  }
-
-  const list = await prisma.foodRestaurantCommission.findMany({ where: { status: true } });
-  restaurantCommissionRulesCache = list || [];
-  restaurantCommissionRulesLoadedAt = now;
-  return restaurantCommissionRulesCache;
-}
-
-/**
- * How a restaurant is billed, cached briefly.
- *
- * Read on every order, changed rarely, and a stale value for up to a minute
- * only means one order bills the way it did a moment ago -- the same trade the
- * commission rule cache already makes.
- */
-const billingModeCache = new Map(); // restaurantId -> { mode, at }
-
+// Rates and the billing mode are read fresh for every order. They used to be
+// kept for a minute, so an order placed right after a rate was saved was still
+// charged the old one.
 async function getRestaurantBillingMode(restaurantId) {
-  const hit = billingModeCache.get(restaurantId);
-  if (hit && Date.now() - hit.at < RESTAURANT_COMMISSION_CACHE_MS) return hit.mode;
-
   const row = await prisma.foodRestaurant.findUnique({
     where: { id: restaurantId },
     select: { billingMode: true },
   });
-  const mode = row?.billingMode || 'commission_overall';
-  // Bounded: a deployment has tens of restaurants, not tens of thousands, but
-  // this never grows past the cache window either way.
-  if (billingModeCache.size > 2000) billingModeCache.clear();
-  billingModeCache.set(restaurantId, { mode, at: Date.now() });
-  return mode;
+  return row?.billingMode || 'commission_overall';
 }
 
 /** Per-dish rates for one restaurant, keyed by item id. */
-const itemRulesCache = new Map(); // restaurantId -> { map, at }
-
 async function getItemCommissionRules(restaurantId) {
-  const hit = itemRulesCache.get(restaurantId);
-  if (hit && Date.now() - hit.at < RESTAURANT_COMMISSION_CACHE_MS) return hit.map;
-
   const rows = await prisma.foodItemCommission.findMany({
     where: { restaurantId, status: true },
     select: { itemId: true, commissionType: true, commissionValue: true },
   });
-  const map = new Map(rows.map((r) => [String(r.itemId), r]));
-  if (itemRulesCache.size > 2000) itemRulesCache.clear();
-  itemRulesCache.set(restaurantId, { map, at: Date.now() });
-  return map;
+  return new Map(rows.map((r) => [String(r.itemId), r]));
 }
 
 export function computeRestaurantCommissionAmount(baseAmount, rule) {
@@ -97,6 +56,9 @@ export function computeRestaurantCommissionAmount(baseAmount, rule) {
  * own rate or by dish rates, never both, so a dish without a rate earns nothing
  * here; the Billing screen will not turn this mode on while one is missing.
  *
+ * A percentage is of the whole line, add-ons included. A flat amount is for
+ * each one sold: Rs 10 on a dish ordered three times is Rs 30.
+ *
  * Pure and exported so the arithmetic can be tested without a database --
  * getting this wrong bills a restaurant the wrong amount on every order, and
  * the rest of the function is lookups.
@@ -104,10 +66,13 @@ export function computeRestaurantCommissionAmount(baseAmount, rule) {
 export function sumItemCommissions(lines, itemRules, cap = Infinity) {
   let total = 0;
   for (const line of lines) {
-    const lineBase = (Number(line?.price) || 0) * (Number(line?.quantity) || 0);
+    const quantity = Number(line?.quantity) || 0;
     const rule = itemRules?.get(String(line?.itemId));
     if (!rule) continue;
-    total += computeRestaurantCommissionAmount(lineBase, rule).commissionAmount;
+    // A flat amount is per unit; a percentage is rounded once, on the line.
+    total += rule.commissionType === 'amount'
+      ? computeRestaurantCommissionAmount(line?.price, rule).commissionAmount * quantity
+      : computeRestaurantCommissionAmount((Number(line?.price) || 0) * quantity, rule).commissionAmount;
   }
   total = Math.round(total * 100) / 100;
   // Never bill more commission than the order was worth.
@@ -126,10 +91,10 @@ function orderLines(orderDoc) {
   return rawLines(orderDoc)
     .map((line) => ({
       itemId: String(line?.itemId ?? line?.id ?? ''),
-      // The restaurant's own price for the line: commission is charged on
-      // what the restaurant charged, not on an admin price-rule markup.
-      // variantPrice wins where a variant was chosen, matching the line.
-      price: Number(line?.baseVariantPrice ?? line?.variantPrice ?? line?.price ?? 0) || 0,
+      // The restaurant's own price for one, with its variant and add-ons, and
+      // without an admin price-rule markup: the same money the overall rate is
+      // charged on. Lines from before price rules have no basePrice.
+      price: Number(line?.basePrice ?? line?.price ?? 0) || 0,
       quantity: Number(line?.quantity ?? 1) || 1,
     }))
     .filter((line) => line.itemId);
@@ -206,8 +171,7 @@ export async function getRestaurantCommissionSnapshot(orderDoc) {
     };
   }
 
-  const rules = await getActiveRestaurantCommissionRules();
-  const rule = rules.find((r) => String(r.restaurantId) === restaurantId) || null;
+  const rule = await prisma.foodRestaurantCommission.findFirst({ where: { restaurantId, status: true } });
 
   if (!rule) return { ...empty, billingMode };
 
