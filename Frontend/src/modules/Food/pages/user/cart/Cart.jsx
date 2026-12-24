@@ -1569,6 +1569,8 @@ export default function Cart() {
   const offerLines = pricing?.appliedCoupons?.length
     ? pricing.appliedCoupons
     : itemDiscountAmount > 0 ? [{ code: appliedCoupon.code, discount: itemDiscountAmount, deliveryDiscount: 0 }] : []
+  // An offer that works only on its own leaves no room for a second one.
+  const canAddOffer = chosenCodes.length === 1 && !offerLines.some((o) => o.exclusive)
   const offersSaved = offerLines.reduce((sum, o) => sum + (Number(o.discount) || 0) + (Number(o.deliveryDiscount) || 0), 0)
   const otherSavings = Math.max(0, savings - itemDiscountAmount)
   const compareItemTotal = getCartCompareItemTotal(cart)
@@ -3022,7 +3024,7 @@ export default function Cart() {
                   </p>
                   <p className={`text-xs mt-0.5 truncate ${appliedCoupon ? "text-[#E64100]/80 font-medium" : "text-gray-500 dark:text-gray-400"}`}>
                     {appliedCoupon
-                      ? `You saved ${RUPEE_SYMBOL}${offersSaved.toFixed(0)} on this order${chosenCodes.length === 1 ? ". You can add one more offer" : ""}`
+                      ? `You saved ${RUPEE_SYMBOL}${offersSaved.toFixed(0)} on this order${canAddOffer ? ". You can add one more offer" : ""}`
                       : loadingCoupons
                         ? "Loading offers..."
                         : availableCoupons.length > 0
@@ -3829,7 +3831,7 @@ export default function Cart() {
                     </div>
                     )
                   })}
-                  {chosenCodes.length === 1 && (
+                  {canAddOffer && (
                     <p className="px-1 text-xs text-gray-500">You can use two offers on one order. Add one more below.</p>
                   )}
 
