@@ -35,7 +35,6 @@ export default function OrdersTable({
   isLoading = false,
   onViewOrder,
   onPrintOrder,
-  onRefund,
   onDeleteOrder,
   onAcceptOrder,
   onRejectOrder,
@@ -691,32 +690,12 @@ export default function OrdersTable({
                           )}
                         </button>
                       )}
-                      {/* Refund: any paid order with money left to return -- cancelled or
-                          delivered (an item missing), online, wallet or collected cash. Repeat
-                          partial refunds are allowed until nothing is left. */}
-                      {(() => {
-                        const picture = refundPicture(order)
-                        if (picture.left > 0 && onRefund) {
-                          return (
-                            <button
-                              onClick={() => onRefund(order)}
-                              className="px-3 py-1.5 rounded-md text-white text-xs font-medium transition-colors shadow-sm flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700"
-                              title="Refund all or part of this order"
-                            >
-                              <span className="text-sm">₹</span>
-                              <span>{picture.legs.length ? "Refund more" : "Refund"}</span>
-                            </button>
-                          )
-                        }
-                        if (picture.legs.some((l) => l.status === "processed" || l.status === "pending")) {
-                          return (
-                            <span className="px-3 py-1.5 rounded-md text-xs font-medium bg-emerald-100 text-emerald-700">
-                              Refunded
-                            </span>
-                          )
-                        }
-                        return null
-                      })()}
+                      {/* The Refund button is in the order's popup only; here, just the badge. */}
+                      {refundPicture(order).legs.some((l) => l.status === "processed" || l.status === "pending") && (
+                        <span className="px-3 py-1.5 rounded-md text-xs font-medium bg-emerald-100 text-emerald-700">
+                          Refunded
+                        </span>
+                      )}
                     </div>
                   </td>
                 )}

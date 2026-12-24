@@ -227,8 +227,6 @@ function assertActiveTrip(row, deliveryPartnerId) {
   if (row.orderStatus === 'delivered') throw new ValidationError('Order already delivered');
 }
 
-/** How close the rider must be to the restaurant or the customer to tap "Reached". */
-export const REACHED_RADIUS_METERS = 50;
 /** A position from the rider's location stream counts for this long. */
 const FRESH_POSITION_MS = 2 * 60 * 1000;
 
@@ -241,12 +239,12 @@ const asPoint = (lat, lng) => {
 };
 
 /**
- * "Reached restaurant" and "Reached customer" only within
- * REACHED_RADIUS_METERS of the place, by the rider's live GPS: the position the
+ * "Reached restaurant" and "Reached customer" only within the distance set in
+ * admin → Dispatch Settings (50 m unless changed), by the rider's live GPS: the position the
  * app sends with the tap, else the last one from its location stream if it is
  * under two minutes old. A place with no pin on file is not checked.
  */
-async function assertRiderWithinReach(deliveryPartnerId, at, place, label) {
+async function assertRiderWithinReach(deliveryPartnerId, at, place, label, limitKey) {
   const target = asPoint(place?.lat, place?.lng);
   if (!target) return;
   let from = asPoint(at?.lat, at?.lng);
@@ -260,9 +258,10 @@ async function assertRiderWithinReach(deliveryPartnerId, at, place, label) {
   }
   if (!from) throw new ValidationError(`Turn on location so we can check you are at the ${label}.`);
   const meters = haversineKm(from.lat, from.lng, target.lat, target.lng) * 1000;
-  if (meters > REACHED_RADIUS_METERS) {
+  const limit = (await dispatchService.getDispatchSettings())[limitKey];
+  if (meters > limit) {
     throw new ValidationError(
-      `You are ${Math.round(meters)} m from the ${label}. Mark reached when you are within ${REACHED_RADIUS_METERS} m.`,
+      `You are ${Math.round(meters)} m from the ${label}. Mark reached when you are within ${limit} m.`,
     );
   }
 }
@@ -880,7 +879,7 @@ export async function confirmReachedPickupDelivery(orderId, deliveryPartnerId, a
     where: { id: row.restaurantId },
     select: { latitude: true, longitude: true },
   });
-  await assertRiderWithinReach(deliveryPartnerId, at, { lat: restaurantPin?.latitude, lng: restaurantPin?.longitude }, 'restaurant');
+  await assertRiderWithinReach(deliveryPartnerId, at, { lat: restaurantPin?.latitude, lng: restaurantPin?.longitude }, 'restaurant', 'restaurantArrivalMeters');
 
   const from = currentStatus || currentPhase || row.orderStatus;
 
@@ -1012,7 +1011,7 @@ export async function confirmReachedDropDelivery(orderId, deliveryPartnerId, at 
   }
 
   const alreadyAtDrop = row.deliveryPhase === 'at_drop' || row.deliveryStatus === 'reached_drop';
-  if (!alreadyAtDrop) await assertRiderWithinReach(deliveryPartnerId, at, { lat: row.addrLat, lng: row.addrLng }, "customer's location");
+  if (!alreadyAtDrop) await assertRiderWithinReach(deliveryPartnerId, at, { lat: row.addrLat, lng: row.addrLng }, "customer's location", 'customerArrivalMeters');
   const fromPhase = row.deliveryStatus || row.deliveryPhase || row.orderStatus || '';
 
   // Never regenerate an OTP the customer may already be displaying. It is shown from

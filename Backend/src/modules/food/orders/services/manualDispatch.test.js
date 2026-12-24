@@ -244,6 +244,27 @@ test('the assigned rider accepts; the order leaves the queue', async () => {
     }
 });
 
+test('request count, retry interval and arrival distances: saved, checked, and left alone when not sent', async () => {
+    const before = await getDispatchSettings();
+    try {
+        const saved = await updateDispatchSettings(before.dispatchMode, null, {
+            maxRequestsPerRider: 2, retryIntervalSeconds: 20, restaurantArrivalMeters: 120, customerArrivalMeters: 80,
+        });
+        assert.deepEqual(
+            [saved.maxRequestsPerRider, saved.retryIntervalSeconds, saved.restaurantArrivalMeters, saved.customerArrivalMeters],
+            [2, 20, 120, 80],
+        );
+        const later = await updateDispatchSettings(before.dispatchMode, null, { retryIntervalSeconds: null });
+        assert.deepEqual([later.maxRequestsPerRider, later.retryIntervalSeconds, later.restaurantArrivalMeters], [2, null, 120]);
+        for (const bad of [{ maxRequestsPerRider: 0 }, { maxRequestsPerRider: null }, { retryIntervalSeconds: 151 }, { restaurantArrivalMeters: 5 }, { customerArrivalMeters: 5001 }]) {
+            await assert.rejects(() => updateDispatchSettings(before.dispatchMode, null, bad), /must be/);
+        }
+    } finally {
+        const { maxRequestsPerRider, retryIntervalSeconds, restaurantArrivalMeters, customerArrivalMeters } = before;
+        await updateDispatchSettings(before.dispatchMode, null, { maxRequestsPerRider, retryIntervalSeconds, restaurantArrivalMeters, customerArrivalMeters });
+    }
+});
+
 test('no answer in time sends the order back to the queue', async () => {
     const id = await confirmedOrder();
     const { riders: list } = await listEligibleRiders(id);

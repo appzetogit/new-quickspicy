@@ -102,7 +102,7 @@ export default function Bonus() {
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
                     <button type="button" onClick={() => { setEditing(i); setDraft({ ...BLANK, ...r, maxBonus: r.maxBonus || "" }) }} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold">Edit</button>
-                    <button type="button" disabled={saving} onClick={() => window.confirm(`Delete the bonus "${r.title}"?`) && persist({ ...value, rules: rules.filter((_, j) => j !== i) }, "Bonus deleted")}
+                    <button type="button" disabled={saving} data-admin-delete onClick={() => window.confirm(`Delete the bonus "${r.title}"?`) && persist({ ...value, rules: rules.filter((_, j) => j !== i) }, "Bonus deleted")}
                       className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"><Trash2 className="w-3.5 h-3.5" />Delete</button>
                   </td>
                 </tr>))}

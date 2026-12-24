@@ -142,6 +142,15 @@ const DRIVER_ACCEPT_WINDOW_MS = 45000;
  */
 export const MAX_REQUESTS_PER_RIDER = 3;
 
+/** Whole-number dispatch settings: column, default, limits, message. */
+const LIMITS = {
+  maxRequestsPerRider: [MAX_REQUESTS_PER_RIDER, 1, 10, 'Requests per rider must be 1 to 10'],
+  // Below the watchdog's 3 minutes, or it would restart the search early.
+  retryIntervalSeconds: [null, 5, 150, 'Retry interval must be 5 to 150 seconds'],
+  restaurantArrivalMeters: [50, 10, 5000, 'Restaurant arrival distance must be 10 to 5000 metres'],
+  customerArrivalMeters: [50, 10, 5000, 'Customer arrival distance must be 10 to 5000 metres'],
+};
+
 /**
  * Flat, string-only data map for the incoming-order push.
  *
@@ -336,6 +345,7 @@ export async function getDispatchSettings() {
       Number(row?.riderAcceptWindowSeconds) || DRIVER_ACCEPT_WINDOW_MS / 1000)),
     maxActiveOrdersPerRider: Math.min(MAX_ORDERS_PER_RIDER_CAP, Math.max(1,
       Math.trunc(Number(row?.maxActiveOrdersPerRider)) || 1)),
+    ...Object.fromEntries(Object.entries(LIMITS).map(([key, [fallback]]) => [key, row?.[key] ?? fallback])),
   };
 }
 
@@ -375,6 +385,16 @@ export async function updateDispatchSettings(dispatchMode, adminId, extra = {}) 
       throw new ValidationError(`Orders per rider must be 1 to ${MAX_ORDERS_PER_RIDER_CAP}`);
     }
     data.maxActiveOrdersPerRider = Math.round(maxOrders);
+  }
+  for (const [key, [fallback, min, max, message]] of Object.entries(LIMITS)) {
+    if (extra[key] === undefined) continue;
+    if (extra[key] === null && fallback === null) {
+      data[key] = null;
+      continue;
+    }
+    const value = extra[key] === null ? NaN : Number(extra[key]);
+    if (!Number.isFinite(value) || value < min || value > max) throw new ValidationError(message);
+    data[key] = Math.round(value);
   }
   const before = await getDispatchSettings();
   await prisma.foodSettings.upsert({
@@ -476,7 +496,7 @@ export async function expireRiderOffer(row, partnerId, offerId = null) {
  *
  * A round ends when every free rider in range has been asked. After a pause
  * of one window the next round starts, and riders who said no may be asked
- * again (with a fresh offer), MAX_REQUESTS_PER_RIDER times at most; after that
+ * again (with a fresh offer), maxRequestsPerRider times at most; after that
  * the order goes to the admin queue. Riders an admin took the order off
  * ('deassigned') are never asked again.
  *
@@ -495,7 +515,7 @@ export async function tryAutoAssign(orderId, options = {}) {
     return enterManualQueue(id, options);
   }
 
-  const { riderAcceptWindowSeconds } = await getDispatchSettings();
+  const { riderAcceptWindowSeconds, maxRequestsPerRider, retryIntervalSeconds } = await getDispatchSettings();
   const windowMs = riderAcceptWindowSeconds * 1000;
   // Small buffer above the accept window so an in-flight offer isn't reclaimed early.
   const lockTimeout = windowMs + 5000;
@@ -554,7 +574,7 @@ export async function tryAutoAssign(orderId, options = {}) {
       if (!['offered', 'rejected', 'timeout'].includes(o.action) || new Date(o.at).getTime() < huntStart) continue;
       asks.set(String(o.partnerId), (asks.get(String(o.partnerId)) || 0) + 1);
     }
-    const askedOut = [...asks.values()].some((n) => n >= MAX_REQUESTS_PER_RIDER);
+    const askedOut = [...asks.values()].some((n) => n >= maxRequestsPerRider);
     // Already handed to the admins: a late timer, the watchdog or a decline of
     // the admin's own pick does not start the requests again.
     if (row.awaitingManualAt && askedOut) {
@@ -627,14 +647,14 @@ export async function tryAutoAssign(orderId, options = {}) {
     const left = partners.filter((p) => {
       const key = String(p.partnerId);
       return !neverAgain.has(key) && !busy.has(key) && !cashBlocked.has(key) && !outsideZone.has(key)
-        && (asks.get(key) || 0) < MAX_REQUESTS_PER_RIDER;
+        && (asks.get(key) || 0) < maxRequestsPerRider;
     });
     const free = left.filter((p) => !holdingOffer.has(String(p.partnerId)));
     const next = free.find((p) => !askedThisRound.has(String(p.partnerId)));
 
     // Everyone who could take it has had all their requests.
     if (askedOut && !left.length) {
-      logger.warn(`tryAutoAssign: nobody accepted ${id} after ${MAX_REQUESTS_PER_RIDER} requests each; waiting for an admin.`);
+      logger.warn(`tryAutoAssign: nobody accepted ${id} after ${maxRequestsPerRider} requests each; waiting for an admin.`);
       await enterManualQueue(id, { reason: 'no_accept' });
       return order;
     }
@@ -648,7 +668,7 @@ export async function tryAutoAssign(orderId, options = {}) {
       );
       await addOrderJob(
         { action: 'DISPATCH_TIMEOUT_CHECK', orderMongoId: id, orderId: id, attempt: attempt + 1, newRound: roundOver },
-        { delay: windowMs },
+        { delay: roundOver && retryIntervalSeconds ? retryIntervalSeconds * 1000 : windowMs },
       );
       return order;
     }

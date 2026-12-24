@@ -65,3 +65,13 @@ test('a 404 is still pruned', async () => {
         true,
     );
 });
+
+test('emojis and Telugu reach the phone as typed; damaged text is repaired', async () => {
+    const { normalizeNotificationText: clean } = await loadWith({ keyProject: 'quickspicy-other', envProject: undefined });
+    assert.equal(clean('🥤 5% OFF ON MILKSHAKES! 😍'), '🥤 5% OFF ON MILKSHAKES! 😍');
+    assert.equal(clean('Enjoy! ❤️ 👨‍🍳 👍🏽 🇮🇳 ₹50'), 'Enjoy! ❤️ 👨‍🍳 👍🏽 🇮🇳 ₹50', 'joined, toned and flag emojis stay whole');
+    assert.equal(clean('మీ ఆర్డర్ సిద్ధం'), 'మీ ఆర్డర్ సిద్ధం');
+    assert.equal(clean('Pâtisserie 😍'), 'Pâtisserie 😍');
+    assert.equal(clean(Buffer.from('😍 Hi', 'utf8').toString('latin1')), '😍 Hi');
+    assert.equal(clean('Cut \uD83D short\n[user] line'), 'Cut short [user] line', 'half an emoji and control characters go');
+});

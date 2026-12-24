@@ -696,7 +696,7 @@ export default function NotificationBroadcast() {
                     <td className="py-4 text-right">
                       <button
                         type="button"
-                        onClick={() => handleDelete(item?._id)}
+                        data-admin-delete onClick={() => handleDelete(item?._id)}
                         className="inline-flex items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
                       >
                         <Trash2 className="w-4 h-4" />

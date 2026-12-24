@@ -292,7 +292,7 @@ export default function JoinUsPageSetup() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => handleDeleteField(field.id)}
+                      data-admin-delete onClick={() => handleDeleteField(field.id)}
                       className="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

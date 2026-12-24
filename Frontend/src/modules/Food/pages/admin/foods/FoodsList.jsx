@@ -1009,7 +1009,7 @@ export default function FoodsList() {
               {isRestaurantSelected && selectedDeleteCount > 0 && (
                 <button
                   type="button"
-                  onClick={handleBulkDelete}
+                  data-admin-delete onClick={handleBulkDelete}
                   disabled={isBulkDeleting}
                   className="px-3 py-2 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700 disabled:opacity-60 inline-flex items-center gap-2"
                 >

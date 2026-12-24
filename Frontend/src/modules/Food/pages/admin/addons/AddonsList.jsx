@@ -442,7 +442,7 @@ export default function AddonsList() {
                           Edit
                         </button>
                         <button
-                          onClick={() => handleDelete(addon)}
+                          data-admin-delete onClick={() => handleDelete(addon)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />

@@ -1916,6 +1916,13 @@ model FoodSettings {
   /// How many accepted, unfinished orders one rider may carry at once (peak
   /// time batching). 1 = one trip at a time, the behaviour before this existed.
   maxActiveOrdersPerRider   Int       @default(1)
+  /// How many times one rider is asked for the same order before an admin gets it.
+  maxRequestsPerRider       Int       @default(3)
+  /// Pause before riders who said no are asked again. NULL = the accept window.
+  retryIntervalSeconds      Int?
+  /// How near a rider must be to tap "Reached restaurant" / "Reached customer".
+  restaurantArrivalMeters   Int       @default(50)
+  customerArrivalMeters     Int       @default(50)
   updatedByRole             String?
   updatedByAdminId          String?   @db.VarChar(24)
   updatedAtBy               DateTime?

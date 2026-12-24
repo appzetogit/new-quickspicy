@@ -257,7 +257,12 @@ export function validateDispatchSettingsDto(body) {
         manualAcceptWindowSeconds: z.number().finite().int().min(30).max(900).optional(),
         manualQueueAlertMinutes: z.number().finite().int().min(1).max(120).optional(),
         riderAcceptWindowSeconds: z.number().finite().int().min(15).max(300).optional(),
-        maxActiveOrdersPerRider: z.number().finite().int().min(1).max(5).optional()
+        maxActiveOrdersPerRider: z.number().finite().int().min(1).max(5).optional(),
+        // Limits are checked in updateDispatchSettings.
+        maxRequestsPerRider: z.number().finite().int().optional(),
+        retryIntervalSeconds: z.number().finite().int().nullable().optional(),
+        restaurantArrivalMeters: z.number().finite().int().optional(),
+        customerArrivalMeters: z.number().finite().int().optional()
     });
     const result = schema.safeParse(body);
     if (!result.success) {

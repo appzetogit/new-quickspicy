@@ -193,6 +193,7 @@ export function resolvePermissionSubmenuByPath(pathname = "") {
 export function canAdminAccess(adminUser, section, action = "view", submenuKey = null) {
   if (!section) return true;
   if (isSuperAdmin(adminUser)) return true;
+  if (action === "delete") return false; // the super admin's alone, as on the server
   const permissions = getAdminPermissions(adminUser);
   const actions = Array.isArray(permissions?.[section]) ? permissions[section] : [];
   if (!actions.includes(action)) return false;

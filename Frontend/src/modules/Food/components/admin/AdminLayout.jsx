@@ -4,6 +4,8 @@ import { useFitTablesToViewport } from "./useFitTablesToViewport"
 import AdminSidebar from "./AdminSidebar"
 import AdminNavbar from "./AdminNavbar"
 import { API_BASE_URL } from "@food/api/config"
+import { isSuperAdmin } from "@food/utils/adminRbac"
+import { getCurrentUser } from "@food/utils/auth"
 import AdminPageLoader from "./AdminPageLoader"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -15,6 +17,14 @@ export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const mainContentRef = useRef(null);
+
+  // Sub-admins cannot delete: global.css hides the delete buttons under this
+  // class (on <html>, so menus drawn outside the layout count too).
+  useEffect(() => {
+    const user = getCurrentUser("admin")
+    document.documentElement.classList.toggle("admin-no-delete", Boolean(user) && !isSuperAdmin(user))
+    return () => document.documentElement.classList.remove("admin-no-delete")
+  }, [location.pathname])
 
   // Give every table on the page the height that is actually left below it,
   // rather than the one constant the stylesheet has to guess at.

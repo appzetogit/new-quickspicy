@@ -13,7 +13,6 @@ import OrdersTable from "@food/components/admin/orders/OrdersTable"
 import FilterPanel from "@food/components/admin/orders/FilterPanel"
 import ViewOrderDialog from "@food/components/admin/orders/ViewOrderDialog"
 import SettingsDialog from "@food/components/admin/orders/SettingsDialog"
-import RefundModal from "@food/components/admin/orders/RefundModal"
 import { orderStage } from "@food/components/admin/orders/orderStage"
 import { RiderPicker } from "@food/pages/admin/dispatch/AssignRider"
 import { useOrdersManagement } from "@food/components/admin/orders/useOrdersManagement"
@@ -124,13 +123,10 @@ export default function OrdersPage({ statusKey = "all" }) {
   const [isInitialLoading, setIsInitialLoading] = useState(true)
   const [isTableLoading, setIsTableLoading] = useState(false)
   const hasLoadedOnceRef = useRef(false)
-  const [processingRefund, setProcessingRefund] = useState(null)
   const [processingActionOrderId, setProcessingActionOrderId] = useState(null)
   const [deletingOrderId, setDeletingOrderId] = useState(null)
-  const [refundModalOpen, setRefundModalOpen] = useState(false)
   // Order whose rider the admin is choosing by hand (Assign next to Resend).
   const [assigningOrder, setAssigningOrder] = useState(null)
-  const [selectedOrderForRefund, setSelectedOrderForRefund] = useState(null)
   const showLoadingSkeleton = useDelayedLoading(isInitialLoading, { delay: 120, minDuration: 360 })
   const seenOrderIdsRef = useRef(new Set())
   const isFirstLoadRef = useRef(true)
@@ -177,8 +173,6 @@ export default function OrdersPage({ statusKey = "all" }) {
     })()
     return repaired
       .replace(/^\s*(?:[\uD800-\uDBFF][\uDC00-\uDFFF]\s*)*\[(user|shop|restaurant|delivery|admin)\]\s*/i, "")
-      .replace(/[ÂÃâð][^\s]{0,3}/g, " ")
-      .replace(/[^\x20-\x7E\n\r\t]+/g, " ")
       .replace(/\s+/g, " ")
       .trim()
   }, [])
@@ -1349,128 +1343,6 @@ Reason (required, shown to the restaurant and the customer):`,
     }
   }
 
-  // Every refund goes through the modal: it shows how the order was paid, what
-  // has been refunded already, and lets the admin send it to the original
-  // method or all to the wallet.
-  const handleRefund = (order) => {
-    setSelectedOrderForRefund(order)
-    setRefundModalOpen(true)
-  }
-
-  // Process refund with amount
-  const processRefund = async (order, refundAmount = null, destination = "original", extra = {}) => {
-    // Try using MongoDB _id first (more reliable for route matching), then fallback to orderId string
-    // Backend accepts either MongoDB ObjectId (24 chars) or orderId string
-    // Using MongoDB _id is more reliable for route matching (no dashes/special chars)
-    const orderIdToUse = order.id || order._id || order.orderId
-    
-    if (!orderIdToUse) {
-      debugError('? No orderId found in order object:', order)
-      toast.error('Order ID not found. Please refresh the page and try again.')
-      return
-    }
-    
-    debugLog('?? Order details for refund:', {
-      orderIdString: order.orderId,
-      mongoId: order.id,
-      orderIdToUse,
-      willUse: order.orderId ? 'orderId string' : 'MongoDB _id',
-      refundAmount
-    })
-
-    try {
-      setProcessingRefund(orderIdToUse)
-      
-      debugLog('?? Processing refund for order:', {
-        orderId: order.orderId,
-        id: order.id,
-        _id: order._id,
-        orderIdToUse,
-        refundAmount,
-        url: `/api/admin/orders/${orderIdToUse}/refund`
-      })
-      
-      // Include refundAmount in request body if provided (ensure it's a number)
-      const requestData = {
-        ...(refundAmount !== null ? { refundAmount: parseFloat(refundAmount) } : {}),
-        destination,
-        chargedTo: extra.chargedTo === "restaurant" ? "restaurant" : "platform",
-        ...(extra.reason ? { reason: extra.reason } : {}),
-      }
-      debugLog('?? Request data being sent:', requestData)
-      const response = await adminAPI.processRefund(orderIdToUse, requestData)
-      
-      if (response.data?.success) {
-        toast.success(`Refund started for order ${order.orderId}`)
-        // The server's refund state (per part, pending or done) comes back with the list.
-        // Refresh the orders list to get updated data
-        await fetchOrdersRef.current({ silent: true, withRingCheck: false, force: true })
-      } else {
-        toast.error(response.data?.message || "Failed to process refund")
-      }
-    } catch (error) {
-      debugError("? Error processing refund:", error)
-      
-      // Log full error details for debugging
-      const errorDetails = {
-        message: error.message,
-        status: error.response?.status,
-        statusText: error.response?.statusText,
-        data: error.response?.data,
-        url: error.config?.url,
-        baseURL: error.config?.baseURL,
-        fullURL: error.config?.baseURL + error.config?.url,
-        orderId: orderIdToUse,
-        refundAmount: refundAmount,
-        order: {
-          id: order.id,
-          orderId: order.orderId,
-          _id: order._id
-        },
-        stack: error.stack
-      }
-      debugError("? Error details:", JSON.stringify(errorDetails, null, 2))
-      
-      // Show more specific error message
-      let errorMessage = "Failed to process refund"
-      
-      if (error.response) {
-        // Server responded with error
-        if (error.response.status === 404) {
-          errorMessage = `Order not found (ID: ${orderIdToUse}). Please check if the order exists.`
-        } else if (error.response.status === 400) {
-          errorMessage = error.response.data?.message || "Invalid request. Please check the refund amount."
-        } else if (error.response.status === 500) {
-          errorMessage = error.response.data?.message || "Server error. Please try again later."
-        } else if (error.response.data?.message) {
-          errorMessage = error.response.data.message
-        } else {
-          errorMessage = `Error ${error.response.status}: ${error.response.statusText || "Unknown error"}`
-        }
-      } else if (error.request) {
-        // Request was made but no response received
-        errorMessage = "Network error. Please check your internet connection and try again."
-      } else {
-        // Error in setting up the request
-        errorMessage = error.message || "Failed to process refund"
-      }
-      
-      debugError("? Final error message:", errorMessage)
-      toast.error(errorMessage)
-    } finally {
-      setProcessingRefund(null)
-      setRefundModalOpen(false)
-      setSelectedOrderForRefund(null)
-    }
-  }
-
-  // Handle refund confirmation from modal
-  const handleRefundConfirm = (amount, destination, extra) => {
-    if (selectedOrderForRefund) {
-      processRefund(selectedOrderForRefund, amount, destination, extra)
-    }
-  }
-
   if (showLoadingSkeleton) {
     return (
       <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 p-4 lg:p-6">
@@ -1545,13 +1417,6 @@ Reason (required, shown to the restaurant and the customer):`,
           }}
         />
       ) : null}
-      <RefundModal
-        isOpen={refundModalOpen}
-        onOpenChange={setRefundModalOpen}
-        order={selectedOrderForRefund}
-        onConfirm={handleRefundConfirm}
-        isProcessing={processingRefund !== null}
-      />
       <OrdersTable 
         orders={normalizedOrders} 
         visibleColumns={visibleColumns}
@@ -1566,7 +1431,6 @@ Reason (required, shown to the restaurant and the customer):`,
         onPageChange={setApiPage}
         onViewOrder={handleViewOrder}
         onPrintOrder={handlePrintOrder}
-        onRefund={handleRefund}
         onDeleteOrder={statusKey === "all" ? handleDeleteOrder : undefined}
         onAcceptOrder={statusKey === "all" || statusKey === "pending" ? handleAcceptOrder : undefined}
         onRejectOrder={statusKey === "all" || statusKey === "pending" ? handleRejectOrder : undefined}

@@ -204,6 +204,23 @@ test('a rider who declined is not asked again this round; a later round asks aga
     await offline(solo);
 });
 
+test('the admin sets how many requests each rider gets', async () => {
+    const { updateDispatchSettings, getDispatchSettings } = await import('./order-dispatch.service.js');
+    const before = await getDispatchSettings();
+    const solo = await rider('Once', 0.3);
+    await updateDispatchSettings(before.dispatchMode, null, { maxRequestsPerRider: 1 });
+    try {
+        const id = await confirmedOrder();
+        await tryAutoAssign(id);
+        await rejectOrderDelivery(id, solo.id);
+        await until(async () => (await orderRow(id)).awaitingManualAt);
+        assert.equal((await orderRow(id)).dispatchOffers.length, 1);
+    } finally {
+        await updateDispatchSettings(before.dispatchMode, null, { maxRequestsPerRider: before.maxRequestsPerRider });
+        await offline(solo);
+    }
+});
+
 test('three requests per rider, then the order is the admin\'s until Resend', async () => {
     const solo = await rider('Three times', 0.3);
     const id = await confirmedOrder();

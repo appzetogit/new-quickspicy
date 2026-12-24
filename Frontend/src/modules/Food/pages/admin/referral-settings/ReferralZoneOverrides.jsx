@@ -204,7 +204,7 @@ export default function ReferralZoneOverrides({ globalSettings }) {
                       <button type="button" onClick={() => startEdit(row)} disabled={Boolean(draft)} className="p-1.5 rounded hover:bg-slate-100 text-slate-700" title="Edit">
                         <Pencil className="w-4 h-4" />
                       </button>
-                      <button type="button" onClick={() => remove(row)} disabled={Boolean(draft)} className="p-1.5 rounded hover:bg-red-50 text-red-600" title="Remove">
+                      <button type="button" data-admin-delete onClick={() => remove(row)} disabled={Boolean(draft)} className="p-1.5 rounded hover:bg-red-50 text-red-600" title="Remove">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </td>

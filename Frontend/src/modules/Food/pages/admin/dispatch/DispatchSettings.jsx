@@ -20,7 +20,7 @@ const MANUAL_WARNING = (where) =>
 
 export default function DispatchSettings() {
   const [data, setData] = useState(null)
-  const [form, setForm] = useState({ dispatchMode: "auto", riderAcceptWindowSeconds: 45, manualAcceptWindowSeconds: 120, manualQueueAlertMinutes: 5, maxActiveOrdersPerRider: 1 })
+  const [form, setForm] = useState({ dispatchMode: "auto", riderAcceptWindowSeconds: 45, manualAcceptWindowSeconds: 120, manualQueueAlertMinutes: 5, maxActiveOrdersPerRider: 1, maxRequestsPerRider: 3, retryIntervalSeconds: "", restaurantArrivalMeters: 50, customerArrivalMeters: 50 })
   const [saving, setSaving] = useState("")
 
   const load = async () => {
@@ -33,6 +33,10 @@ export default function DispatchSettings() {
         manualAcceptWindowSeconds: d.manualAcceptWindowSeconds || 120,
         manualQueueAlertMinutes: d.manualQueueAlertMinutes || 5,
         maxActiveOrdersPerRider: d.maxActiveOrdersPerRider || 1,
+        maxRequestsPerRider: d.maxRequestsPerRider || 3,
+        retryIntervalSeconds: d.retryIntervalSeconds ?? "",
+        restaurantArrivalMeters: d.restaurantArrivalMeters || 50,
+        customerArrivalMeters: d.customerArrivalMeters || 50,
       })
     } catch (e) {
       toast.error(errText(e, "Could not load dispatch settings"))
@@ -52,6 +56,10 @@ export default function DispatchSettings() {
         manualAcceptWindowSeconds: Number(form.manualAcceptWindowSeconds),
         manualQueueAlertMinutes: Number(form.manualQueueAlertMinutes),
         maxActiveOrdersPerRider: Number(form.maxActiveOrdersPerRider),
+        maxRequestsPerRider: Number(form.maxRequestsPerRider),
+        retryIntervalSeconds: form.retryIntervalSeconds === "" ? null : Number(form.retryIntervalSeconds),
+        restaurantArrivalMeters: Number(form.restaurantArrivalMeters),
+        customerArrivalMeters: Number(form.customerArrivalMeters),
       })))
       toast.success("Dispatch settings saved")
     } catch (e) {
@@ -158,6 +166,26 @@ export default function DispatchSettings() {
               />
               <span className="block text-xs text-slate-400 mt-1">1 = one trip at a time. Raise it at peak time so a rider on a trip can still be offered or assigned another order (needs the latest rider app).</span>
             </label>
+            {[
+              ["maxRequestsPerRider", "Times each rider is asked for the same order", 1, 10, "", "After this many requests with no accept, the order goes to Assign Rider for an admin."],
+              ["retryIntervalSeconds", "Wait before asking the riders again (seconds)", 5, 150, "Same as the accept time", "Used once every free rider has been asked and none accepted."],
+              ["restaurantArrivalMeters", "Rider can tap Reached Restaurant within (metres)", 10, 5000, "", "Checked against the restaurant's map pin by the rider's live GPS."],
+              ["customerArrivalMeters", "Rider can tap Reached Customer within (metres)", 10, 5000, "", "Checked against the pin on the customer's address."],
+            ].map(([key, label, min, max, placeholder, help]) => (
+              <label key={key} className="text-sm text-slate-700">
+                {label}
+                <input
+                  type="number"
+                  min={min}
+                  max={max}
+                  placeholder={placeholder}
+                  value={form[key]}
+                  onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                  className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                />
+                <span className="block text-xs text-slate-400 mt-1">{help}</span>
+              </label>
+            ))}
           </div>
           <div className="flex justify-end">
             <button

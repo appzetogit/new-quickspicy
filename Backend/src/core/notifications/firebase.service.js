@@ -108,17 +108,18 @@ export const resetFirebaseCredentialCache = () => {
 };
 
 const sanitizeString = (value) => String(value ?? '').trim();
-const normalizeNotificationText = (value) => {
+export const normalizeNotificationText = (value) => {
     const raw = sanitizeString(value);
     if (!raw) return '';
 
     const repaired = (() => {
         // Typical mojibake markers when UTF-8 is decoded as latin1/cp1252.
         if (!/[ðÃÂâ]/.test(raw)) return raw;
+        // Real Unicode (an emoji, Telugu) next to such a letter is not damage.
+        if (/[^\u0000-\u00FF]/.test(raw)) return raw;
         try {
             const decoded = Buffer.from(raw, 'latin1').toString('utf8');
-            if (decoded && !decoded.includes('�')) return decoded;
-            return decoded || raw;
+            return decoded && !decoded.includes('�') ? decoded : raw;
         } catch {
             return raw;
         }
@@ -131,8 +132,9 @@ const normalizeNotificationText = (value) => {
         .replace(/�[A-Za-z0-9{}[\]\\/_.:-]*/g, ' ')
         // Remove remaining control chars and collapse spaces.
         .replace(/[\u0000-\u001F\u007F]/g, ' ')
-        // Force plain text for notifications.
-        .replace(/[^\x20-\x7E]/g, ' ')
+        // Half of a split emoji cannot be sent as UTF-8. Whole emojis, Telugu
+        // and ₹ stay: phones show them.
+        .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 };

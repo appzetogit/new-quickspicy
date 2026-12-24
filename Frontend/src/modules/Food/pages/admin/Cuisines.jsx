@@ -182,7 +182,7 @@ export default function Cuisines() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => remove(cuisine)}
+                          data-admin-delete onClick={() => remove(cuisine)}
                           aria-label={`Remove ${cuisine.name}`}
                           className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50"
                         >

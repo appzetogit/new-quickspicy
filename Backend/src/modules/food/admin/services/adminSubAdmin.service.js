@@ -3,8 +3,9 @@ import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { hashAdminPassword } from '../../../../core/auth/adminPassword.util.js';
 import {
-    ADMIN_FULL_PERMISSIONS,
+    ADMIN_PERMISSION_SECTIONS,
     ADMIN_SUBMENU_CATALOG,
+    SUB_ADMIN_ACTIONS,
     isValidPermissionPayload,
     sanitizeAdminPermissions,
 } from '../../../../constants/permissions.js';
@@ -210,13 +211,13 @@ export async function deleteSubAdmin(id, actorId) {
 
 export function getAdminPermissionCatalog() {
     return {
-        actions: ['view', 'create', 'edit', 'delete', 'export'],
+        actions: [...SUB_ADMIN_ACTIONS],
         // Each section's submenus ({key, label, path}) come from the one
         // catalogue in constants/adminPermissionCatalog.js; the role editor
         // lists them under the section row.
-        sections: Object.keys(ADMIN_FULL_PERMISSIONS).map((section) => ({
+        sections: ADMIN_PERMISSION_SECTIONS.map((section) => ({
             key: section,
-            actions: ADMIN_FULL_PERMISSIONS[section],
+            actions: [...SUB_ADMIN_ACTIONS],
             submenus: (ADMIN_SUBMENU_CATALOG[section] || []).map(({ key, label, path }) => ({ key, label, path })),
         })),
     };

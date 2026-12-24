@@ -304,6 +304,16 @@ test('reached restaurant and reached customer need the rider within 50 m, by liv
     const order = await newOrder({ dispatchStatus: 'accepted', dispatchDeliveryPartnerId: rider.id });
     // About 110 m north of the restaurant: refused, and saying how far.
     await assert.rejects(confirmReachedPickupDelivery(order.id, rider.id, { lat: 22.7206, lng: 75.8577 }), /You are 11\d m from the restaurant/);
+    // The distance is the admin's setting; the customer's is separate.
+    const { updateDispatchSettings, getDispatchSettings } = await import('../../orders/services/order-dispatch.service.js');
+    const { dispatchMode } = await getDispatchSettings();
+    await updateDispatchSettings(dispatchMode, null, { restaurantArrivalMeters: 150 });
+    try {
+        const near = await newOrder({ dispatchStatus: 'accepted', dispatchDeliveryPartnerId: rider.id });
+        await confirmReachedPickupDelivery(near.id, rider.id, { lat: 22.7206, lng: 75.8577 });
+    } finally {
+        await updateDispatchSettings(dispatchMode, null, { restaurantArrivalMeters: 50 });
+    }
     // No position sent and none fresh from the location stream.
     await assert.rejects(confirmReachedPickupDelivery(order.id, rider.id), /Turn on location/);
     await prisma.foodDeliveryPartner.update({

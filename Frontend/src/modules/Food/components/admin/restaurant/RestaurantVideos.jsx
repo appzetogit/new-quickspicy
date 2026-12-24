@@ -110,7 +110,7 @@ export default function RestaurantVideos({ restaurantId }) {
               <video src={v.url} controls preload="metadata" className="w-full h-40 bg-black object-contain" />
               <button
                 type="button"
-                onClick={() => handleDelete(v)}
+                data-admin-delete onClick={() => handleDelete(v)}
                 disabled={busy === v.path}
                 className="absolute top-2 right-2 p-1.5 rounded-md bg-white/90 text-slate-600 hover:text-red-600 shadow"
                 title="Remove this video"

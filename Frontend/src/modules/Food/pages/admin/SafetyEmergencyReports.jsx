@@ -402,7 +402,7 @@ export default function SafetyEmergencyReports() {
 
                           <DropdownMenuSeparator />
                           <DropdownMenuItem 
-                            onClick={() => handleDelete(report._id)}
+                            data-admin-delete onClick={() => handleDelete(report._id)}
                             className="text-red-600"
                           >
                             <Trash2 className="w-4 h-4 mr-2" />

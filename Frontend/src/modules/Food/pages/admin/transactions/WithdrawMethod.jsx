@@ -109,7 +109,7 @@ export default function WithdrawMethod() {
                   <td className="px-4 py-3"><button type="button" disabled={saving} onClick={() => persist(methods.map((x, j) => (j === i ? { ...x, isActive: !x.isActive } : x)), "Saved")} className={`rounded-full px-3 py-1 text-xs font-semibold ${m.isActive ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-700"}`}>{m.isActive ? "Active" : "Off"}</button></td>
                   <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
                     <button type="button" onClick={() => { setEditing(i); setDraft({ ...BLANK, ...m, fields: (m.fields || []).map((f) => ({ ...BLANK_FIELD, ...f })) }) }} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold">Edit</button>
-                    <button type="button" disabled={saving} onClick={() => window.confirm(`Delete the withdraw method "${m.name}"?`) && persist(methods.filter((_, j) => j !== i), "Method deleted")} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white">Delete</button>
+                    <button type="button" disabled={saving} data-admin-delete onClick={() => window.confirm(`Delete the withdraw method "${m.name}"?`) && persist(methods.filter((_, j) => j !== i), "Method deleted")} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white">Delete</button>
                   </td>
                 </tr>))}
               </tbody>

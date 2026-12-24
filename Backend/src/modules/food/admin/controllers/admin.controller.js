@@ -12,7 +12,7 @@ import { validateDeliveryCommissionRuleDto, validateOptionalStatusDto, validateR
 import { validateFeeSettingsUpsertDto } from '../validators/feeSettings.validator.js';
 import { validateDeliveryEmergencyHelpUpsertDto } from '../validators/deliveryEmergencyHelp.validator.js';
 import { validateReferralSettingsUpsertDto } from '../validators/referralSettings.validator.js';
-import { ADMIN_ACTIONS, ADMIN_PERMISSION_SECTIONS, sanitizeAdminPermissions } from '../../../../constants/permissions.js';
+import { SUB_ADMIN_ACTIONS, ADMIN_PERMISSION_SECTIONS, sanitizeAdminPermissions } from '../../../../constants/permissions.js';
 import {
     effectiveCod,
     parseZoneCodSettings,
@@ -380,7 +380,7 @@ export async function getAdminPermissionCatalog(req, res, next) {
     try {
         if (!ensureSuperAdmin(req, res)) return;
         const data = adminService.getAdminPermissionCatalog();
-        const visibleActions = ADMIN_ACTIONS.filter((action) => action !== 'export');
+        const visibleActions = SUB_ADMIN_ACTIONS.filter((action) => action !== 'export');
         const sections = Array.isArray(data?.sections)
             ? data.sections.map((section) => ({
                   ...section,

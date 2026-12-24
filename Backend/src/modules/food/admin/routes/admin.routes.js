@@ -106,6 +106,17 @@ router.use(async (req, _res, next) => {
     }
 });
 
+// Only the super admin deletes. Before every other rule, so a path no
+// permission section covers is refused too. Clearing one's own alerts is not
+// deleting a record.
+router.use((req, res, next) => {
+    const deleting = (req.method === 'DELETE' && !req.path.startsWith('/alerts/inbox'))
+        || (req.method === 'POST' && /\/bulk-delete\/?$/.test(req.path));
+    const type = req.adminAccess?.adminType;
+    if (!deleting || !type || type === 'super_admin') return next();
+    return sendError(res, 403, 'Only the super admin can delete');
+});
+
 const clearPublicMenus = () => Promise.all([
     invalidateCache('restaurant_menu:*'),
     invalidateCache('restaurant_addons:*'),

@@ -1392,7 +1392,7 @@ export default function Coupons() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteOffer(offer.offerId)}
+                          data-admin-delete onClick={() => handleDeleteOffer(offer.offerId)}
                           disabled={!!deletingOffer[offer.offerId]}
                           className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-60"
                         >

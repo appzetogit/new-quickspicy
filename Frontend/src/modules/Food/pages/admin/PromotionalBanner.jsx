@@ -401,7 +401,7 @@ export default function PromotionalBanner() {
                       <Edit className="w-4 h-4" />
                     </button>
                     <button 
-                      onClick={() => handleDelete(banner._id)}
+                      data-admin-delete onClick={() => handleDelete(banner._id)}
                       className="p-2 bg-red-500/90 backdrop-blur-md rounded-lg shadow-sm hover:bg-red-500 text-white transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />
