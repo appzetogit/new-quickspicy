@@ -54,7 +54,7 @@ const stagesOf = async (userId) => (await prisma.foodOfferUnlock.findMany({ wher
 
 test.before(async () => {
     zone = await prisma.foodZone.create({ data: { name: `${tag} Zone`, coordinates: HERE.ring, isActive: true } });
-    otherZone = await prisma.foodZone.create({ data: { name: `${tag} Far`, coordinates: testPatch(60).ring, isActive: true } });
+    otherZone = await prisma.foodZone.create({ data: { name: `${tag} Far`, coordinates: testPatch(32).ring, isActive: true } });
     restaurant = await prisma.foodRestaurant.create({
         data: {
             restaurantName: `${tag} Kitchen`, ownerName: 'Owner', ownerPhone: uniquePhone('9'), status: 'approved',
