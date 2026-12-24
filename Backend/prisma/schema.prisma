@@ -1638,6 +1638,8 @@ model FoodOrder {
   platformProfit    Decimal @default(0) @db.Decimal(14, 2)
   /// See FoodTransaction.priceMarkupAmount.
   priceMarkupAmount Decimal @default(0) @db.Decimal(14, 2)
+  /// See FoodTransaction.commissionOnTop.
+  commissionOnTop   Decimal @default(0) @db.Decimal(14, 2)
 
   tripDistanceKm   Decimal? @db.Decimal(8, 2)
   tripDurationMins Int?
@@ -1859,6 +1861,10 @@ model FoodTransaction {
   /// Customer price minus the restaurant's price across the order (admin price
   /// rules). Quick Spicy's, never the restaurant's; negative when prices were lowered.
   priceMarkupAmount                Decimal @default(0) @db.Decimal(14, 2)
+  /// The part of priceMarkupAmount that is commission: added to the menu price and
+  /// paid by the customer. commissionAmount includes it; the rest of commissionAmount
+  /// (orders from before this) was taken from the restaurant.
+  commissionOnTop                  Decimal @default(0) @db.Decimal(14, 2)
   taxAmount                        Decimal @default(0) @db.Decimal(14, 2)
   adminDiscountShare               Decimal @default(0) @db.Decimal(14, 2)
   restaurantDiscountShare          Decimal @default(0) @db.Decimal(14, 2)

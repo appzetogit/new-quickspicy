@@ -254,6 +254,7 @@ export function toOrder(row) {
         riderPayWaived: money(row.riderPayWaived),
         platformProfit: money(row.platformProfit),
         priceMarkupAmount: money(row.priceMarkupAmount),
+        commissionOnTop: money(row.commissionOnTop),
         tripDistanceKm: num(row.tripDistanceKm),
         // Running late: null unless the rider, an admin or the watchdog reported it.
         delay: buildDelayView(row)
@@ -307,6 +308,8 @@ export function toFoodTransaction(row) {
             riderShare: money(row.riderShare),
             platformNetProfit: money(row.platformNetProfit),
             priceMarkupAmount: money(row.priceMarkupAmount),
+            // The part of restaurantCommission the customer paid on top of the menu price.
+            commissionOnTop: money(row.commissionOnTop),
             taxAmount: money(row.taxAmount),
             adminDiscountShare: money(row.adminDiscountShare),
             restaurantDiscountShare: money(row.restaurantDiscountShare),

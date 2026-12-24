@@ -321,7 +321,7 @@ export async function getDashboardStats(query = {}) {
         prisma.foodOrder.aggregate({
             where: { ...orderWhere, orderStatus: 'delivered' },
             _sum: {
-                total: true, restaurantCommission: true, platformFee: true,
+                total: true, restaurantCommission: true, commissionOnTop: true, platformFee: true,
                 deliveryFee: true, tax: true, platformProfit: true, refundAmount: true,
             },
         }),
@@ -420,7 +420,7 @@ export async function getDashboardStats(query = {}) {
     });
     // Net of what was refunded on those orders: that money went back.
     const revenueTotal = Math.max(0, num(sums.total) - num(sums.refundAmount));
-    const commissionTotal = num(sums.restaurantCommission);
+    const commissionTotal = num(sums.restaurantCommission) + num(sums.commissionOnTop);
     const platformFeeTotal = num(sums.platformFee);
     const gstTotal = num(sums.tax);
     const adminNetProfit = num(sums.platformProfit);

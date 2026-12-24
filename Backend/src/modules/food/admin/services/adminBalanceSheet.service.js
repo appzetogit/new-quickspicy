@@ -130,7 +130,7 @@ export async function getRestaurantBalances(query = {}) {
     const grouped = await prisma.foodTransaction.groupBy({
         by: ['restaurantId'],
         where: { ...periodWhere(start, end), isRestaurantSettled: false },
-        _sum: { restaurantShare: true, commissionAmount: true, subtotal: true },
+        _sum: { restaurantShare: true, commissionAmount: true, commissionOnTop: true, subtotal: true, priceMarkupAmount: true },
         _count: { _all: true },
     });
 
@@ -161,6 +161,10 @@ export async function getRestaurantBalances(query = {}) {
                 orders: g._count._all,
                 grossSales: money(g._sum.subtotal),
                 commission: money(g._sum.commissionAmount),
+                // The same two as the restaurant sees them on its statement: its own
+                // prices, and only the commission taken from it.
+                restaurantSales: money(num(g._sum.subtotal) - num(g._sum.priceMarkupAmount)),
+                commissionDeducted: money(num(g._sum.commissionAmount) - num(g._sum.commissionOnTop)),
                 earnings: money(g._sum.restaurantShare),
                 // Already taken by withdrawal: not paid a second time.
                 alreadyWithdrawn: withdrawnBy.get(g.restaurantId) || 0,

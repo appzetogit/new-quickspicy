@@ -1,10 +1,14 @@
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { clearPriceCaches } from '../../pricing/priceRules.service.js';
 
 /**
  * Restaurant commissions and the delivery payout slabs, extracted from
  * admin.service.js.
+ *
+ * Commission is added to the menu price customers see, so every change here
+ * drops the cached menus.
  *
  * Two shape changes came with Postgres. The nested `defaultCommission`
  * subdocument is two columns (commissionType / commissionValue), rebuilt on the
@@ -104,6 +108,7 @@ export async function fillItemCommissions(restaurantId, payload = {}) {
             skipDuplicates: true,
         }),
     ]);
+    await clearPriceCaches();
     return { updated: ids.length };
 }
 
@@ -130,6 +135,7 @@ export async function setRestaurantBillingMode(restaurantId, mode) {
         data: { billingMode: String(mode) },
     });
     if (!count) throw new ValidationError('Restaurant not found');
+    await clearPriceCaches();
 
     return { restaurantId: String(restaurantId), billingMode: String(mode) };
 }
@@ -189,6 +195,7 @@ export async function upsertItemCommission(restaurantId, itemId, payload = {}) {
     if (payload.commissionValue === null || payload.clear === true) {
         await assertDishRateNotRemoved(restaurantId, itemId);
         await prisma.foodItemCommission.deleteMany({ where: { itemId: String(itemId) } });
+        await clearPriceCaches();
         return { itemId: String(itemId), cleared: true };
     }
 
@@ -209,6 +216,7 @@ export async function upsertItemCommission(restaurantId, itemId, payload = {}) {
             ...(payload.status === undefined ? {} : { status: payload.status !== false }),
         },
     });
+    await clearPriceCaches();
 
     return {
         itemId: row.itemId,
@@ -276,6 +284,7 @@ export async function createRestaurantCommission(body = {}) {
             },
             include: WITH_RESTAURANT,
         });
+        await clearPriceCaches();
         return serializeCommission(created);
     } catch (error) {
         // restaurantId is unique, so the insert settles it rather than a lookup
@@ -296,6 +305,7 @@ export async function updateRestaurantCommission(id, body = {}) {
         data: { ...fromDefaultCommission(body.defaultCommission), notes: body.notes || '' },
     });
     if (!count) return null;
+    await clearPriceCaches();
 
     return getRestaurantCommissionById(id);
 }
@@ -323,6 +333,7 @@ export async function setRestaurantCommissionForRestaurant(restaurantId, body = 
             update: { ...rate, status: true },
             include: WITH_RESTAURANT,
         });
+        await clearPriceCaches();
         return serializeCommission(saved);
     } catch (error) {
         if (error?.code === 'P2003') throw new ValidationError('Restaurant not found');
@@ -333,6 +344,7 @@ export async function setRestaurantCommissionForRestaurant(restaurantId, body = 
 export async function deleteRestaurantCommission(id) {
     if (!isId(id)) return null;
     const { count } = await prisma.foodRestaurantCommission.deleteMany({ where: { id: String(id) } });
+    if (count) await clearPriceCaches();
     return count ? { id: String(id) } : null;
 }
 
@@ -349,6 +361,7 @@ export async function toggleRestaurantCommissionStatus(id) {
         where: { id: String(id) },
         data: { status: !current.status },
     });
+    await clearPriceCaches();
     return getRestaurantCommissionById(id);
 }
 

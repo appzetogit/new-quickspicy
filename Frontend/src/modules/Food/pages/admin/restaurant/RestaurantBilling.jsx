@@ -18,12 +18,12 @@ const MODES = [
     {
         value: "commission_overall",
         label: "Overall commission",
-        blurb: "One rate against the order subtotal.",
+        blurb: "One rate added to every menu price. The customer pays it.",
     },
     {
         value: "commission_dish",
         label: "Dish-based commission",
-        blurb: "Each dish at its own rate. The restaurant rate is not used.",
+        blurb: "Each dish at its own rate, added to its menu price. The restaurant rate is not used.",
     },
     {
         value: "subscription",
@@ -205,7 +205,9 @@ export default function RestaurantBilling() {
                         <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                         <p className="text-sm text-blue-900">
                             A restaurant is billed one way only: its own rate, or a rate on every
-                            dish, never both. Switching to{" "}
+                            dish, never both. Commission is added on top of the menu price: the
+                            customer pays it, and the restaurant is paid its own price in full.
+                            Switching to{" "}
                             <strong>Subscription</strong> stops per-order commission entirely, so the
                             restaurant is not charged twice for the same order.
                         </p>
@@ -358,8 +360,8 @@ export default function RestaurantBilling() {
  * needs to see before switching a restaurant to dish-based billing.
  */
 /**
- * Set a restaurant's overall commission: a percentage of each order, or a
- * fixed amount per order. Not used on dish-based billing.
+ * Set a restaurant's overall commission: a percentage or a fixed amount added
+ * to the price of every dish. Not used on dish-based billing.
  */
 function RestaurantRateDialog({ restaurant, rate, onClose, onSaved }) {
     const [type, setType] = useState(rate?.type === "amount" ? "amount" : "percentage")
@@ -409,8 +411,8 @@ function RestaurantRateDialog({ restaurant, rate, onClose, onSaved }) {
 
                 <div className="mb-3 grid grid-cols-2 gap-2">
                     {[
-                        { value: "percentage", label: "% of order", icon: Percent },
-                        { value: "amount", label: "₹ per order", icon: IndianRupee },
+                        { value: "percentage", label: "% of price", icon: Percent },
+                        { value: "amount", label: "₹ per dish", icon: IndianRupee },
                     ].map((opt) => (
                         <button
                             key={opt.value}
@@ -437,8 +439,8 @@ function RestaurantRateDialog({ restaurant, rate, onClose, onSaved }) {
                 />
                 <p className="mt-1.5 text-xs text-slate-500">
                     {type === "percentage"
-                        ? "The platform keeps this percentage of each order."
-                        : "The platform keeps this fixed amount from each order."}
+                        ? `Added to every menu price. A ₹100 dish shows at ₹${Math.round((100 + (Number(value) || 0)) * 100) / 100}.`
+                        : `Added to the price of every dish sold. A ₹100 dish shows at ₹${Math.round((100 + (Number(value) || 0)) * 100) / 100}.`}
                 </p>
 
                 <div className="mt-5 flex justify-end gap-2">
@@ -483,7 +485,7 @@ function ChargeCell({ info }) {
         )
     }
     const r = info.restaurantRate
-    return <span className="text-xs font-medium text-slate-800">{r.type === "amount" ? `Rs ${r.value} per order` : `${r.value}% of the order`}</span>
+    return <span className="text-xs font-medium text-slate-800">{r.type === "amount" ? `+ Rs ${r.value} per dish` : `+ ${r.value}% on menu price`}</span>
 }
 
 function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, onTurnOn, turningOn, onClose }) {

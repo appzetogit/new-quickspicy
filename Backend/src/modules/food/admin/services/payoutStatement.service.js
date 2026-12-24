@@ -66,7 +66,7 @@ async function statementLines(entityType, entityId, start, end) {
         take: MAX_LINES,
         select: {
             orderId: true, createdAt: true, paymentMethod: true, amountDue: true,
-            subtotal: true, commissionAmount: true, riderShare: true, restaurantShare: true,
+            subtotal: true, priceMarkupAmount: true, commissionAmount: true, commissionOnTop: true, riderShare: true, restaurantShare: true,
             order: { select: { order_id: true } },
         },
     });
@@ -78,7 +78,12 @@ async function statementLines(entityType, entityId, start, end) {
         amount: money(isRider ? r.riderShare : r.restaurantShare),
         ...(isRider
             ? { cash: r.paymentMethod === 'cash' ? money(r.amountDue) : 0 }
-            : { sales: money(r.subtotal), commission: money(r.commissionAmount) }),
+            : {
+                  // At the restaurant's own prices; commission the customer paid on
+                  // top was never the restaurant's, so it is not on its statement.
+                  sales: money(num(r.subtotal) - num(r.priceMarkupAmount)),
+                  commission: money(num(r.commissionAmount) - num(r.commissionOnTop)),
+              }),
     }));
 }
 
@@ -96,8 +101,8 @@ const figuresFromRow = (entityType, row) =>
           }
         : {
               orders: row.orders,
-              grossSales: row.grossSales,
-              commission: row.commission,
+              grossSales: row.restaurantSales,
+              commission: row.commissionDeducted,
               earnings: row.earnings,
               incentives: 0,
               cashCollected: 0,

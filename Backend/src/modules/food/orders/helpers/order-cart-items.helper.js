@@ -5,6 +5,9 @@ import {
   loadLiveRules,
   rulesForFoods,
   addonRuleForRestaurant,
+  loadCommissionRates,
+  commissionOn,
+  customerPrice,
   toAppPrice,
 } from '../../pricing/priceRules.service.js';
 import { toFoodTypeColumn } from '../../shared/foodType.util.js';
@@ -93,13 +96,16 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
 
   const foodById = new Map(foodDocs.map((doc) => [doc.id, doc]));
 
-  // Admin price rules turn the restaurant's price into the customer's. The
-  // restaurant's price is kept on every line as `basePrice` so payouts and
-  // commission are worked out on what the restaurant actually charged.
+  // Admin price rules and the commission turn the restaurant's price into the
+  // customer's. The restaurant's price is kept on every line as `basePrice`, so
+  // payouts are worked out on what the restaurant actually charged, and the
+  // commission in one unit as `commissionOnTop`.
   const liveRules = await loadLiveRules();
   const ruleByFood = await rulesForFoods(foodDocs, { rules: liveRules });
   const addonRule = await addonRuleForRestaurant(rId, { rules: liveRules });
-  const appAddonPrice = (base) => (addonRule ? toAppPrice(base, addonRule) : base);
+  const rates = await loadCommissionRates([rId]);
+  const addonRate = rates.forAddons(rId);
+  const appAddonPrice = (base) => customerPrice(base, addonRule, addonRate);
   // `published` is Json, so the "has been published" check is a plain JS filter
   // rather than a null comparison Prisma spells three different ways.
   const addonById = new Map(
@@ -184,8 +190,9 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
 
       const base = resolveFoodItemPrice(foodDoc, rawItem);
       const rule = ruleByFood.get(itemId) || null;
-      const appPrice = toAppPrice(base.price, rule);
-      const appOther = base.otherPrice > 0 ? toAppPrice(base.otherPrice, rule) : 0;
+      const rate = rates.forDish(rId, itemId);
+      const appPrice = customerPrice(base.price, rule, rate);
+      const appOther = base.otherPrice > 0 ? customerPrice(base.otherPrice, rule, rate) : 0;
       const pricing = {
         ...base,
         price: appPrice,
@@ -206,6 +213,8 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
         // The same unit at the restaurant's own prices.
         basePrice: base.price + addonsBaseTotal,
         baseVariantPrice: base.price,
+        commissionOnTop:
+          commissionOn(base.price, rate) + addons.reduce((sum, a) => sum + commissionOn(a.basePrice, addonRate), 0),
         markupPercent: rule ? Number(rule.percent) || 0 : 0,
         priceRuleId: rule ? String(rule.id) : null,
         addons,
@@ -226,14 +235,16 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
       const published = addonDoc.published;
       const basePrice = Number(published.price) || 0;
       const price = appAddonPrice(basePrice);
+      const ruled = Boolean(addonRule) && toAppPrice(basePrice, addonRule) !== basePrice;
       resolved.push({
         itemId,
         name: String(published.name || rawItem?.name || 'Add-on').trim(),
         price,
         basePrice,
         baseVariantPrice: basePrice,
-        markupPercent: addonRule && price !== basePrice ? Number(addonRule.percent) || 0 : 0,
-        priceRuleId: addonRule && price !== basePrice ? String(addonRule.id) : null,
+        commissionOnTop: commissionOn(basePrice, addonRate),
+        markupPercent: ruled ? Number(addonRule.percent) || 0 : 0,
+        priceRuleId: ruled ? String(addonRule.id) : null,
         otherPrice: 0,
         variantId: '',
         variantName: '',

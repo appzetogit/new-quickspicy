@@ -29,7 +29,7 @@ const rupees = (value) => `₹${(Number(value) || 0).toFixed(2)}`;
 const TAX_ORDER_SELECT = {
     id: true, orderId: true, restaurantId: true, createdAt: true,
     orderStatus: true, deliveryPhase: true,
-    subtotal: true, packagingFee: true, restaurantCommission: true,
+    subtotal: true, packagingFee: true, restaurantCommission: true, priceMarkupAmount: true,
     discount: true, couponCode: true, tax: true,
 };
 

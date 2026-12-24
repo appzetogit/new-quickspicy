@@ -129,7 +129,7 @@ test.before(async () => {
     restaurantId = (await makeRestaurant(zone.id, 'Kitchen')).id;
     otherRestaurantId = (await makeRestaurant(zone.id, 'Other')).id;
 
-    // 10% commission, so "charged on the restaurant's price" is checkable.
+    // 10% commission on every dish, added on top of the rule's price.
     await setRestaurantCommissionForRestaurant(restaurantId, { type: 'percentage', value: 10 });
 
     const category = await prisma.foodCategory.create({
@@ -189,9 +189,9 @@ const rule = async (body) => {
     return r;
 };
 
-test('with no rule, prices are exactly the restaurant prices', async () => {
+test('with no rule, prices are the restaurant prices plus the commission', async () => {
     const quote = await calculateOrder(userId, cart([{ itemId: foodId, quantity: 1 }]));
-    assert.equal(Number(quote.pricing.subtotal), 200);
+    assert.equal(Number(quote.pricing.subtotal), 220);
 });
 
 test('a restaurant rule raises what customers see and pay, not the dish itself', async () => {
@@ -199,9 +199,9 @@ test('a restaurant rule raises what customers see and pay, not the dish itself',
 
     const menu = await getPublicApprovedRestaurantMenu(restaurantId);
     const items = menu.sections.flatMap((s) => s.items);
-    assert.equal(items.find((i) => i.id === foodId).price, 220);
+    assert.equal(items.find((i) => i.id === foodId).price, 240);
     const pizza = items.find((i) => i.id === sizedFoodId);
-    assert.deepEqual(pizza.variants.map((v) => Number(v.price)).sort((a, b) => a - b), [330, 550]);
+    assert.deepEqual(pizza.variants.map((v) => Number(v.price)).sort((a, b) => a - b), [360, 600]);
 
     // The restaurant's own menu and the stored dish are untouched.
     const own = await getRestaurantMenu(restaurantId);
@@ -217,36 +217,36 @@ test('a restaurant rule raises what customers see and pay, not the dish itself',
     resetPriceRuleCache();
 });
 
-test('the order: customer pays app prices, restaurant is paid and charged on its own', async () => {
+test('the order: customer pays app prices, restaurant is paid its own', async () => {
     const r = await rule({ name: 'order +10%', scope: 'restaurant', restaurantIds: [restaurantId], percent: 10 });
 
     const items = [
-        { itemId: foodId, quantity: 2 }, // 2 x 200 -> 2 x 220
-        { itemId: sizedFoodId, variantId: largeId, quantity: 1 }, // 500 -> 550
+        { itemId: foodId, quantity: 2 }, // 2 x 200 -> 2 x (220 + 20)
+        { itemId: sizedFoodId, variantId: largeId, quantity: 1 }, // 500 -> 550 + 50
     ];
     const quote = await calculateOrder(userId, cart(items));
-    assert.equal(Number(quote.pricing.subtotal), 990);
+    assert.equal(Number(quote.pricing.subtotal), 1080);
 
     const { order } = await createOrder(userId, cart(items));
     const id = order._id || order.id;
-    assert.equal(Number(order.pricing.subtotal), 990);
+    assert.equal(Number(order.pricing.subtotal), 1080);
     assert.equal(Number(order.pricing.total), Number(quote.pricing.total));
 
     const lines = await prisma.orderItem.findMany({ where: { orderId: id } });
     const tikka = lines.find((l) => l.itemId === foodId);
-    assert.equal(Number(tikka.price), 220);
+    assert.equal(Number(tikka.price), 240);
     assert.equal(Number(tikka.basePrice), 200);
     assert.equal(Number(tikka.markupPercent), 10);
 
     const row = await prisma.foodOrder.findUnique({ where: { id } });
-    assert.equal(Number(row.priceMarkupAmount), 90); // 2 x 20 + 50
+    assert.equal(Number(row.priceMarkupAmount), 180); // the rule 90 + the commission 90
 
     const tx = await prisma.foodTransaction.findUnique({ where: { orderId: id } });
-    assert.equal(Number(tx.priceMarkupAmount), 90);
-    // Commission: 10% of the restaurant's 900, not of the customer's 990.
+    assert.equal(Number(tx.priceMarkupAmount), 180);
+    // Commission: 10% of the restaurant's 900, not of the customer's price.
     assert.equal(Number(tx.commissionAmount), 90);
-    // Restaurant gets 900 - 90.
-    assert.equal(Number(tx.restaurantShare), 810);
+    // Restaurant gets its 900 whole.
+    assert.equal(Number(tx.restaurantShare), 900);
 
     // What the restaurant sees: its own prices throughout.
     const seen = await getOrderById(id, { restaurantId });
@@ -256,12 +256,12 @@ test('the order: customer pays app prices, restaurant is paid and charged on its
     assert.equal(Number(seen.pricing.subtotal), 900);
     assert.equal(seen.priceMarkupAmount, undefined);
     assert.equal(seen.finance.itemTotal, 900);
-    assert.equal(seen.finance.commission, 90);
-    assert.equal(seen.finance.netPayout, 810);
+    assert.equal(seen.finance.commission, 0);
+    assert.equal(seen.finance.netPayout, 900);
 
     // The customer sees what they paid.
     const mine = await getOrderById(id, { userId });
-    assert.equal(Number(mine.pricing.subtotal), 990);
+    assert.equal(Number(mine.pricing.subtotal), 1080);
 
     await togglePriceRule(r.id, false, null);
     resetPriceRuleCache();
@@ -272,12 +272,12 @@ test('a lowered price: customer pays less, restaurant still gets its full price'
 
     const { order } = await createOrder(userId, cart([{ itemId: foodId, quantity: 1 }]));
     const id = order._id || order.id;
-    assert.equal(Number(order.pricing.subtotal), 150);
+    assert.equal(Number(order.pricing.subtotal), 170); // 150 by the rule + 20
 
     const tx = await prisma.foodTransaction.findUnique({ where: { orderId: id } });
-    assert.equal(Number(tx.priceMarkupAmount), -50);
+    assert.equal(Number(tx.priceMarkupAmount), -30);
     assert.equal(Number(tx.commissionAmount), 20); // 10% of 200
-    assert.equal(Number(tx.restaurantShare), 180);
+    assert.equal(Number(tx.restaurantShare), 200);
 
     await deletePriceRule(r.id, null);
     resetPriceRuleCache();
@@ -293,7 +293,7 @@ test('preview lists the dishes a draft covers and which keep a more specific rul
     assert.equal(tikka.keepsRule.id, dishRule.id);
     const pizza = preview.dishes.find((d) => d.id === sizedFoodId);
     assert.equal(pizza.followsThisRule, true);
-    assert.deepEqual(pizza.sizes.map((s) => s.app), [360, 600]);
+    assert.deepEqual(pizza.sizes.map((s) => s.app), [390, 650]);
 
     // Nothing was saved by previewing.
     const effective = await effectivePrices(restaurantId);

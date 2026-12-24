@@ -8,7 +8,8 @@ import {
     isRuleLive,
     resolveRule,
     ruleMatches,
-    toAppPrice,
+    customerPrice,
+    loadCommissionRates,
 } from './priceRules.service.js';
 
 /**
@@ -263,7 +264,7 @@ const allRules = async () =>
         .filter((r) => isRuleLive(r))
         .map((r) => ({ ...r, percent: num(r.percent) }));
 
-const dishView = (food, rule, current) => {
+const dishView = (food, rule, current, rate) => {
     const zoneId = food.restaurant?.zoneId || null;
     const sizes = (food.variants || []).length
         ? food.variants.map((v) => ({ name: v.name, base: num(v.price) }))
@@ -276,8 +277,9 @@ const dishView = (food, rule, current) => {
         zoneId,
         sizes: sizes.map((s) => ({
             ...s,
-            current: toAppPrice(s.base, current),
-            app: toAppPrice(s.base, rule),
+            // With the commission, as the customer sees it.
+            current: customerPrice(s.base, current, rate),
+            app: customerPrice(s.base, rule, rate),
         })),
     };
 };
@@ -303,6 +305,7 @@ export async function previewPriceRule(body = {}, { page = 1, limit = 50 } = {})
         prisma.foodItem.findMany({ where, select: DISH_SELECT, orderBy: [{ restaurantId: 'asc' }, { name: 'asc' }], skip, take }),
     ]);
 
+    const rates = await loadCommissionRates(foods.map((food) => food.restaurantId));
     const dishes = foods.map((food) => {
         const key = {
             id: food.id,
@@ -312,7 +315,7 @@ export async function previewPriceRule(body = {}, { page = 1, limit = 50 } = {})
         };
         const winner = resolveRule(key, withDraft);
         const current = resolveRule(key, others);
-        const view = dishView(food, winner, current);
+        const view = dishView(food, winner, current, rates.forDish(food.restaurantId, food.id));
         const keeps = winner && winner.id !== draftRule.id ? { id: winner.id, name: winner.name, percent: winner.percent } : null;
         return { ...view, followsThisRule: Boolean(winner && winner.id === draftRule.id), keepsRule: keeps };
     });
@@ -335,13 +338,14 @@ export async function effectivePrices(restaurantId) {
         orderBy: { name: 'asc' },
         take: 2000,
     });
+    const rates = await loadCommissionRates([restaurantId]);
     return {
         dishes: foods.map((food) => {
             const rule = resolveRule(
                 { id: food.id, categoryId: food.categoryId, restaurantId: food.restaurantId, zoneId: food.restaurant?.zoneId || null },
                 live,
             );
-            const view = dishView(food, rule, rule);
+            const view = dishView(food, rule, rule, rates.forDish(food.restaurantId, food.id));
             return { ...view, rule: rule ? { id: rule.id, name: rule.name, percent: rule.percent } : null };
         }),
     };

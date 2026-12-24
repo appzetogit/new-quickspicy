@@ -141,7 +141,7 @@ async function earnedMoneyTotals(restaurantId) {
             SELECT COUNT(*)::int                          AS "orderCount",
                    COALESCE(SUM(${RESTAURANT_SHARE}), 0)  AS "restaurantShare",
                    COALESCE(SUM(COALESCE(t."totalCustomerPaid", t."total", o."total")), 0)     AS "revenue",
-                   COALESCE(SUM(COALESCE(t."restaurantCommission", o."restaurantCommission")), 0) AS "commission",
+                   COALESCE(SUM(COALESCE(t."restaurantCommission" + t."commissionOnTop", o."restaurantCommission" + o."commissionOnTop")), 0) AS "commission",
                    COALESCE(SUM(COALESCE(t."subtotal",     o."subtotal")),     0) AS "subtotal",
                    COALESCE(SUM(COALESCE(t."taxAmount",    t."tax", o."tax")), 0) AS "tax",
                    COALESCE(SUM(COALESCE(t."packagingFee", o."packagingFee")), 0) AS "packagingFee",

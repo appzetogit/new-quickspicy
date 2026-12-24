@@ -5,7 +5,7 @@ import { logger } from '../../../utils/logger.js';
 
 /**
  * App prices: what customers see and pay, worked out from the restaurant's
- * own price by the admin's price rules.
+ * own price by the admin's price rules, plus Quick Spicy's commission.
  *
  * Nothing here ever writes a dish's price. `FoodItem.price` and the variant
  * prices stay the restaurant's base price; a rule is a percentage applied on
@@ -13,7 +13,8 @@ import { logger } from '../../../utils/logger.js';
  * price with it, and switching every rule off puts every price back exactly.
  *
  * One dish follows one rule: the most specific active one that matches it.
- * Rules never stack.
+ * Rules never stack. The commission is worked out on the restaurant's price and
+ * added after the rule, so the restaurant is always paid its own price whole.
  */
 
 export const PERCENT_MIN = -50;
@@ -51,6 +52,21 @@ export function toAppPrice(base, rule) {
     }
     return Math.max(1, out);
 }
+
+/**
+ * Commission on one of something at the restaurant's price: a percentage of it,
+ * or a flat amount. To the paisa, never rounded to a rupee, so what is charged
+ * is the rate that was set. A free item carries none.
+ */
+export function commissionOn(base, rate) {
+    const price = Number(base) || 0;
+    const value = Math.max(0, Number(rate?.commissionValue) || 0);
+    if (price <= 0 || !value) return 0;
+    return round2(rate.commissionType === 'amount' ? value : (price * value) / 100);
+}
+
+/** What the customer pays for one: the rule's price plus the commission. */
+export const customerPrice = (base, rule, rate) => round2(toAppPrice(base, rule) + commissionOn(base, rate));
 
 /** Is a rule switched on and inside its schedule right now? */
 export const isRuleLive = (rule, now = new Date()) =>
@@ -139,7 +155,7 @@ export async function loadLiveRules(now = new Date()) {
 /** Drop cached rules and every cached customer menu, so a change shows at once. */
 export async function clearPriceCaches() {
     cache = { at: 0, rules: null };
-    for (const prefix of ['restaurant_menu', 'public_foods', 'restaurant_addons']) {
+    for (const prefix of ['restaurant_menu', 'public_foods', 'restaurant_addons', 'restaurants', 'video_feed', 'search_']) {
         try {
             await invalidateCache(`${prefix}*`);
         } catch (err) {
@@ -152,6 +168,57 @@ export async function clearPriceCaches() {
 export const resetPriceRuleCache = () => {
     cache = { at: 0, rules: null };
 };
+
+// ---- commission ------------------------------------------------------------
+
+/**
+ * The commission rates in force for these restaurants, by how each is billed:
+ *
+ * commission_overall  the restaurant's one rate, on every dish. A percentage
+ *                     is on add-ons too; a flat amount is once per dish.
+ * commission_dish     each dish at its own rate, never the restaurant's.
+ *                     Add-ons have no rate of their own, so they carry none.
+ * subscription        none: the restaurant pays a monthly plan.
+ *
+ * Read fresh every time, so a saved rate is the next order's rate. Unscoped,
+ * like the rules.
+ */
+export async function loadCommissionRates(restaurantIds) {
+    const ids = [...new Set((restaurantIds || []).filter(Boolean).map(String))];
+    const none = { forDish: () => null, forAddons: () => null };
+    if (!ids.length) return none;
+
+    return runUnscoped(async () => {
+        const select = { commissionType: true, commissionValue: true };
+        const [restaurants, overall] = await Promise.all([
+            prisma.foodRestaurant.findMany({ where: { id: { in: ids } }, select: { id: true, billingMode: true } }),
+            prisma.foodRestaurantCommission.findMany({
+                where: { restaurantId: { in: ids }, status: true },
+                select: { restaurantId: true, ...select },
+            }),
+        ]);
+        const modeOf = new Map(restaurants.map((r) => [String(r.id), r.billingMode || 'commission_overall']));
+        const overallOf = new Map(overall.map((r) => [String(r.restaurantId), r]));
+        const byDish = ids.filter((id) => modeOf.get(id) === 'commission_dish');
+        const dishRates = byDish.length
+            ? await prisma.foodItemCommission.findMany({
+                  where: { restaurantId: { in: byDish }, status: true },
+                  select: { itemId: true, restaurantId: true, ...select },
+              })
+            : [];
+        const dishOf = new Map(dishRates.map((r) => [`${r.restaurantId}:${r.itemId}`, r]));
+
+        const overallRate = (restaurantId) =>
+            modeOf.get(String(restaurantId)) === 'commission_overall' ? overallOf.get(String(restaurantId)) || null : null;
+        return {
+            forDish: (restaurantId, itemId) => dishOf.get(`${restaurantId}:${itemId}`) || overallRate(restaurantId),
+            forAddons: (restaurantId) => {
+                const rate = overallRate(restaurantId);
+                return rate?.commissionType === 'amount' ? null : rate;
+            },
+        };
+    });
+}
 
 // ---- applying to dishes ----------------------------------------------------
 
@@ -192,39 +259,43 @@ export async function rulesForFoods(foods, { rules, zoneByRestaurant } = {}) {
     return out;
 }
 
-const scaleOther = (other, rule) => {
+const scaleOther = (other, rule, rate) => {
     const n = Number(other) || 0;
-    return n > 0 ? toAppPrice(n, { ...rule, rounding: rule.rounding }) : n;
+    return n > 0 ? customerPrice(n, rule, rate) : n;
 };
 
 /**
  * Returns copies of `foods` with customer prices: `price`, every variant's
  * `price`, and the strikethrough `otherPrice` scaled the same way. Inputs are
- * never mutated. A dish with no rule comes back as it went in.
+ * never mutated. A dish with no rule and no commission comes back as it went in.
  *
  * Works on raw Prisma rows and on serialized menu objects alike: it only
  * touches `price`, `otherPrice` and `variants`/`variations`.
  */
 export async function applyAppPricing(foods, opts = {}) {
     if (!Array.isArray(foods) || !foods.length) return foods;
-    const ruleById = await rulesForFoods(foods, opts);
-    if (!ruleById.size) return foods;
+    const [ruleById, rates] = await Promise.all([
+        rulesForFoods(foods, opts),
+        loadCommissionRates(foods.map((food) => food?.restaurantId)),
+    ]);
 
     return foods.map((food) => {
-        const rule = ruleById.get(String(food?.id ?? food?._id ?? ''));
-        if (!rule) return food;
+        const id = String(food?.id ?? food?._id ?? '');
+        const rule = ruleById.get(id) || null;
+        const rate = rates.forDish(food?.restaurantId, id);
+        if (!rule && !rate) return food;
         const scaleVariants = (list) =>
             Array.isArray(list)
                 ? list.map((v) => ({
                       ...v,
-                      price: toAppPrice(v.price, rule),
-                      otherPrice: scaleOther(v.otherPrice, rule),
+                      price: customerPrice(v.price, rule, rate),
+                      otherPrice: scaleOther(v.otherPrice, rule, rate),
                   }))
                 : list;
         const out = {
             ...food,
-            price: toAppPrice(food.price, rule),
-            otherPrice: scaleOther(food.otherPrice, rule),
+            price: customerPrice(food.price, rule, rate),
+            otherPrice: scaleOther(food.otherPrice, rule, rate),
         };
         if (food.variants !== undefined) out.variants = scaleVariants(food.variants);
         if (food.variations !== undefined) out.variations = scaleVariants(food.variations);

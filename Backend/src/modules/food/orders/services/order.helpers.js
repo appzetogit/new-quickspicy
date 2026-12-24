@@ -74,8 +74,8 @@ export function sanitizeOrderForExternal(orderDoc) {
 /**
  * The order as a restaurant sees it: at the restaurant's own prices.
  *
- * Admin price rules can make the customer pay more (or less) than the
- * restaurant charges. The restaurant never sees that: each line shows its own
+ * Admin price rules and the commission can make the customer pay more (or less)
+ * than the restaurant charges. The restaurant never sees that: each line shows its own
  * price, and the subtotal and total come down by the markup. Lines from before
  * price rules have no base price and are left as they are.
  */
@@ -84,6 +84,7 @@ export function toRestaurantPrices(order) {
   const markup = Number(order.priceMarkupAmount) || 0;
   const out = { ...order };
   delete out.priceMarkupAmount;
+  delete out.commissionOnTop;
   delete out.platformProfit;
   if (Array.isArray(order.items)) {
     out.items = order.items.map((item) => {
@@ -256,8 +257,9 @@ export function sanitizeOrderForDeliveryPartner(orderDoc) {
   // Not the rider's business: the customer's email and the platform's margins.
   delete out.platformProfit;
   delete out.priceMarkupAmount;
+  delete out.commissionOnTop;
   if (out.amounts && typeof out.amounts === "object") {
-    const { platformNetProfit, priceMarkupAmount, ...amounts } = out.amounts;
+    const { platformNetProfit, priceMarkupAmount, commissionOnTop, ...amounts } = out.amounts;
     out.amounts = amounts;
   }
   if (Array.isArray(out.items)) {

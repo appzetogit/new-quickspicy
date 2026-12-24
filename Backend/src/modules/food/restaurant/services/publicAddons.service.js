@@ -2,7 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { findApprovedRestaurant, toAddonGroup } from './restaurantLookup.helper.js';
-import { addonRuleForRestaurant, toAppPrice } from '../../pricing/priceRules.service.js';
+import { addonRuleForRestaurant, customerPrice, loadCommissionRates } from '../../pricing/priceRules.service.js';
 
 /**
  * Folds a flat add-on list into the grouped, rule-carrying shape the item sheet
@@ -88,9 +88,13 @@ export async function getPublicApprovedRestaurantAddons(restaurantIdOrSlug, { fo
         },
     });
 
-    // Add-ons follow an admin price rule only when it says so (applyToAddons).
-    const addonRule = await addonRuleForRestaurant(restaurant.id);
-    const appPrice = (base) => (addonRule ? toAppPrice(base, addonRule) : Number(base) || 0);
+    // Add-ons follow an admin price rule only when it says so (applyToAddons),
+    // and the restaurant's overall commission percentage.
+    const [addonRule, rates] = await Promise.all([
+        addonRuleForRestaurant(restaurant.id),
+        loadCommissionRates([restaurant.id]),
+    ]);
+    const appPrice = (base) => customerPrice(base, addonRule, rates.forAddons(restaurant.id));
 
     const flat = (addons || [])
         // `published` is Json, so "has been published" is a plain JS check rather

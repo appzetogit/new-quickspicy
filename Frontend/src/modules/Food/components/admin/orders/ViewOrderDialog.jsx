@@ -146,6 +146,10 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
       ? order.statusHistory
       : []
   const transaction = detail?.transaction || null
+  // Price-rule markup only: the commission inside it has its own line.
+  const ruleMarkup = Math.round(
+    ((Number(transaction?.amounts?.priceMarkupAmount) || 0) - (Number(transaction?.amounts?.commissionOnTop) || 0)) * 100,
+  ) / 100
   const refundInfo = detail?.payment?.refund || order.payment?.refund || null
   const orderPricing = detail?.pricing || order.pricing || transaction?.pricing || {}
   const deliveryFeeBase = Number(
@@ -809,17 +813,19 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                   </div>
                 )}
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-600">Restaurant Commission</span>
+                  <span className="text-slate-600">
+                    {Number(transaction.amounts.commissionOnTop) > 0 ? "Commission (added to menu price)" : "Restaurant Commission"}
+                  </span>
                   <span className="font-medium text-slate-900">{formatDialogMoney(transaction.amounts.restaurantCommission)}</span>
                 </div>
-                {Number(transaction.amounts.priceMarkupAmount) !== 0 && (
+                {ruleMarkup !== 0 && (
                   <div className="flex justify-between text-sm">
                     <span className="text-slate-600" title="Customer price minus the restaurant's price (Price Management rules)">
                       Price Markup (Quick Spicy)
                     </span>
-                    <span className={`font-medium ${Number(transaction.amounts.priceMarkupAmount) > 0 ? "text-emerald-700" : "text-rose-600"}`}>
-                      {Number(transaction.amounts.priceMarkupAmount) < 0 ? "-" : ""}
-                      {formatDialogMoney(Math.abs(Number(transaction.amounts.priceMarkupAmount)))}
+                    <span className={`font-medium ${ruleMarkup > 0 ? "text-emerald-700" : "text-rose-600"}`}>
+                      {ruleMarkup < 0 ? "-" : ""}
+                      {formatDialogMoney(Math.abs(ruleMarkup))}
                     </span>
                   </div>
                 )}

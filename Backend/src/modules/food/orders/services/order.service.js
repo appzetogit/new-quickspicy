@@ -1061,30 +1061,20 @@ export async function createOrder(userId, rawDto) {
     const tipAmount = Number(normalizedPricing.tipAmount) || 0;
     const riderEarning = (calculateRiderEarning(feeSettings, distanceKm) || 0) + tipAmount;
 
-    let restaurantCommission = 0;
-    try {
-      const snapshot = await foodTransactionService.getRestaurantCommissionSnapshot({
-        pricing: normalizedPricing,
-        // The lines carry the restaurant's own prices, which commission is on.
-        items: resolvedItems,
-        restaurantId,
-      });
-      restaurantCommission = Number(snapshot?.commissionAmount) || 0;
-    } catch (err) {
-      logger.error(`Commission calculation failed for order: ${err.message}`);
-    }
-    normalizedPricing.restaurantCommission = restaurantCommission;
+    // Commission is in the menu prices the customer pays, so nothing is taken
+    // from the restaurant.
+    normalizedPricing.restaurantCommission = 0;
+    const commissionOnTop = foodTransactionService.commissionOnTopOf(resolvedItems);
 
     // Provisional; synced to the transaction's platformNetProfit (which also accounts
     // for the admin discount share) once the initial transaction is created.
-    // Admin price-rule markup on the lines: Quick Spicy's, not the restaurant's.
+    // Price rules and commission on the lines: Quick Spicy's, not the restaurant's.
     const priceMarkupAmount = foodTransactionService.priceMarkupOf({ items: resolvedItems });
     const platformProfit =
       priceMarkupAmount +
       (Number.isFinite(normalizedPricing.deliveryFee) ? normalizedPricing.deliveryFee : 0) +
       (Number.isFinite(normalizedPricing.deliveryFeeGst) ? normalizedPricing.deliveryFeeGst : 0) +
-      (Number.isFinite(normalizedPricing.platformFee) ? normalizedPricing.platformFee : 0) +
-      restaurantCommission -
+      (Number.isFinite(normalizedPricing.platformFee) ? normalizedPricing.platformFee : 0) -
       // Net of the tip: it was never platform income, so subtracting it with the
       // rest of the earning would read as the platform losing money per tip.
       (riderEarning - tipAmount);
@@ -1129,6 +1119,7 @@ export async function createOrder(userId, rawDto) {
         tipAmount,
         platformProfit: Number(platformProfit) || 0,
         priceMarkupAmount,
+        commissionOnTop,
         items: {
           create: resolvedItems.map((item) => ({
             itemId: String(item.itemId),
@@ -1697,7 +1688,10 @@ export function buildRestaurantFinanceViewSync(order, tx = null) {
     return {
       itemTotal: subtotal,
       packagingFee,
-      commission: Number(a.restaurantCommission ?? tx.commissionAmount) || 0,
+      // Only what was taken from the restaurant, not what the customer paid on top.
+      commission: Math.max(0, Math.round(
+        ((Number(a.restaurantCommission ?? tx.commissionAmount) || 0) - (Number(a.commissionOnTop ?? tx.commissionOnTop) || 0)) * 100,
+      ) / 100),
       restaurantDiscountShare: Number(a.restaurantDiscountShare ?? tx.restaurantDiscountShare) || 0,
       discount: Number(order?.discount) || 0,
       taxAmount: Number(a.taxAmount ?? tx.taxAmount ?? order?.tax) || 0,
@@ -2535,6 +2529,7 @@ export async function listOrdersRestaurant(restaurantId, query) {
         ? {
             amounts: {
               restaurantCommission: Number(tx.commissionAmount),
+              commissionOnTop: Number(tx.commissionOnTop),
               restaurantDiscountShare: Number(tx.restaurantDiscountShare),
               taxAmount: Number(tx.taxAmount),
               totalCustomerPaid: Number(tx.totalCustomerPaid),

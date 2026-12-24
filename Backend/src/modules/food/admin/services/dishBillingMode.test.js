@@ -5,7 +5,8 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { setRestaurantBillingMode, fillItemCommissions, upsertItemCommission, getCommissionOverview } from './adminCommission.service.js';
 import { createFood, updateFood } from './adminFood.service.js';
-import { getRestaurantCommissionSnapshot } from '../../orders/services/foodTransaction.service.js';
+import { resolveOrderCartItems } from '../../orders/helpers/order-cart-items.helper.js';
+import { commissionOnTopOf } from '../../orders/services/foodTransaction.service.js';
 
 /** A restaurant pays by its own rate or by dish rates, never a mix. */
 const restaurants = [];
@@ -19,9 +20,9 @@ const setup = async () => {
     const dish = (name) => prisma.foodItem.create({ data: { restaurantId: r.id, name, price: 100, approvalStatus: 'approved' } });
     return { r, a: await dish('A'), b: await dish('B'), dish };
 };
-const charge = async (r, ...dishes) => (await getRestaurantCommissionSnapshot({
-    restaurantId: r.id, subtotal: 100 * dishes.length, items: dishes.map((d) => ({ itemId: d.id, price: 100, quantity: 1 })),
-})).commissionAmount;
+const charge = async (r, ...dishes) => commissionOnTopOf(
+    await resolveOrderCartItems(r.id, dishes.map((d) => ({ itemId: d.id, quantity: 1 }))),
+);
 
 test.after(async () => {
     const where = { restaurantId: { in: restaurants } };
