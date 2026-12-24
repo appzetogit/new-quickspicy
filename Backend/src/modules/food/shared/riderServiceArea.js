@@ -1,6 +1,6 @@
 import { prisma } from '../../../config/prisma.js';
 import { isId } from '../../../utils/helpers.js';
-import { loadZoneTree } from './zoneHierarchy.js';
+import { loadZoneTree, mainZoneIdOf } from './zoneHierarchy.js';
 
 /**
  * Which riders may serve a zone.
@@ -26,7 +26,10 @@ import { loadZoneTree } from './zoneHierarchy.js';
  *    A rider who was given a zone only gets orders from zones they serve, so
  *    of two zones side by side each keeps its own rider however close the
  *    other one is (an order in Cumbum Central went to the CBM-East rider, who
- *    was 10 m nearer). A rider with no zone set may take any zone's orders.
+ *    was 10 m nearer). A rider with no zone set works the
+ *    zone they are standing in, or the nearest one when outside them all
+ *    (client, 24 Dec 2026: a Markapuram rider with no zone was sent Cumbum and
+ *    Giddalur orders 24 to 54 km away).
  *    Restricted zones do not take riders with no zone either:
  *     - every small zone (a zone with a main zone), always -- and orders are
  *       never widened to other small zones;
@@ -132,6 +135,26 @@ async function zonesThatServe(zoneId) {
 }
 
 /**
+ * riderId -> the active zone each rider stands in, else the nearest one.
+ * Riders whose position is unknown are left out. Empty when `zoneId` itself
+ * has no area drawn: nobody could be standing in it.
+ */
+async function zonesUnderRiders(zoneId, riderIds) {
+    if (!riderIds.length) return new Map();
+    const rows = await prisma.$queryRaw`
+        SELECT p."id", (
+            SELECT z."id" FROM "food_zones" z
+            WHERE z."isActive" AND z."boundary" IS NOT NULL
+            ORDER BY ST_Distance(z."boundary", p."lastLocation"), z."id" = ${zoneId} DESC
+            LIMIT 1
+        ) AS "zoneId"
+        FROM "food_delivery_partners" p
+        WHERE p."id" = ANY(${riderIds}) AND p."lastLocation" IS NOT NULL
+          AND EXISTS (SELECT 1 FROM "food_zones" o WHERE o."id" = ${zoneId} AND o."boundary" IS NOT NULL)`;
+    return new Map(rows.filter((r) => r.zoneId).map((r) => [r.id, r.zoneId]));
+}
+
+/**
  * Of the given riders, those who may not take an order from `zoneId`, each
  * with the reason (RIDER_BLOCK). Riders not in the map may take it.
  *
@@ -158,13 +181,17 @@ export async function riderZoneVerdicts(zoneId, partnerIds = []) {
         select: { id: true, zoneId: true, serviceZoneIds: true, cohortId: true },
     });
     // A zone in no cohort: riders in a cohort are out (their cohort's zones
-    // only), and so are riders given other zones. Riders with no zone stay.
+    // only), and so are riders given other zones. Riders with no zone take
+    // orders of the zone they are in.
     if (!cohort && !restricts) {
         const serving = await zonesThatServe(zoneId);
+        const unplaced = riders.filter((r) => !r.cohortId && !zonesOfRider(r).length).map((r) => r.id);
+        const [under, mainId] = await Promise.all([zonesUnderRiders(String(zoneId), unplaced), mainZoneIdOf(zoneId)]);
         for (const r of riders) {
             const zones = zonesOfRider(r);
             if (r.cohortId) blocked.set(r.id, RIDER_BLOCK.OUTSIDE_COHORT);
-            else if (zones.length && !zones.some((z) => serving.has(z))) blocked.set(r.id, RIDER_BLOCK.NOT_IN_ZONE);
+            else if (zones.length ? !zones.some((z) => serving.has(z))
+                : under.has(r.id) && (await mainZoneIdOf(under.get(r.id))) !== mainId) blocked.set(r.id, RIDER_BLOCK.NOT_IN_ZONE);
         }
         return { blocked, cohort };
     }

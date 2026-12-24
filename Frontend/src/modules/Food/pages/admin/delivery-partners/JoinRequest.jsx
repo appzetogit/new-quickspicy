@@ -1,5 +1,6 @@
 import usePagedRows from "@food/components/admin/usePagedRows"
 import { useState, useMemo, useEffect } from "react"
+import { useSearchParams } from "react-router-dom"
 import { Search, Filter, Eye, Check, X, Package, ArrowUpDown, FileText, FileSpreadsheet, Loader2, Download, ExternalLink, Calendar, MapPin, CreditCard, User, Mail, Phone, Bike, FileCheck } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { toast } from "sonner"
@@ -25,7 +26,9 @@ function SubmittedDetails({ reviewing, children }) {
 
 export default function JoinRequest() {
   const [activeTab, setActiveTab] = useState("pending")
-  const [searchQuery, setSearchQuery] = useState("")
+  // The Deliveryman List links here with ?search= for a rider still waiting.
+  const [searchParams] = useSearchParams()
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("search") || "")
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -41,7 +44,7 @@ export default function JoinRequest() {
     vehicleType: "",
   })
   const [isFilterOpen, setIsFilterOpen] = useState(false)
-  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery)
 
   // Debounce search so we don't fetch on every keystroke
   useEffect(() => {
@@ -264,7 +267,7 @@ export default function JoinRequest() {
               <div className="relative flex-1 sm:flex-initial min-w-[200px]">
                 <input
                   type="text"
-                  placeholder="Search by name"
+                  placeholder="Search by name or phone"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="pl-10 pr-4 py-2.5 w-full text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-400"

@@ -32,6 +32,16 @@ export const buildPaginatedResult = ({ docs, total, page, limit }) => {
 
 
 /**
+ * What to look for when an admin types a phone number the way it was sent to
+ * them ("96187 68497", "+91-96187-68497"): its last 10 digits. Anything else
+ * is returned trimmed.
+ */
+export const searchTerm = (value) => {
+    const term = typeof value === 'string' ? value.trim() : '';
+    return /^[+\d][\d\s()+-]*$/.test(term) ? term.replace(/\D/g, '').slice(-10) : term;
+};
+
+/**
  * Escapes LIKE/ILIKE wildcards so `%` and `_` in a search term match literally.
  * Postgres' default LIKE escape character is the backslash.
  */

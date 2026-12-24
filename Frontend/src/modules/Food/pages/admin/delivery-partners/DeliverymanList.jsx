@@ -39,6 +39,8 @@ export default function DeliverymanList() {
   const [statusFilter, setStatusFilter] = useState("")
   const [payTypeFilter, setPayTypeFilter] = useState("")
   const [zones, setZones] = useState([])
+  // Riders matching the search who have not been approved, so are not in this list.
+  const [waiting, setWaiting] = useState([])
   const [detailsMainZoneId, setDetailsMainZoneId] = useState("")
   const [detailsFor, setDetailsFor] = useState(null)
   const [detailsForm, setDetailsForm] = useState({})
@@ -185,6 +187,23 @@ availableCashLimit: wallet?.availableCashLimit || 0,
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery, statusFilter, payTypeFilter])
+
+  useEffect(() => {
+    const search = searchQuery.trim()
+    setWaiting([])
+    if (search.length < 3) return
+    let current = true
+    const timer = setTimeout(() => {
+      adminAPI
+        .getDeliveryPartnerJoinRequests({ status: "pending", search, page: 1, limit: 5 })
+        .then((res) => current && setWaiting(res?.data?.data?.requests || []))
+        .catch(() => {})
+    }, 500)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [searchQuery])
 
   useEffect(() => {
     adminAPI
@@ -715,6 +734,18 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
               </span>
             </div>
           </div>
+
+          {waiting.length > 0 && (
+            <div className="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900">
+              Registered but not approved yet: <strong>{waiting.map((r) => r.name || r.phone).join(", ")}</strong>.{" "}
+              <Link
+                to={`/admin/food/delivery-partners/join-request?search=${encodeURIComponent(searchQuery.trim())}`}
+                className="font-semibold underline"
+              >
+                Open in New Join Request
+              </Link>
+            </div>
+          )}
 
           {/* Error Message */}
           {error && (

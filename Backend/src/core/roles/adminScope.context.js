@@ -28,6 +28,16 @@ export const runUnscoped = (fn) => storage.exit(fn);
 const inZones = (scope) => ({ in: scope.zoneIds });
 
 /**
+ * Ways riders write a city: the name with more after it ("Giddaluru",
+ * "Markapuram Jilla") or its last letter or two missing ("Markapur").
+ */
+const cityFilters = (names) => names.flatMap((name) => [
+    { city: { startsWith: name, mode: 'insensitive' } },
+    ...[1, 2].map((n) => name.slice(0, -n)).filter((short) => short.length >= 6)
+        .map((short) => ({ city: { equals: short, mode: 'insensitive' } })),
+]);
+
+/**
  * A rider is in scope by the zone an admin put them in; a rider with no zone
  * (signed up from the app) by their typed city. By city alone, picking one
  * zone listed every rider of the whole city, and a rider whose typed city was
@@ -36,7 +46,7 @@ const inZones = (scope) => ({ in: scope.zoneIds });
 const riderInScope = (s) => ({
     OR: [
         { zoneId: inZones(s) },
-        { zoneId: null, city: { in: s.cityNames, mode: 'insensitive' } },
+        { zoneId: null, OR: cityFilters(s.cityNames) },
     ],
 });
 

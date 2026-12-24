@@ -41,9 +41,14 @@ test('riders are matched on their zone, and on their city name when they have no
     assert.deepEqual(where, {
         OR: [
             { zoneId: { in: ['z1', 'z2'] } },
-            { zoneId: null, city: { in: ['Indore'], mode: 'insensitive' } },
+            { zoneId: null, OR: [{ city: { startsWith: 'Indore', mode: 'insensitive' } }] },
         ],
     });
+});
+
+test('a rider who wrote the city a letter or two short is still in it', () => {
+    const { where } = applyAdminScope('FoodDeliveryPartner', 'findMany', {}, { ...INDORE, cityNames: ['Markapuram'] });
+    assert.deepEqual(where.OR[1].OR.map((c) => c.city.startsWith || c.city.equals), ['Markapuram', 'Markapura', 'Markapur']);
 });
 
 test('platform-wide banners are visible but only the city\'s own can be changed', () => {

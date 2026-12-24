@@ -1,5 +1,5 @@
 import { prisma } from '../../../../config/prisma.js';
-import { isId, riderDisplayId } from '../../../../utils/helpers.js';
+import { isId, riderDisplayId, searchTerm } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { getBulkDeliveryPartnerStats } from './adminDeliveryPartner.service.js';
 import { ensureWallet, recordTransaction } from '../../../../core/payments/transaction.service.js';
@@ -21,7 +21,7 @@ export async function getDeliveryWallets(query = {}) {
 
     const where = { status: 'approved' };
     if (query.search) {
-        const contains = { contains: String(query.search), mode: 'insensitive' };
+        const contains = { contains: searchTerm(String(query.search)), mode: 'insensitive' };
         where.OR = [{ name: contains }, { phone: contains }];
     }
 

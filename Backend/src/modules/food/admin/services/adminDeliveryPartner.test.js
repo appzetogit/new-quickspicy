@@ -233,6 +233,18 @@ test('the partner list searches and excludes unapproved riders', async () => {
     assert.equal(requests[0]._id, pending.id);
 });
 
+test('a phone number is found however it is spaced', async () => {
+    const approved = await makePartner({});
+    const pending = await makePartner({ status: 'pending' });
+    const spaced = (p) => `${p.slice(0, 5)} ${p.slice(5)}`;
+    for (const search of [spaced(approved.phone), `+91 ${spaced(approved.phone)} `, `91-${approved.phone}`]) {
+        const { deliveryPartners } = await getDeliveryPartners({ search });
+        assert.deepEqual(deliveryPartners.map((p) => p._id), [approved.id], search);
+    }
+    const { requests } = await getDeliveryJoinRequests({ search: spaced(pending.phone) });
+    assert.deepEqual(requests.map((r) => r._id), [pending.id]);
+});
+
 test('join requests report a rejection as denied', async () => {
     const partner = await makePartner({ status: 'pending' });
 

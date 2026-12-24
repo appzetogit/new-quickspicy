@@ -73,7 +73,9 @@ export async function createDeliveryPartnerByAdmin(req, res, next) {
         // as +91... is still caught as a duplicate.
         const existing = await findDeliveryPartnerByPhone(validated.phone);
         if (existing && existing.status !== 'rejected') {
-            throw new ValidationError('A delivery partner with this phone already exists');
+            // Says where to find them: a waiting rider is not in the Deliveryman List.
+            const where = { pending: ', waiting under New Join Request', deactivated: ', blocked in the Deliveryman List' }[existing.status];
+            throw new ValidationError(`A delivery partner with this phone already exists: ${existing.name || 'no name'}${where || ', in the Deliveryman List'}`);
         }
 
         // Home zone plus the other small zones of their main zone, checked

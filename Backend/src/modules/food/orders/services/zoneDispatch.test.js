@@ -6,6 +6,7 @@ import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { createOrder, updateOrderStatusAdmin } from './order.service.js';
 import { tryAutoAssign } from './order-dispatch.service.js';
+import { ridersOutsideZone } from '../../shared/riderServiceArea.js';
 import { acceptOrderDelivery, rejectOrderDelivery } from './order-delivery.service.js';
 
 /**
@@ -124,6 +125,23 @@ test('two zones, a rider each: the Central order goes to the Central rider thoug
     await tryAutoAssign(waiting, { attempt: 4 });
     assert.deepEqual(await offersOf(waiting), []);
     await online(eastRider, false);
+});
+
+test('a rider with no zone set gets orders only of the zone they are in', async () => {
+    // 111 km up the map, in East. Straight from the rule: dispatch would not reach that far.
+    const away = await rider('Away', 0, { lastLat: EAST.lat, lastLng: EAST.lng });
+    const near = await rider('Near', 0.4, {});
+    assert.deepEqual([...(await ridersOutsideZone(central, [away.id, near.id]))], [away.id]);
+    assert.deepEqual([...(await ridersOutsideZone(east, [away.id, near.id]))], [near.id]);
+    // Just past Central's western edge, in no zone: Central is the nearest.
+    await prisma.foodDeliveryPartner.update({ where: { id: near.id }, data: { lastLng: CENTRAL.ring[0].longitude - 0.05 } });
+    assert.deepEqual([...(await ridersOutsideZone(central, [near.id]))], []);
+    assert.deepEqual([...(await ridersOutsideZone(east, [near.id]))], [near.id]);
+    // Given a zone, that decides, wherever they are.
+    await prisma.foodDeliveryPartner.update({ where: { id: away.id }, data: { zoneId: central } });
+    assert.deepEqual([...(await ridersOutsideZone(central, [away.id]))], []);
+    await online(away, false);
+    await online(near, false);
 });
 
 test('a rider with no zone set can still take it; one who also serves Central can too', async () => {

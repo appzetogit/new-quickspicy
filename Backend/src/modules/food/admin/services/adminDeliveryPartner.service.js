@@ -2,7 +2,7 @@ import { panRegex, aadharRegex, drivingLicenseRegex } from '../../delivery/valid
 import { uploadImageBuffer } from '../../../../services/cloudinary.service.js';
 import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
-import { isId, riderDisplayId } from '../../../../utils/helpers.js';
+import { isId, riderDisplayId, searchTerm } from '../../../../utils/helpers.js';
 import { NotFoundError, ValidationError } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
@@ -309,7 +309,7 @@ const serializePartner = (doc, stats = {}, sl = 0, cohort = null) => {
 };
 
 const searchWhere = (search) => {
-    const term = typeof search === 'string' ? search.trim() : '';
+    const term = searchTerm(search);
     if (!term) return {};
     const contains = { contains: term, mode: 'insensitive' };
     return {
@@ -570,7 +570,7 @@ export async function getDeliveryJoinRequests(query = {}) {
     const where = { status: status === 'denied' ? 'rejected' : String(status) };
 
     const AND = [];
-    const search = typeof query.search === 'string' ? query.search.trim() : '';
+    const search = searchTerm(query.search);
     if (search) {
         const contains = { contains: search, mode: 'insensitive' };
         AND.push({ OR: [{ name: contains }, { phone: contains }] });
