@@ -61,6 +61,9 @@ const addressSchema = z.object({
         .optional()
 });
 
+/** Up to two offers; older apps send one couponCode instead. */
+const couponCodesSchema = z.array(z.string()).max(2, 'At most two offers can be used on one order').nullish();
+
 const pricingSchema = z.object({
     subtotal: z.number().finite().min(0),
     tax: z.number().finite().min(0).optional(),
@@ -70,7 +73,8 @@ const pricingSchema = z.object({
     discount: z.number().finite().min(0).optional(),
     total: z.number().finite().min(0),
     currency: z.string().optional(),
-    couponCode: z.string().nullable().optional()
+    couponCode: z.string().nullable().optional(),
+    couponCodes: couponCodesSchema
 });
 
 export function validateCalculateOrderDto(body) {
@@ -80,6 +84,7 @@ export function validateCalculateOrderDto(body) {
         deliveryAddressId: z.string().optional(),
         zoneId: z.string().optional(),
         couponCode: z.string().optional(),
+        couponCodes: couponCodesSchema,
         // Zod drops keys a schema does not name. Without this line the tip
         // was silently removed before pricing ever saw it.
         tipAmount: z.number().finite().min(0, 'Tip cannot be negative').optional(),

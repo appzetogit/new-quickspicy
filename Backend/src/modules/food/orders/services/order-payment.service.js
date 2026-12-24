@@ -225,6 +225,7 @@ export async function createCollectQr(orderId, deliveryPartnerId, customerInfo =
       platformFee: order.pricing?.platformFee || 0,
       restaurantCommission: order.pricing?.restaurantCommission || 0,
       discount: order.pricing?.discount || 0,
+      appliedOffers: order.pricing?.appliedOffers?.length ? order.pricing.appliedOffers : undefined,
       couponCode: order.pricing?.couponCode
         ? String(order.pricing.couponCode).trim().toUpperCase()
         : null,
@@ -368,6 +369,7 @@ async function startCashfreeCollect({ row, order, deliveryPartnerId, amountDue, 
         platformFee: order.pricing?.platformFee || 0,
         restaurantCommission: order.pricing?.restaurantCommission || 0,
         discount: order.pricing?.discount || 0,
+        appliedOffers: order.pricing?.appliedOffers?.length ? order.pricing.appliedOffers : undefined,
         couponCode: order.pricing?.couponCode ? String(order.pricing.couponCode).trim().toUpperCase() : null,
         total: order.pricing?.total || 0,
         totalCustomerPaid: order.pricing?.total || 0,
@@ -447,6 +449,7 @@ async function startCompanyUpiCollect({ row, order, tx, deliveryPartnerId, amoun
         platformFee: order.pricing?.platformFee || 0,
         restaurantCommission: order.pricing?.restaurantCommission || 0,
         discount: order.pricing?.discount || 0,
+        appliedOffers: order.pricing?.appliedOffers?.length ? order.pricing.appliedOffers : undefined,
         couponCode: order.pricing?.couponCode ? String(order.pricing.couponCode).trim().toUpperCase() : null,
         total: order.pricing?.total || 0,
         totalCustomerPaid: order.pricing?.total || 0,

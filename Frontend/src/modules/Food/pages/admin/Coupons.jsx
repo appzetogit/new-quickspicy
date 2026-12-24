@@ -255,6 +255,7 @@ export default function Coupons() {
     usageLimit: "",
     perUserLimit: "",
     isFirstOrderOnly: false,
+    isExclusive: false,
     adminBearPercentage: "100",
     restaurantBearPercentage: "0",
     category: "",
@@ -426,11 +427,12 @@ export default function Coupons() {
     const e = {}
     const f = draft || formData
     const pct = f.discountType === "percentage"
-    const value = Number(f.discountValue)
+    const freeDelivery = f.discountType === "free_delivery"
+    const value = freeDelivery ? 0 : Number(f.discountValue)
     if (!String(f.couponCode || "").trim()) e.couponCode = "Coupon code is required"
     else if (!/^[A-Z0-9]{3,20}$/i.test(String(f.couponCode).trim())) e.couponCode = "Use 3-20 letters or numbers, no spaces or symbols like %"
-    if (!Number.isFinite(value) || value <= 0) e.discountValue = "Discount must be greater than 0"
-    if (pct && f.maxDiscount !== "" && !(Number(f.maxDiscount) > 0)) {
+    if (!freeDelivery && (!Number.isFinite(value) || value <= 0)) e.discountValue = "Discount must be greater than 0"
+    if ((pct || freeDelivery) && f.maxDiscount !== "" && !(Number(f.maxDiscount) > 0)) {
       e.maxDiscount = "Enter more than 0, or leave empty for no limit"
     }
     if (f.minOrderValue !== "" && Number(f.minOrderValue) < 0) e.minOrderValue = "Min order cannot be negative"
@@ -479,9 +481,13 @@ export default function Coupons() {
     }
     if (field === "discountType") {
       // When switching to flat-price, clear and disable maxDiscount
-      if (value === "flat-price") {
+      if (value !== "percentage") {
         setFormData((prev) => {
           const next = { ...prev, discountType: value, maxDiscount: "" }
+          if (value === "free_delivery") {
+            // The delivery fee is Quick Spicy's, so the admin bears all of it.
+            Object.assign(next, { discountValue: "", adminBearPercentage: "100", restaurantBearPercentage: "0", category: prev.category || "free_delivery" })
+          }
           validateForm(next)
           return next
         })
@@ -566,6 +572,7 @@ export default function Coupons() {
       usageLimit: "",
       perUserLimit: "",
       isFirstOrderOnly: false,
+      isExclusive: false,
       adminBearPercentage: "100",
       restaurantBearPercentage: "0",
       category: "",
@@ -590,8 +597,9 @@ export default function Coupons() {
       return
     }
 
-    const parsedDiscountValue = Number(formData.discountValue)
-    if (!Number.isFinite(parsedDiscountValue) || parsedDiscountValue <= 0) {
+    const freeDelivery = formData.discountType === "free_delivery"
+    const parsedDiscountValue = freeDelivery ? 0 : Number(formData.discountValue)
+    if (!freeDelivery && (!Number.isFinite(parsedDiscountValue) || parsedDiscountValue <= 0)) {
       setSubmitError("Discount value must be greater than 0")
       return
     }
@@ -623,11 +631,12 @@ export default function Coupons() {
         activeFromTime: formData.activeFromTime || undefined,
         activeToTime: formData.activeToTime || undefined,
         minOrderValue: formData.minOrderValue !== "" ? Number(formData.minOrderValue) : undefined,
-        maxDiscount: formData.discountType === "percentage" && formData.maxDiscount !== "" ? Number(formData.maxDiscount) : undefined,
+        maxDiscount: formData.discountType !== "flat-price" && formData.maxDiscount !== "" ? Number(formData.maxDiscount) : undefined,
         usageLimit: formData.usageLimit !== "" ? Number(formData.usageLimit) : undefined,
         perUserLimit: formData.perUserLimit !== "" ? Number(formData.perUserLimit) : undefined,
         // "First-time Users" scope is the single first-order switch; the flag mirrors it.
         isFirstOrderOnly: formData.customerScope === "first-time",
+        isExclusive: formData.isExclusive,
         adminBearPercentage: Number(formData.adminBearPercentage),
         restaurantBearPercentage: Number(formData.restaurantBearPercentage),
         category: formData.category || null,
@@ -682,8 +691,8 @@ export default function Coupons() {
     const flat = offer.discountType === "flat-price"
     setFormData({
       couponCode: offer.couponCode || "",
-      discountType: flat ? "flat-price" : "percentage",
-      discountValue: String(offer.discountValue ?? (flat ? offer.originalPrice : offer.discountPercentage) ?? ""),
+      discountType: flat || offer.discountType === "free_delivery" ? offer.discountType : "percentage",
+      discountValue: offer.discountType === "free_delivery" ? "" : String(offer.discountValue ?? (flat ? offer.originalPrice : offer.discountPercentage) ?? ""),
       // Older coupons may carry only the isFirstOrderOnly tick; show them as first-time scope.
       customerScope: (offer.isFirstOrderOnly && (offer.customerScope || "all") === "all")
         ? "first-time"
@@ -703,6 +712,7 @@ export default function Coupons() {
       usageLimit: offer.usageLimit != null ? String(offer.usageLimit) : "",
       perUserLimit: offer.perUserLimit != null ? String(offer.perUserLimit) : "",
       isFirstOrderOnly: Boolean(offer.isFirstOrderOnly),
+      isExclusive: Boolean(offer.isExclusive),
       adminBearPercentage: String(offer.adminBearPercentage ?? 100),
       restaurantBearPercentage: String(offer.restaurantBearPercentage ?? 0),
       category: offer.category || "",
@@ -836,6 +846,7 @@ export default function Coupons() {
                     options={[
                       { value: "percentage", label: "Percentage" },
                       { value: "flat-price", label: "Flat Amount" },
+                      { value: "free_delivery", label: "Free Delivery" },
                     ]}
                   />
                 </div>
@@ -850,7 +861,8 @@ export default function Coupons() {
                     step="0.01"
                     value={formData.discountValue}
                     onChange={(e) => handleFormChange("discountValue", e.target.value)}
-                    placeholder={formData.discountType === "percentage" ? "e.g. 20" : "e.g. 100"}
+                    disabled={formData.discountType === "free_delivery"}
+                    placeholder={formData.discountType === "free_delivery" ? "Delivery fee is waived" : formData.discountType === "percentage" ? "e.g. 20" : "e.g. 100"}
                     className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors.discountValue ? "border-red-500" : "border-slate-300"} bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
                   />
                   {errors.discountValue && <p className="mt-1 text-xs text-red-600">{errors.discountValue}</p>}
@@ -943,7 +955,7 @@ export default function Coupons() {
               </div>
 
                 <div title={formData.discountType === "flat-price" ? "Max discount is not applicable for flat coupons" : ""}>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Max Discount (₹, optional)</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">{formData.discountType === "free_delivery" ? "Waive at most (₹, optional)" : "Max Discount (₹, optional)"}</label>
                 <input
                   type="number"
                   min="0"
@@ -954,7 +966,7 @@ export default function Coupons() {
                     disabled={formData.discountType === "flat-price"}
                     className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors.maxDiscount ? "border-red-500" : "border-slate-300"} bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
                 />
-                  {formData.discountType === "percentage" && errors.maxDiscount && <p className="mt-1 text-xs text-red-600">{errors.maxDiscount}</p>}
+                  {errors.maxDiscount && <p className="mt-1 text-xs text-red-600">{errors.maxDiscount}</p>}
               </div>
 
               <div>
@@ -1013,6 +1025,19 @@ export default function Coupons() {
                   className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors.perUserLimit ? "border-red-500" : "border-slate-300"} bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
                 />
                 {errors.perUserLimit && <p className="mt-1 text-xs text-red-600">{errors.perUserLimit}</p>}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Use with other offers</label>
+                <StyledSelect
+                  value={formData.isExclusive ? "alone" : "combine"}
+                  onChange={(value) => handleFormChange("isExclusive", value === "alone")}
+                  ariaLabel="Use with other offers"
+                  options={[
+                    { value: "combine", label: "Can be combined (2 per order)" },
+                    { value: "alone", label: "Only on its own" },
+                  ]}
+                />
               </div>
 
               <div>
@@ -1292,7 +1317,9 @@ export default function Coupons() {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-sm text-slate-700 whitespace-nowrap">
-                          {offer.discountType === 'flat-price'
+                          {offer.discountType === 'free_delivery'
+                            ? `Free delivery${Number(offer.maxDiscount) ? ` (up to \u20B9${Number(offer.maxDiscount)})` : ""}`
+                            : offer.discountType === 'flat-price'
                             ? `\u20B9${offer.originalPrice - offer.discountedPrice} OFF`
                             : `${offer.discountPercentage}% OFF${Number(offer.maxDiscount) ? ` (up to \u20B9${Number(offer.maxDiscount)})` : ""}`}
                         </span>

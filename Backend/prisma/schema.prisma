@@ -274,6 +274,8 @@ enum StockOffMode {
 enum DiscountType {
   percentage
   flat_price @map("flat-price")
+  /// Waives the delivery fee; maxDiscount, when set, is the most it waives.
+  free_delivery
 }
 
 enum CustomerScope {
@@ -1540,6 +1542,8 @@ model FoodOrder {
   restaurantCommission Decimal      @default(0) @db.Decimal(14, 2)
   discount             Decimal      @default(0) @db.Decimal(14, 2)
   couponCode           String?      @db.VarChar(64)
+  /// Each offer's part of the order, at most two; see shared/orderOffers.js.
+  appliedOffers        Json?
   total                Decimal      @db.Decimal(14, 2)
   currency             String       @default("INR") @db.VarChar(3)
   /// Straight-line restaurant ↔ customer km, used for fee calculation.
@@ -1825,6 +1829,8 @@ model FoodTransaction {
   restaurantCommission Decimal @default(0) @db.Decimal(14, 2)
   discount             Decimal @default(0) @db.Decimal(14, 2)
   couponCode           String? @db.VarChar(64)
+  /// As on the order, with who pays for each offer.
+  appliedOffers        Json?
   total                Decimal @default(0) @db.Decimal(14, 2)
 
   // ── payment state snapshot ──
@@ -2554,6 +2560,8 @@ model FoodOffer {
   /// Only for customers who have never ordered from the restaurant the order
   /// is for. Different from isFirstOrderOnly, which is first order anywhere.
   newToRestaurantOnly Boolean   @default(false)
+  /// Cannot be used together with another offer.
+  isExclusive         Boolean   @default(false)
 
   status     OfferStatus @default(active)
   showInCart Boolean     @default(true)

@@ -1,3 +1,4 @@
+import { offersOnOrder } from '../../shared/orderOffers.js';
 import { prisma } from '../../../../config/prisma.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
@@ -88,7 +89,7 @@ export async function getRestaurantEodReport(query = {}) {
             select: {
                 createdAt: true, restaurantId: true, total: true, totalCustomerPaid: true, restaurantShare: true,
                 isRestaurantSettled: true, riderShare: true, commissionAmount: true,
-                subtotal: true, packagingFee: true, deliveryFee: true, platformFee: true, tax: true, taxAmount: true, discount: true, couponCode: true,
+                subtotal: true, packagingFee: true, deliveryFee: true, platformFee: true, tax: true, taxAmount: true, discount: true, couponCode: true, appliedOffers: true,
                 restaurantSettledAt: true,
                 deliveryPartner: { select: { name: true } },
                 restaurant: { select: { restaurantName: true, zoneId: true } },
@@ -164,7 +165,7 @@ export async function getRestaurantEodReport(query = {}) {
                     platformFee: num(tx.platformFee),
                     gst: num(tx.taxAmount) || num(tx.tax),
                     discount: num(tx.discount),
-                    couponCode: tx.couponCode || '',
+                    offers: offersOnOrder(tx),
                     refunded: num(tx.order.refundAmount),
                 },
             };

@@ -1,6 +1,9 @@
 import { prisma } from '../../../../config/prisma.js';
 import { toFoodTransaction } from '../order.mapper.js';
 import { resolveDiscountSplitByCoupon } from '../../shared/discountSplit.util.js';
+import { offersOnOrder } from '../../shared/orderOffers.js';
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 const RESTAURANT_COMMISSION_CACHE_MS = 60 * 1000;
 let restaurantCommissionRulesCache = null;
@@ -257,12 +260,18 @@ export async function createInitialTransaction(order) {
 
   // Discount attribution goes through the shared split util (single source of truth).
   const couponCode = order.couponCode;
-  if (discount > 0 && couponCode) {
-    const split = await resolveDiscountSplitByCoupon({ couponCode, discount });
-    adminDiscountShare = split.adminDiscountShare;
-    restaurantDiscountShare = split.restaurantDiscountShare;
-    discountAdminBearPercentage = split.adminBearPercentage;
-    discountRestaurantBearPercentage = split.restaurantBearPercentage;
+  // Each offer has its own split. A waived delivery fee is not in it: that fee
+  // was never charged, so it is already missing from the platform's income.
+  const appliedOffers = [];
+  for (const offer of offersOnOrder(order)) {
+    const split = await resolveDiscountSplitByCoupon({ couponCode: offer.code, discount: offer.discount });
+    appliedOffers.push({ ...offer, adminShare: split.adminDiscountShare, restaurantShare: split.restaurantDiscountShare });
+    adminDiscountShare = round2(adminDiscountShare + split.adminDiscountShare);
+    restaurantDiscountShare = round2(restaurantDiscountShare + split.restaurantDiscountShare);
+  }
+  if (discount > 0 && appliedOffers.length) {
+    discountAdminBearPercentage = round2((adminDiscountShare / discount) * 100);
+    discountRestaurantBearPercentage = round2(100 - discountAdminBearPercentage);
   }
   restaurantNet -= restaurantDiscountShare;
   platformNetProfit -= adminDiscountShare;
@@ -298,6 +307,7 @@ export async function createInitialTransaction(order) {
       restaurantCommission,
       discount,
       couponCode: couponCode ? String(couponCode).toUpperCase() : null,
+      appliedOffers: appliedOffers.length ? appliedOffers : undefined,
       total: totalCustomerPaid,
       currency: String(order.currency || 'INR'),
 

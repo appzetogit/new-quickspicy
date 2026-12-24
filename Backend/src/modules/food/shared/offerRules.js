@@ -30,7 +30,7 @@ export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
  */
 export const normalizeDiscountType = (value) => {
     const v = String(value ?? '').trim().toLowerCase().replace(/-/g, '_');
-    return v === 'percentage' || v === 'flat_price' ? v : null;
+    return v === 'percentage' || v === 'flat_price' || v === 'free_delivery' ? v : null;
 };
 
 export const normalizeCustomerScope = (value) => {
@@ -160,9 +160,15 @@ export const describeDays = (days) => {
         : list.map((d) => DAY_NAMES[d]).join(', ');
 };
 
-/** "50% OFF up to ₹100" / "₹75 OFF". */
+export const isFreeDelivery = (offer) => normalizeDiscountType(offer?.discountType) === 'free_delivery';
+
+/** "50% OFF up to ₹100" / "₹75 OFF" / "FREE DELIVERY". */
 export const describeDiscount = (offer) => {
     const value = Number(offer?.discountValue) || 0;
+    if (isFreeDelivery(offer)) {
+        const cap = Number(offer?.maxDiscount) || 0;
+        return cap > 0 ? `FREE DELIVERY up to ${rupees(cap)}` : 'FREE DELIVERY';
+    }
     if (normalizeDiscountType(offer?.discountType) === 'percentage') {
         const cap = Number(offer?.maxDiscount) || 0;
         return cap > 0 ? `${value}% OFF up to ${rupees(cap)}` : `${value}% OFF`;
@@ -191,6 +197,7 @@ export const describeConditions = (offer) => {
     const perUser = Number(offer?.perUserLimit) || 0;
     if (perUser === 1) parts.push('once per customer');
     else if (perUser > 1) parts.push(`${perUser} times per customer`);
+    if (offer?.isExclusive) parts.push('cannot be combined with other offers');
     return parts;
 };
 
@@ -348,6 +355,7 @@ export const checkOfferEligibility = ({
  * rupees, rounded down, never more than the item total.
  */
 export const computeOfferDiscount = (offer, subtotal) => {
+    if (isFreeDelivery(offer)) return 0; // off the delivery fee, not the food: computeDeliveryDiscount
     const total = Number(subtotal) || 0;
     if (normalizeDiscountType(offer?.discountType) === 'percentage') {
         // In whole paise first: 100 * 0.57 is 56.999… in floating point, which
@@ -358,6 +366,13 @@ export const computeOfferDiscount = (offer, subtotal) => {
         return Math.max(0, Math.min(total, Math.floor(capped)));
     }
     return Math.max(0, Math.min(total, Math.floor(Number(offer?.discountValue) || 0)));
+};
+
+/** How much of the delivery fee a free-delivery offer waives. */
+export const computeDeliveryDiscount = (offer, deliveryFee) => {
+    const fee = Math.max(0, Number(deliveryFee) || 0);
+    if (!isFreeDelivery(offer)) return 0;
+    return Number(offer.maxDiscount) > 0 ? Math.min(fee, Number(offer.maxDiscount)) : fee;
 };
 
 /**

@@ -1,3 +1,4 @@
+import { perOffer, usedAnyCode } from '../../shared/orderOffers.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { dayRange } from '../../../../utils/timezone.js';
@@ -245,17 +246,19 @@ export async function promoUsageReport(q = {}) {
     const zoneId = isId(q.zoneId) ? String(q.zoneId) : null;
     const code = String(q.couponCode || '').trim();
 
-    const orders = await prisma.foodOrder.findMany({
+    const placed = await prisma.foodOrder.findMany({
         where: {
-            couponCode: code ? { equals: code, mode: 'insensitive' } : { not: null },
+            ...(code ? usedAnyCode([code]) : { couponCode: { not: null } }),
             ...(range ? { createdAt: range } : {}),
             ...(zoneId ? { zoneId } : {}),
         },
         select: {
-            couponCode: true, userId: true, orderStatus: true, discount: true, total: true, refundAmount: true,
-            foodTransaction: { select: { adminDiscountShare: true, restaurantDiscountShare: true } },
+            couponCode: true, userId: true, orderStatus: true, discount: true, total: true, refundAmount: true, appliedOffers: true,
+            foodTransaction: { select: { adminDiscountShare: true, restaurantDiscountShare: true, appliedOffers: true } },
         },
     });
+    // An order with two offers counts for both.
+    const orders = perOffer(placed).filter((o) => !code || String(o.couponCode).toUpperCase() === code.toUpperCase());
 
     const codes = [...new Set(orders.map((o) => String(o.couponCode || '').trim()).filter(Boolean))];
     const offerSelect = {
@@ -290,9 +293,11 @@ export async function promoUsageReport(q = {}) {
         totalDiscount: s.totalDiscount + c.totalDiscount,
         adminFunded: s.adminFunded + c.adminFunded,
         restaurantFunded: s.restaurantFunded + c.restaurantFunded,
-        revenue: s.revenue + c.revenue,
-        deliveredOrders: s.deliveredOrders + c.deliveredOrders,
-    }), { redemptions: 0, totalDiscount: 0, adminFunded: 0, restaurantFunded: 0, revenue: 0, deliveredOrders: 0 });
+    }), { redemptions: 0, totalDiscount: 0, adminFunded: 0, restaurantFunded: 0 });
+    // Per order, not per coupon: an order with two offers is still one sale.
+    const deliveredPlaced = placed.filter((o) => o.orderStatus === 'delivered');
+    t.deliveredOrders = deliveredPlaced.length;
+    t.revenue = deliveredPlaced.reduce((s, o) => s + Math.max(0, num(o.total) - num(o.refundAmount)), 0);
     const uniqueCustomers = new Set(orders
         .filter((o) => !CANCELLED.includes(o.orderStatus) && !NOT_PLACED.includes(o.orderStatus))
         .map((o) => o.userId)).size;

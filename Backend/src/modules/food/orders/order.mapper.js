@@ -1,5 +1,6 @@
 import { buildDelayView } from './services/orderDelay.view.js';
 import { fromFoodTypeColumn } from '../shared/foodType.util.js';
+import { offersOnOrder } from '../shared/orderOffers.js';
 
 /**
  * An order line's diet as the apps read it: 'Veg' | 'Egg' | 'Non-Veg'.
@@ -136,6 +137,8 @@ export function toOrder(row) {
             restaurantCommission: money(row.restaurantCommission),
             discount: money(row.discount),
             couponCode: row.couponCode,
+            // Each offer's own part (at most two); [] when there is none.
+            appliedOffers: offersOnOrder(row),
             total: money(row.total),
             currency: row.currency,
             distanceKm: num(row.distanceKm),
@@ -290,6 +293,8 @@ export function toFoodTransaction(row) {
             restaurantCommission: money(row.restaurantCommission),
             discount: money(row.discount),
             couponCode: row.couponCode,
+            // Each offer's own part (at most two); [] when there is none.
+            appliedOffers: offersOnOrder(row),
             total: money(row.total),
             currency: row.currency
         },
@@ -382,7 +387,7 @@ export function fromOrder(input = {}) {
     if (pricing) {
         for (const key of ['subtotal', 'tax', 'packagingFee', 'deliveryFee', 'deliveryFeeGst',
                            'platformFee', 'quickDeliveryFee', 'deliveryMode', 'restaurantCommission',
-                           'discount', 'couponCode', 'total', 'currency', 'distanceKm',
+                           'discount', 'couponCode', 'appliedOffers', 'total', 'currency', 'distanceKm',
                            'roadDistanceKm', 'roadDurationMins']) {
             set(key, pricing[key]);
         }

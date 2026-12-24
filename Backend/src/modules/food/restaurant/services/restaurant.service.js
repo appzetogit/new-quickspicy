@@ -1,5 +1,6 @@
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
 import { logger } from '../../../../utils/logger.js';
+import { offerValue, offersOnOrder, usedAnyCode } from '../../shared/orderOffers.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId, restaurantDisplayId } from '../../../../utils/helpers.js';
 import { uploadImageBuffer } from '../../../../services/cloudinary.service.js';
@@ -237,7 +238,9 @@ const formatRestaurantOfferSummary = (offer) => {
     let summary = '';
     // Prisma's spelling is flat_price: compared with 'flat-price', a ₹75 coupon
     // was advertised on the card as "75% OFF".
-    if (normalizeDiscountType(discountType) === 'flat_price') {
+    if (normalizeDiscountType(discountType) === 'free_delivery') {
+        summary = 'Free delivery';
+    } else if (normalizeDiscountType(discountType) === 'flat_price') {
         summary = `Flat ₹${discountValue} OFF`;
     } else {
         summary = `${discountValue}% OFF`;
@@ -2446,7 +2449,8 @@ export const listPublicOffers = async (query = {}) => {
 
         const discountValue = Number(o.discountValue) || 0;
         const title =
-            o.discountType === 'percentage' ? `${discountValue}% OFF` : `Flat ₹${discountValue} OFF`;
+            o.discountType === 'percentage' ? `${discountValue}% OFF`
+                : o.discountType === 'free_delivery' ? 'Free Delivery' : `Flat ₹${discountValue} OFF`;
 
         return {
             id: o.id,
@@ -2459,6 +2463,8 @@ export const listPublicOffers = async (query = {}) => {
             perUserLimit: o.perUserLimit ?? null,
             customerScope: o.customerScope,
             isFirstOrderOnly: !!o.isFirstOrderOnly,
+            // True: cannot be used together with another offer.
+            isExclusive: !!o.isExclusive,
             // bank | free_delivery | new_user | top_brands | combo, or null.
             category: o.category || null,
             restaurantScope: o.restaurantScope,
@@ -2629,16 +2635,13 @@ const offerResults = async (restaurantId, offers) => {
     if (!offers.length) return new Map();
     const codes = offers.map((o) => o.couponCode);
     const [orders, customers] = await Promise.all([
-        prisma.foodOrder.groupBy({
-            by: ['couponCode'],
+        prisma.foodOrder.findMany({
             where: {
                 restaurantId: String(restaurantId),
-                couponCode: { in: codes },
-                discount: { gt: 0 },
+                ...usedAnyCode(codes),
                 orderStatus: COUNTED_ORDER_STATUSES,
             },
-            _count: { _all: true },
-            _sum: { discount: true, subtotal: true },
+            select: { couponCode: true, discount: true, appliedOffers: true, subtotal: true },
         }),
         prisma.foodOfferUsage.groupBy({
             by: ['offerId'],
@@ -2646,15 +2649,24 @@ const offerResults = async (restaurantId, offers) => {
             _count: { _all: true },
         }),
     ]);
-    const byCode = new Map(orders.map((r) => [r.couponCode, r]));
+    const byCode = new Map();
+    for (const order of orders) {
+        for (const used of offersOnOrder(order)) {
+            const row = byCode.get(used.code) || { orders: 0, discount: 0, sales: 0 };
+            row.orders += 1;
+            row.discount += offerValue(used);
+            row.sales += Number(order.subtotal) || 0;
+            byCode.set(used.code, row);
+        }
+    }
     const customersByOffer = new Map(customers.map((r) => [r.offerId, r._count._all]));
     return new Map(offers.map((o) => {
         const row = byCode.get(o.couponCode);
         return [o.id, {
-            orders: row?._count?._all || 0,
+            orders: row?.orders || 0,
             customers: customersByOffer.get(o.id) || 0,
-            discountGiven: Math.round((Number(row?._sum?.discount) || 0) * 100) / 100,
-            sales: Math.round((Number(row?._sum?.subtotal) || 0) * 100) / 100,
+            discountGiven: Math.round((row?.discount || 0) * 100) / 100,
+            sales: Math.round((row?.sales || 0) * 100) / 100,
         }];
     }));
 };

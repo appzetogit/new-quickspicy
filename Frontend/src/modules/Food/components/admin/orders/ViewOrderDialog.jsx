@@ -695,12 +695,20 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                   <span className="font-medium text-emerald-600">-₹{order.itemDiscount.toFixed(2)}</span>
                 </div>
               )}
-              {order.couponDiscount !== undefined && order.couponDiscount > 0 && (
+              {!orderPricing.appliedOffers?.length && order.couponDiscount !== undefined && order.couponDiscount > 0 && (
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-600">Coupon Discount</span>
                   <span className="font-medium text-emerald-600">-₹{order.couponDiscount.toFixed(2)}</span>
                 </div>
               )}
+              {(orderPricing.appliedOffers || []).map((offer) => (
+                <div key={offer.code} className="flex justify-between text-sm">
+                  <span className="text-slate-600">{offer.deliveryDiscount > 0 ? "Free delivery offer" : "Offer"} ({offer.code})</span>
+                  <span className="font-medium text-emerald-600">
+                    {offer.discount > 0 ? `-₹${Number(offer.discount).toFixed(2)}` : `₹${Number(offer.deliveryDiscount).toFixed(2)} fee waived`}
+                  </span>
+                </div>
+              ))}
               {order.deliveryCharge !== undefined && (
                 <div className="flex items-start justify-between gap-3 text-sm">
                   <div className="min-w-0 flex-1">

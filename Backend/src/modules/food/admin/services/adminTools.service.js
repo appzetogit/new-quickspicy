@@ -1,3 +1,4 @@
+import { offerValue, offersOnOrder, perOffer, usedAnyCode } from '../../shared/orderOffers.js';
 import { prisma } from '../../../../config/prisma.js';
 import { ValidationError, NotFoundError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
@@ -33,16 +34,17 @@ export async function couponOrderReport(q = {}) {
     const { limit, page: p, skip } = page(q);
     const code = String(q.couponCode || '').trim();
     const where = {
-        couponCode: code ? { equals: code, mode: 'insensitive' } : { not: null },
+        ...(code ? usedAnyCode([code]) : { couponCode: { not: null } }),
         status: { in: ['captured', 'pending'] },
         ...rangeOn('createdAt', q),
     };
-    const [byCode, rows, total] = await Promise.all([
-        prisma.foodTransaction.groupBy({
-            by: ['couponCode'],
+    const [used, rows, total] = await Promise.all([
+        prisma.foodTransaction.findMany({
             where,
-            _count: { _all: true },
-            _sum: { discount: true, total: true, adminDiscountShare: true, restaurantDiscountShare: true },
+            select: {
+                couponCode: true, discount: true, total: true, appliedOffers: true,
+                adminDiscountShare: true, restaurantDiscountShare: true,
+            },
         }),
         prisma.foodTransaction.findMany({
             where,
@@ -50,30 +52,42 @@ export async function couponOrderReport(q = {}) {
             skip,
             take: limit,
             select: {
-                orderId: true, couponCode: true, discount: true, total: true, createdAt: true, paymentMethod: true,
+                orderId: true, couponCode: true, discount: true, appliedOffers: true, total: true, createdAt: true, paymentMethod: true,
                 order: { select: { order_id: true, orderStatus: true } },
                 restaurant: { select: { restaurantName: true } },
             },
         }),
         prisma.foodTransaction.count({ where }),
     ]);
+    // An order with two offers counts for both coupons.
+    const byCode = new Map();
+    for (const tx of perOffer(used.map((t) => ({ ...t, foodTransaction: t })))) {
+        if (code && tx.couponCode.toUpperCase() !== code.toUpperCase()) continue;
+        const c = byCode.get(tx.couponCode) || { orders: 0, discount: 0, adminShare: 0, restaurantShare: 0, orderTotal: 0 };
+        byCode.set(tx.couponCode, c);
+        c.orders += 1;
+        c.discount += Number(tx.discount) || 0;
+        c.adminShare += Number(tx.foodTransaction?.adminDiscountShare) || 0;
+        c.restaurantShare += Number(tx.foodTransaction?.restaurantDiscountShare) || 0;
+        c.orderTotal += Number(tx.total) || 0;
+    }
     return {
-        coupons: byCode
-            .map((c) => ({
-                couponCode: c.couponCode,
-                orders: c._count._all,
-                discount: money(c._sum.discount),
-                adminShare: money(c._sum.adminDiscountShare),
-                restaurantShare: money(c._sum.restaurantDiscountShare),
-                orderTotal: money(c._sum.total),
+        coupons: [...byCode]
+            .map(([couponCode, c]) => ({
+                couponCode,
+                orders: c.orders,
+                discount: money(c.discount),
+                adminShare: money(c.adminShare),
+                restaurantShare: money(c.restaurantShare),
+                orderTotal: money(c.orderTotal),
             }))
             .sort((a, b) => b.orders - a.orders),
         orders: rows.map((r) => ({
             orderId: r.orderId,
             displayId: r.order?.order_id || r.orderId,
-            couponCode: r.couponCode,
+            couponCode: offersOnOrder(r).map((o) => o.code).join(' + ') || r.couponCode,
             restaurantName: r.restaurant?.restaurantName || '',
-            discount: money(r.discount),
+            discount: money(offersOnOrder(r).reduce((s, o) => s + offerValue(o), 0) || r.discount),
             total: money(r.total),
             status: r.order?.orderStatus || '',
             paymentMethod: r.paymentMethod,

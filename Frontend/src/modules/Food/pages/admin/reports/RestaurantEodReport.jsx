@@ -136,7 +136,10 @@ function OrderDetail({ order }) {
         {line("Delivery charge", d.deliveryFee)}
         {line("Platform fee", d.platformFee)}
         {line("GST", d.gst)}
-        {d.discount > 0 && line(d.couponCode ? `Discount (${d.couponCode})` : "Discount", d.discount, "-")}
+        {(d.offers || []).map((o) => o.deliveryDiscount > 0
+          ? <p key={o.code}>Free delivery ({o.code}): {money(o.deliveryDiscount)} waived</p>
+          : line(`Discount (${o.code})`, o.discount, "-"))}
+        {!d.offers?.length && d.discount > 0 && line("Discount", d.discount, "-")}
         <div className="border-t border-slate-200 pt-1 font-bold">{line("Total", order.orderAmount)}</div>
         {d.refunded > 0 && line("Refunded", d.refunded)}
       </div>

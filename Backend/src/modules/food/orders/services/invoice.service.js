@@ -2,6 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { NotFoundError, ForbiddenError, ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { orderItemFoodType } from '../order.mapper.js';
+import { offersOnOrder } from '../../shared/orderOffers.js';
 
 /**
  * The bill for an order, as the customer is entitled to see it.
@@ -40,17 +41,19 @@ const chargeLines = (o) => {
 
     push('Item total', o.subtotal);
 
-    if (money(o.discount) > 0) {
-        const code = text(o.couponCode).trim();
-        push(code ? `Discount (${code})` : 'Discount', -money(o.discount));
-    }
+    const offers = offersOnOrder(o);
+    for (const offer of offers) push(`Discount (${offer.code})`, -money(offer.discount));
+    if (!offers.length) push('Discount', -money(o.discount));
 
     push('Packaging charge', o.packagingFee);
 
     const gstRate = Number(o.gstRate);
     push(Number.isFinite(gstRate) && gstRate > 0 ? `GST (${gstRate}%)` : 'GST', o.tax);
 
-    push('Delivery fee', o.deliveryFee);
+    // The fee is stored net of free delivery; shown in full, then taken off.
+    const waived = offers.filter((offer) => money(offer.deliveryDiscount) > 0);
+    push('Delivery fee', money(o.deliveryFee) + waived.reduce((sum, offer) => sum + money(offer.deliveryDiscount), 0));
+    for (const offer of waived) push(`Free delivery (${offer.code})`, -money(offer.deliveryDiscount));
 
     const dGst = Number(o.deliveryFeeGstRate);
     push(Number.isFinite(dGst) && dGst > 0 ? `GST on delivery (${dGst}%)` : 'GST on delivery', o.deliveryFeeGst);
@@ -216,7 +219,7 @@ export const buildInvoice = ({ order, business = null } = {}) => {
 const ORDER_SELECT = {
     id: true, order_id: true, userId: true, currency: true, orderStatus: true,
     createdAt: true, deliveredAt: true,
-    subtotal: true, discount: true, couponCode: true, packagingFee: true,
+    subtotal: true, discount: true, couponCode: true, appliedOffers: true, packagingFee: true,
     tax: true, deliveryFee: true, deliveryFeeGst: true, platformFee: true,
     quickDeliveryFee: true, tipAmount: true, total: true,
     paymentMethod: true, paymentStatus: true, refundStatus: true, refundAmount: true,

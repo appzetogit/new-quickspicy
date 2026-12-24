@@ -248,6 +248,8 @@ const buildEffectiveCartPricing = ({
       couponCode: pricing?.couponCode || pricing?.appliedCoupon?.code || appliedCoupon?.code || "",
       deliveryFeeBreakdown: pricing?.deliveryFeeBreakdown || null,
       appliedCoupon: pricing?.appliedCoupon || appliedCoupon || null,
+      couponCodes: pricing?.couponCodes || [],
+      appliedCoupons: pricing?.appliedCoupons || [],
       deliveryMode: deliveryMode === "quick" ? "quick" : "basic",
     }
   }
@@ -333,6 +335,12 @@ export default function Cart() {
 
   const [appliedCoupon, setAppliedCoupon] = useState(null)
   const [couponCode, setCouponCode] = useState("")
+  // An order can have two offers: the one above and this one.
+  const [secondCouponCode, setSecondCouponCode] = useState("")
+  const chosenCodes = useMemo(
+    () => [...new Set([appliedCoupon?.code || couponCode, secondCouponCode].filter(Boolean).map((c) => String(c).toUpperCase()))],
+    [appliedCoupon, couponCode, secondCouponCode],
+  )
   const [manualCouponCode, setManualCouponCode] = useState("")
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("razorpay")
   const [showPaymentSheet, setShowPaymentSheet] = useState(false)
@@ -1171,11 +1179,11 @@ export default function Cart() {
                   code: coupon.couponCode,
                   discount: coupon.originalPrice - coupon.discountedPrice,
                   discountPercentage: coupon.discountPercentage,
-                  discountDisplay: coupon.discountType === "percentage"
+                  discountDisplay: coupon.discountType === "free_delivery" ? "Free Delivery" : coupon.discountType === "percentage"
                     ? `${coupon.discountPercentage}% OFF`
                     : `${RUPEE_SYMBOL}${Math.max(0, (coupon.originalPrice || 0) - (coupon.discountedPrice || 0))} OFF`,
                   minOrder: coupon.minOrderValue || 0,
-                  description: coupon.discountType === "percentage"
+                  description: coupon.discountType === "free_delivery" ? `No delivery fee with '${coupon.couponCode}'` : coupon.discountType === "percentage"
                     ? `${coupon.discountPercentage}% OFF with '${coupon.couponCode}'`
                     : `Save ${RUPEE_SYMBOL}${Math.max(0, (coupon.originalPrice || 0) - (coupon.discountedPrice || 0))} with '${coupon.couponCode}'`,
                   originalPrice: coupon.originalPrice,
@@ -1225,13 +1233,12 @@ export default function Cart() {
         }))
 
         const resolvedRestaurantId = restaurantData?.restaurantId || restaurantData?._id || restaurantId || undefined
-        const resolvedCouponCode = appliedCoupon?.code || couponCode || undefined
 
         const calculatePayload = {
           items,
           restaurantId: resolvedRestaurantId,
           deliveryAddress: pricingAddress,
-          couponCode: resolvedCouponCode,
+          couponCodes: chosenCodes,
           deliveryMode,
           // Same zone the order is placed with, so the payment options shown
           // match what createOrder will accept.
@@ -1286,6 +1293,20 @@ export default function Cart() {
             }
           }
 
+          // An offer that no longer qualifies is taken off on its own.
+          for (const refused of response.data.data.pricing.couponErrors || []) {
+            if (refused.couponCode === secondCouponCode) {
+              setSecondCouponCode("")
+            } else if (secondCouponCode && refused.couponCode === chosenCodes[0]) {
+              setAppliedCoupon(availableCoupons.find((c) => c.code === secondCouponCode) || { code: secondCouponCode, minOrder: 0, customerGroup: "all" })
+              setCouponCode(secondCouponCode)
+              setSecondCouponCode("")
+            } else {
+              continue
+            }
+            toast.info(`${refused.couponCode} removed: ${refused.message}`)
+          }
+
           // Update applied coupon if backend returns one
           if (response.data.data.pricing.appliedCoupon && !appliedCoupon) {
             const coupon = availableCoupons.find(c => c.code === response.data.data.pricing.appliedCoupon.code)
@@ -1321,7 +1342,7 @@ export default function Cart() {
     }
 
     calculatePricing()
-  }, [cart, pricingAddress, appliedCoupon, couponCode, restaurantId, restaurantData, scheduledOrderAt, replaceCart, deliveryMode, zoneId])
+  }, [cart, pricingAddress, chosenCodes, restaurantId, restaurantData, scheduledOrderAt, replaceCart, deliveryMode, zoneId])
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -1544,6 +1565,11 @@ export default function Cart() {
   }, [selectedPaymentMethod, onlinePaymentOff, codOff, walletCoversTotal])
   const savings = effectivePricing.savings
   const itemDiscountAmount = appliedCoupon && discount > 0 ? discount : 0
+  // Each offer on its own line: off the food, or off the delivery fee.
+  const offerLines = pricing?.appliedCoupons?.length
+    ? pricing.appliedCoupons
+    : itemDiscountAmount > 0 ? [{ code: appliedCoupon.code, discount: itemDiscountAmount, deliveryDiscount: 0 }] : []
+  const offersSaved = offerLines.reduce((sum, o) => sum + (Number(o.discount) || 0) + (Number(o.deliveryDiscount) || 0), 0)
   const otherSavings = Math.max(0, savings - itemDiscountAmount)
   const compareItemTotal = getCartCompareItemTotal(cart)
   const selectedPaymentLabel =
@@ -1806,88 +1832,10 @@ export default function Cart() {
     }
   }
 
-  const handleApplyCoupon = async (coupon) => {
-    if (coupon?.customerGroup === "new" && userOrderCount > 0) {
-      toast.error("This coupon is only for first-time users")
-      return
-    }
-
-    if (subtotal < (Number(coupon.minOrder) || 0)) {
-      toast.error(`Min order ${RUPEE_SYMBOL}${Number(coupon.minOrder || 0)}`)
-      return
-    }
-
-    // Validate with backend first; only set applied if backend accepts
-    if (cart.length > 0 && hasSavedAddress) {
-      try {
-        const items = cart.map(item => ({
-          itemId: item.itemId || item.id,
-          name: item.name,
-          price: item.price,
-          variantId: item.variantId || undefined,
-          variantName: item.variantName || undefined,
-          variantPrice: item.variantPrice || item.price,
-          quantity: item.quantity || 1,
-          image: item.image,
-          description: item.description,
-          isVeg: item.isVeg !== false
-        }))
-
-        const response = await orderAPI.calculateOrder({
-          items,
-          restaurantId: restaurantData?.restaurantId || restaurantData?._id || restaurantId || null,
-          deliveryAddress: pricingAddress,
-          couponCode: coupon.code,
-          deliveryMode,
-        })
-
-        const pricingData = response?.data?.data?.pricing
-        if (!pricingData || !pricingData.appliedCoupon) {
-          toast.error("Coupon not applicable")
-          return
-        }
-
-        setPricing(pricingData)
-        setAppliedCoupon({ ...coupon, autoApplied: false })
-        setCouponCode(coupon.code)
-        setManualCouponCode(coupon.code)
-        markUserSelectedCoupon(
-          restaurantData?.restaurantId || restaurantData?._id || restaurantId || cart[0]?.restaurantId,
-          getCartSignature(cart),
-          coupon.code,
-        )
-        setShowOffersView(false)
-      } catch (error) {
-        debugError("Error recalculating pricing:", error)
-        toast.error("Failed to apply coupon")
-      }
-    }
-  }
-
-  const handleApplyCouponCode = async () => {
-    const inputCode = manualCouponCode.trim().toUpperCase()
-    if (!inputCode) {
-      toast.error("Enter coupon code")
-      return
-    }
-
-    if (cart.length === 0 || !hasSavedAddress) {
-      toast.error("Add items and delivery address first")
-      return
-    }
-
-    const matchedCoupon = availableCoupons.find(
-      (coupon) => String(coupon.code || "").toUpperCase() === inputCode,
-    )
-
-    // If we know this is first-time only and user already ordered, block early.
-    if (matchedCoupon?.customerGroup === "new" && userOrderCount > 0) {
-      toast.error("This coupon is only for first-time users")
-      return
-    }
-
-    try {
-      const items = cart.map(item => ({
+  /** Prices this cart with these coupons, without changing anything on screen. */
+  const priceWithCoupons = async (couponCodes) => {
+    const response = await orderAPI.calculateOrder({
+      items: cart.map(item => ({
         itemId: item.itemId || item.id,
         name: item.name,
         price: item.price,
@@ -1898,100 +1846,115 @@ export default function Cart() {
         image: item.image,
         description: item.description,
         isVeg: item.isVeg !== false
-      }))
+      })),
+      restaurantId: restaurantData?.restaurantId || restaurantData?._id || restaurantId || null,
+      deliveryAddress: pricingAddress,
+      couponCodes,
+      deliveryMode,
+      zoneId: zoneId || undefined,
+    })
+    return response?.data?.data?.pricing || null
+  }
 
-      const response = await orderAPI.calculateOrder({
-        items,
-        restaurantId: restaurantData?.restaurantId || restaurantData?._id || restaurantId || null,
-        deliveryAddress: pricingAddress,
-        couponCode: inputCode,
-        deliveryMode,
-      })
+  /**
+   * Use a coupon. One already chosen stays when the two work together (at most
+   * two on an order); when they cannot be combined the new one takes its place.
+   */
+  const applyCoupon = async (code, coupon = null) => {
+    if (coupon?.customerGroup === "new" && userOrderCount > 0) {
+      toast.error("This coupon is only for first-time users")
+      return
+    }
+    if (coupon && subtotal < (Number(coupon.minOrder) || 0)) {
+      toast.error(`Min order ${RUPEE_SYMBOL}${Number(coupon.minOrder || 0)}`)
+      return
+    }
+    if (cart.length === 0 || !hasSavedAddress) {
+      toast.error("Add items and delivery address first")
+      return
+    }
+    if (chosenCodes.includes(code)) {
+      toast.info(`${code} is already applied`)
+      return
+    }
+    if (chosenCodes.length >= 2) {
+      toast.error("Two offers are already applied. Remove one to use another.")
+      return
+    }
 
-      const pricingData = response?.data?.data?.pricing
-      if (!pricingData) {
-        toast.error("Unable to validate coupon")
+    try {
+      const isIn = (result) => (result?.appliedCoupons || []).some((c) => c.code === code)
+      let nextPricing = await priceWithCoupons([...chosenCodes, code])
+      const refused = (nextPricing?.couponErrors || []).find((e) => e.couponCode === code)
+      let replaced = false
+      if (chosenCodes.length && refused?.code === "not-combinable") {
+        nextPricing = await priceWithCoupons([code])
+        replaced = isIn(nextPricing)
+      }
+      if (!isIn(nextPricing)) {
+        toast.error(refused?.message || "Invalid or unavailable coupon code")
         return
       }
 
-      if (!pricingData.appliedCoupon) {
-        toast.error("Invalid or unavailable coupon code")
-        setCouponCode("")
-        return
-      }
-
-      setPricing(pricingData)
-      setCouponCode(inputCode)
-      setAppliedCoupon(
-        {
-          ...(matchedCoupon || {
-            code: inputCode,
-            discount: pricingData.appliedCoupon.discount || 0,
-            minOrder: 0,
-            customerGroup: "all",
-          }),
+      const applied = nextPricing.appliedCoupons.find((c) => c.code === code)
+      setPricing(nextPricing)
+      if (replaced || !appliedCoupon) {
+        setAppliedCoupon({
+          ...(coupon || { code, minOrder: 0, customerGroup: "all" }),
+          discount: applied.discount || 0,
           autoApplied: false,
-        },
-      )
-      setManualCouponCode(inputCode)
+        })
+        setCouponCode(code)
+        setSecondCouponCode("")
+      } else {
+        // Chosen by hand from here on, so auto-apply does not swap the first one.
+        setAppliedCoupon({ ...appliedCoupon, autoApplied: false })
+        setSecondCouponCode(code)
+      }
+      setManualCouponCode("")
       markUserSelectedCoupon(
         restaurantData?.restaurantId || restaurantData?._id || restaurantId || cart[0]?.restaurantId,
         getCartSignature(cart),
-        inputCode,
+        code,
       )
       setShowOffersView(false)
-      toast.success("Coupon applied")
+      toast.success(replaced ? `${code} applied. It cannot be combined with ${chosenCodes[0]}.` : "Coupon applied")
     } catch (error) {
-      debugError("Error applying coupon code:", error)
-      toast.error("Failed to apply coupon")
+      debugError("Error applying coupon:", error)
+      toast.error(error?.response?.data?.message || "Failed to apply coupon")
     }
   }
 
+  const handleApplyCoupon = (coupon) => applyCoupon(String(coupon.code).toUpperCase(), coupon)
 
-  const handleRemoveCoupon = async () => {
+  const handleApplyCouponCode = () => {
+    const code = manualCouponCode.trim().toUpperCase()
+    if (!code) {
+      toast.error("Enter coupon code")
+      return
+    }
+    applyCoupon(code, availableCoupons.find((coupon) => String(coupon.code || "").toUpperCase() === code) || null)
+  }
+
+  /** Takes one coupon off; the other, if any, stays. The pricing effect recalculates. */
+  const handleRemoveCoupon = (code) => {
+    if (code === secondCouponCode) {
+      setSecondCouponCode("")
+      return
+    }
+    if (secondCouponCode) {
+      setAppliedCoupon(availableCoupons.find((c) => c.code === secondCouponCode) || { code: secondCouponCode, minOrder: 0, customerGroup: "all" })
+      setCouponCode(secondCouponCode)
+      setSecondCouponCode("")
+      return
+    }
     const resolvedRestaurantId =
       restaurantData?.restaurantId || restaurantData?._id || restaurantId || cart[0]?.restaurantId
-    if (resolvedRestaurantId) {
-      markManualCouponOptOut(resolvedRestaurantId, getCartSignature(cart))
-    }
-
+    if (resolvedRestaurantId) markManualCouponOptOut(resolvedRestaurantId, getCartSignature(cart))
     setAppliedCoupon(null)
     setCouponCode("")
     setManualCouponCode("")
-
-    // Recalculate pricing without coupon
-    if (cart.length > 0 && hasSavedAddress) {
-      try {
-        const items = cart.map(item => ({
-          itemId: item.itemId || item.id,
-          name: item.name,
-          price: item.price,
-          variantId: item.variantId || undefined,
-          variantName: item.variantName || undefined,
-          variantPrice: item.variantPrice || item.price,
-          quantity: item.quantity || 1,
-          image: item.image,
-          description: item.description,
-          isVeg: item.isVeg !== false
-        }))
-
-        const response = await orderAPI.calculateOrder({
-          items,
-          restaurantId: restaurantData?.restaurantId || restaurantData?._id || restaurantId || null,
-          deliveryAddress: pricingAddress,
-          couponCode: null,
-          deliveryMode,
-        })
-
-        if (response?.data?.success && response?.data?.data?.pricing) {
-          setPricing(response.data.data.pricing)
-        }
-      } catch (error) {
-        debugError("Error recalculating pricing:", error)
-      }
-    }
   }
-
 
   const handlePlaceOrder = async () => {
     // Customer funnel: the customer tapped place order (cart -> checkout).
@@ -2222,12 +2185,12 @@ export default function Cart() {
         return;
       }
 
-      const resolvedCouponCode = appliedCoupon?.code || couponCode || pricing?.couponCode || undefined
+      const orderCodes = chosenCodes.length ? chosenCodes : pricing?.couponCodes || []
       const calculatePayload = {
         items: orderItems,
         restaurantId: finalRestaurantId,
         deliveryAddress: pricingAddress,
-        couponCode: resolvedCouponCode,
+        couponCodes: orderCodes,
         deliveryMode,
       }
       if (isScheduled) {
@@ -2260,7 +2223,9 @@ export default function Cart() {
         platformFee: Number(serverPricing.platformFee) || 0,
         discount: Number(serverPricing.discount) || 0,
         total: Number(serverPricing.total),
-        couponCode: serverPricing.couponCode || serverPricing.appliedCoupon?.code || resolvedCouponCode || null,
+        couponCode: serverPricing.couponCode || null,
+        // What was asked for, so an offer that just ended is reported, not dropped.
+        couponCodes: orderCodes,
       }
 
       const checkoutTotal = orderPricing.total
@@ -3052,12 +3017,12 @@ export default function Cart() {
                 <div className="flex-1 min-w-0">
                   <p className={`text-sm font-semibold ${appliedCoupon ? "text-[#E64100]" : "text-gray-900 dark:text-white"}`}>
                     {appliedCoupon
-                      ? `'${appliedCoupon.code}' applied`
+                      ? `'${chosenCodes.join("' + '")}' applied`
                       : "Payment offers & more"}
                   </p>
                   <p className={`text-xs mt-0.5 truncate ${appliedCoupon ? "text-[#E64100]/80 font-medium" : "text-gray-500 dark:text-gray-400"}`}>
                     {appliedCoupon
-                      ? `You saved ${RUPEE_SYMBOL}${discount.toFixed(0)} on this order`
+                      ? `You saved ${RUPEE_SYMBOL}${offersSaved.toFixed(0)} on this order${chosenCodes.length === 1 ? ". You can add one more offer" : ""}`
                       : loadingCoupons
                         ? "Loading offers..."
                         : availableCoupons.length > 0
@@ -3344,12 +3309,12 @@ export default function Cart() {
                         saleClassName="inline-flex items-center rounded-full border border-[#E64100] bg-[#E64100]/10 px-2 py-0.5 text-sm font-bold text-[#E64100] tabular-nums"
                       />
                     </div>
-                    {itemDiscountAmount > 0 && (
-                      <div className="flex justify-between text-sm font-medium">
-                        <span className="text-[#E64100] border-b border-dotted border-pink-300">Coupon Discount</span>
-                        <span className="text-[#E64100]">-{RUPEE_SYMBOL}{itemDiscountAmount.toFixed(2)}</span>
+                    {offerLines.filter((o) => Number(o.discount) > 0).map((o) => (
+                      <div key={o.code} className="flex justify-between text-sm font-medium">
+                        <span className="text-[#E64100] border-b border-dotted border-pink-300">Discount ({o.code})</span>
+                        <span className="text-[#E64100]">-{RUPEE_SYMBOL}{Number(o.discount).toFixed(2)}</span>
                       </div>
-                    )}
+                    ))}
                     <div className="flex items-start justify-between gap-3 text-sm">
                       <div className="min-w-0 flex-1">
                         <span className="text-gray-600 dark:text-gray-400 border-b border-dotted border-gray-300">
@@ -3376,6 +3341,11 @@ export default function Cart() {
                           : `${RUPEE_SYMBOL}${getDeliveryFeeTotal(deliveryFee, deliveryFeeGst).toFixed(2)}`}
                       </span>
                     </div>
+                    {offerLines.filter((o) => Number(o.deliveryDiscount) > 0).map((o) => (
+                      <p key={o.code} className="-mt-2 text-xs font-medium text-emerald-600">
+                        Free delivery ({o.code}): you save {RUPEE_SYMBOL}{Number(o.deliveryDiscount).toFixed(2)}
+                      </p>
+                    ))}
                     {quickDeliveryFee > 0 && (
                       <div className="flex justify-between text-sm font-semibold">
                         <span className="text-[#E64100] border-b border-dotted border-pink-300">Quick Mode</span>
@@ -3834,28 +3804,34 @@ export default function Cart() {
                 </div>
 
                 <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 pb-8">
-                  {appliedCoupon ? (
-                    <div className="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-slate-100 dark:border-gray-800 p-4 flex items-center justify-between gap-3">
+                  {chosenCodes.map((code) => {
+                    const line = offerLines.find((o) => o.code === code)
+                    return (
+                    <div key={code} className="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-slate-100 dark:border-gray-800 p-4 flex items-center justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0">
                         <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center shrink-0">
                           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-gray-900 dark:text-white">'{appliedCoupon.code}' applied</p>
+                          <p className="text-sm font-bold text-gray-900 dark:text-white">'{code}' applied</p>
                           <p className="text-xs text-emerald-600 mt-0.5">
-                            You saved {RUPEE_SYMBOL}{discount.toFixed(0)} on this order
+                            {line?.deliveryDiscount > 0 ? "Free delivery: you saved" : "You saved"} {RUPEE_SYMBOL}{((Number(line?.discount) || 0) + (Number(line?.deliveryDiscount) || 0)).toFixed(0)}
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={handleRemoveCoupon}
+                        onClick={() => handleRemoveCoupon(code)}
                         className="text-xs font-bold text-[#E64100] uppercase tracking-wide shrink-0"
                       >
                         Remove
                       </button>
                     </div>
-                  ) : null}
+                    )
+                  })}
+                  {chosenCodes.length === 1 && (
+                    <p className="px-1 text-xs text-gray-500">You can use two offers on one order. Add one more below.</p>
+                  )}
 
                   <div className="bg-white dark:bg-[#1a1a1a] rounded-2xl border border-slate-100 dark:border-gray-800 p-4">
                     <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-3">Have a coupon code?</p>
@@ -3892,7 +3868,7 @@ export default function Cart() {
                       {availableCoupons.map((coupon) => {
                         const isLocked = subtotal < (Number(coupon.minOrder) || 0)
                         const isFirstTimeOnly = coupon.customerGroup === "new" && userOrderCount > 0
-                        const isApplied = appliedCoupon?.code === coupon.code
+                        const isApplied = chosenCodes.includes(String(coupon.code).toUpperCase())
                         const isDisabled = isLocked || isFirstTimeOnly || isApplied
 
                         return (

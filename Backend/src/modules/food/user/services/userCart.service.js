@@ -7,6 +7,7 @@ import { calculateOrderPricing } from '../../orders/services/order-pricing.servi
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
 import { getFoodDisplayPrice, getFoodDisplayOtherPrice } from '../../admin/services/foodVariant.service.js';
 import { restaurantCards } from '../../search/services/dishSearch.service.js';
+import { requestedCodes } from '../../shared/orderOffers.js';
 import { deliverabilityOfRestaurant } from '../../shared/deliveryRadius.js';
 
 const toPositiveInt = (value, fallback = 1) => {
@@ -112,6 +113,8 @@ const normalizePricingSnapshot = (pricing = null) => {
         couponCode: String(pricing.couponCode || pricing.appliedCoupon?.code || '').trim(),
         deliveryFeeBreakdown: pricing.deliveryFeeBreakdown || null,
         appliedCoupon: pricing.appliedCoupon || null,
+        couponCodes: requestedCodes(pricing),
+        appliedCoupons: pricing.appliedCoupons || [],
     };
 };
 
@@ -147,6 +150,8 @@ async function enrichStoredCartPricing(cart, storedPricing) {
             {
                 restaurantId: cart.restaurantId,
                 items: mapCartItemsForPricing(cart.items),
+                // So a delivery fee an offer waived is not put back.
+                couponCodes: requestedCodes(storedPricing),
             },
             { skipAvailabilityCheck: true },
         );
@@ -727,7 +732,7 @@ export async function getUserCartPricingForAdmin(cartId) {
         {
             restaurantId: cart.restaurantId,
             items: mapCartItemsForPricing(cart.items),
-            couponCode: cart.pricing?.couponCode || undefined,
+            couponCodes: requestedCodes(cart.pricing || {}),
             deliveryMode: cart.pricing?.deliveryMode === 'quick' ? 'quick' : 'basic',
         },
         { skipAvailabilityCheck: true },
@@ -748,5 +753,6 @@ export async function getUserCartPricingForAdmin(cartId) {
         deliveryMode,
         couponCode: cart.pricing?.couponCode || recalc.couponCode || '',
         appliedCoupon: recalc.appliedCoupon || cart.pricing?.appliedCoupon || null,
+        couponCodes: requestedCodes(cart.pricing || {}),
     };
 }

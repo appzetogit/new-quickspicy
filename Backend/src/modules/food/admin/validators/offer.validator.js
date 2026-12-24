@@ -24,10 +24,10 @@ export const normalizeOfferCategory = (value) => {
 
 const createOfferSchema = z.object({
     couponCode: z.string().min(1, 'Coupon code is required'),
-    discountType: z.enum(['percentage', 'flat_price'], {
-        error: 'Discount type must be percentage or flat',
+    discountType: z.enum(['percentage', 'flat_price', 'free_delivery'], {
+        error: 'Discount type must be percentage, flat or free delivery',
     }).default('percentage'),
-    discountValue: z.number({ error: (iss) => (iss.code === 'invalid_type' && iss.input !== undefined ? 'Enter a discount value' : undefined) }).positive('Discount value must be greater than 0'),
+    discountValue: z.number({ error: (iss) => (iss.code === 'invalid_type' && iss.input !== undefined ? 'Enter a discount value' : undefined) }).min(0, 'Discount value must be greater than 0'),
     customerScope: z.enum(['all', 'first_time', 'specific'], {
         error: 'Invalid customer scope',
     }).default('all'),
@@ -106,7 +106,7 @@ export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
         // form used to reach Prisma unchanged, which rejected it: no flat or
         // first-order coupon could ever be created, by admin or restaurant.
         discountType: body?.discountType === undefined ? undefined : (normalizeDiscountType(body.discountType) ?? body.discountType),
-        discountValue: Number(body?.discountValue),
+        discountValue: normalizeDiscountType(body?.discountType) === 'free_delivery' ? 0 : Number(body?.discountValue),
         customerScope: body?.customerScope === undefined ? undefined : (normalizeCustomerScope(body.customerScope) ?? body.customerScope),
         restaurantScope: body?.restaurantScope,
         restaurantId: body?.restaurantId ? String(body.restaurantId) : undefined,
@@ -137,6 +137,11 @@ export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
     }
     const data = result.data;
 
+    const freeDelivery = data.discountType === 'free_delivery';
+    if (!freeDelivery && !(data.discountValue > 0)) throw new ValidationError('Discount value must be greater than 0');
+    // The delivery fee is Quick Spicy's, so only Quick Spicy can give it away.
+    if (freeDelivery && capRequired) throw new ValidationError('Free delivery coupons are created by the admin');
+
     if (!/^[A-Z0-9]{3,20}$/i.test(data.couponCode)) {
         // The code is typed by customers on a phone keyboard: letters and digits
         // only, so there is no "SAVE-20" versus "SAVE20" to get wrong.
@@ -166,7 +171,9 @@ export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
 
     const minOrderValue = data.minOrderValue ?? 0;
     let maxDiscount;
-    if (data.discountType === 'percentage') {
+    if (freeDelivery) {
+        maxDiscount = data.maxDiscount > 0 ? data.maxDiscount : undefined;
+    } else if (data.discountType === 'percentage') {
         if (data.discountValue > 100) {
             throw new ValidationError('A percentage discount cannot be more than 100%');
         }
@@ -217,8 +224,8 @@ export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
             ...(data.restaurantId ? [data.restaurantId] : [])
         ])]
         : [];
-    const adminBearPercentage = data.adminBearPercentage ?? 100;
-    const restaurantBearPercentage = data.restaurantBearPercentage ?? 0;
+    const adminBearPercentage = freeDelivery ? 100 : data.adminBearPercentage ?? 100;
+    const restaurantBearPercentage = freeDelivery ? 0 : data.restaurantBearPercentage ?? 0;
     if (Math.round((adminBearPercentage + restaurantBearPercentage) * 100) / 100 !== 100) {
         throw new ValidationError('Admin bear and restaurant bear must total 100%');
     }
@@ -254,7 +261,9 @@ export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
         activeFromTime: from || null,
         activeToTime: to || null,
         newToRestaurantOnly: data.newToRestaurantOnly === true,
-        category: normalizeOfferCategory(body?.category),
+        category: normalizeOfferCategory(body?.category) ?? (freeDelivery ? 'free_delivery' : null),
+        // Undefined from a page that does not know the setting: an edit keeps it.
+        isExclusive: typeof body?.isExclusive === 'boolean' ? body.isExclusive : undefined,
         // Empty = every zone and city.
         zoneIds: idList(body?.zoneIds, 'Zones'),
         cityIds: idList(body?.cityIds, 'Cities'),

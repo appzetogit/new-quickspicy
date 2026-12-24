@@ -131,6 +131,7 @@ export async function getAllOffers(_query = {}) {
             zoneIds: Array.isArray(o.zoneIds) ? o.zoneIds : [],
             cityIds: Array.isArray(o.cityIds) ? o.cityIds : [],
             isFirstOrderOnly: Boolean(o.isFirstOrderOnly),
+            isExclusive: Boolean(o.isExclusive),
             storedStatus: o.status || 'active',
             customerScope: o.customerScope === 'first_time' ? 'first-time' : o.customerScope,
         };
@@ -169,6 +170,7 @@ export async function createAdminOffer(body = {}) {
                 maxQuantityPerDish: body.maxQuantityPerDish,
                 itemIds: body.itemIds,
                 categoryNames: body.categoryNames,
+                isExclusive: body.isExclusive,
                 startDate: body.startDate ? new Date(body.startDate) : null,
                 endDate: body.endDate ? new Date(body.endDate) : null,
                 isFirstOrderOnly: body.isFirstOrderOnly ?? false,
@@ -259,6 +261,7 @@ export async function updateAdminOffer(id, body = {}) {
                 maxQuantityPerDish: body.maxQuantityPerDish,
                 itemIds: body.itemIds,
                 categoryNames: body.categoryNames,
+                isExclusive: body.isExclusive,
                 startDate: body.startDate ? new Date(body.startDate) : null,
                 endDate,
                 isFirstOrderOnly: body.isFirstOrderOnly ?? false,

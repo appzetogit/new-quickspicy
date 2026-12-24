@@ -930,13 +930,19 @@ Order again from this restaurant in the ${companyName} app.`
                         <span className="text-gray-800 dark:text-gray-200 font-medium">{"\u20B9"}{order.tax.toFixed(2)}</span>
                       </div>
                     )}
-                    {order.pricing?.discount > 0 && (
+                    {order.pricing?.appliedOffers?.map((offer) => (
+                      <div key={offer.code} className="flex justify-between text-xs">
+                        <span className="text-green-600 dark:text-green-400">{offer.deliveryDiscount > 0 ? "Free delivery" : "Discount"} ({offer.code})</span>
+                        <span className="text-green-600 dark:text-green-400 font-medium">{offer.discount > 0 ? `-\u20B9${Number(offer.discount).toFixed(2)}` : `\u20B9${Number(offer.deliveryDiscount).toFixed(2)} saved`}</span>
+                      </div>
+                    ))}
+                    {!order.pricing?.appliedOffers?.length && order.pricing?.discount > 0 && (
                       <div className="flex justify-between text-xs">
                         <span className="text-green-600 dark:text-green-400">Discount</span>
                         <span className="text-green-600 dark:text-green-400 font-medium">-{"\u20B9"}{order.pricing.discount.toFixed(2)}</span>
                       </div>
                     )}
-                    {order.pricing?.couponCode && (
+                    {!order.pricing?.appliedOffers?.length && order.pricing?.couponCode && (
                       <div className="flex justify-between text-xs">
                         <span className="text-gray-600 dark:text-gray-400">Coupon Applied</span>
                         <span className="text-gray-800 dark:text-gray-200 font-medium">{order.pricing.couponCode}</span>
