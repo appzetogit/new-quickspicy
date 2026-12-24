@@ -97,22 +97,12 @@ export const checkSchedule = (offer, now = new Date()) => {
 // Which dishes, and how many
 // ---------------------------------------------------------------------------
 
-/**
- * The old app's limits, for a coupon that sets none of its own: steep coupons
- * were being farmed by stacking dishes into one order. 0 in the environment
- * removes a default.
- */
-export const COUPON_DEFAULT_MAX_ITEMS = Number(process.env.COUPON_DEFAULT_MAX_ITEMS ?? 3);
-export const COUPON_DEFAULT_MAX_PER_DISH = Number(process.env.COUPON_DEFAULT_MAX_PER_DISH ?? 2);
-
-const limitOf = (own, fallback) => {
-    if (Number(own) > 0) return Math.floor(Number(own));
-    return Number(fallback) > 0 ? Math.floor(Number(fallback)) : Infinity;
-};
+/** A coupon with no number set has no limit. */
+const limitOf = (own) => (Number(own) > 0 ? Math.floor(Number(own)) : Infinity);
 /** Dishes one order may have with this coupon. */
-export const couponItemLimit = (offer) => limitOf(offer?.maxDiscountedQuantity, COUPON_DEFAULT_MAX_ITEMS);
+export const couponItemLimit = (offer) => limitOf(offer?.maxDiscountedQuantity);
 /** How many of one dish. */
-export const couponPerDishLimit = (offer) => limitOf(offer?.maxQuantityPerDish, COUPON_DEFAULT_MAX_PER_DISH);
+export const couponPerDishLimit = (offer) => limitOf(offer?.maxQuantityPerDish);
 
 /** True when the coupon covers only some dishes or categories. */
 export const isDishRestricted = (offer) => Boolean(offer?.itemIds?.length || offer?.categoryNames?.length);

@@ -2526,7 +2526,7 @@ model FoodOffer {
   usedCount     Int      @default(0)
 
   /// How many dishes in one order, and of the same dish, the coupon allows.
-  /// Null = the default (offerRules.COUPON_DEFAULT_MAX_ITEMS / _PER_DISH).
+  /// Null = no limit.
   maxDiscountedQuantity Int?
   maxQuantityPerDish    Int?
   /// Which dishes it covers: these dishes, plus every dish in these categories

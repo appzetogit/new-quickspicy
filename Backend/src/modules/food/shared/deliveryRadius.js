@@ -3,6 +3,7 @@ import { checkDeliveryRadius, serviceableRadiusKm } from '../orders/services/ord
 import { calculateDistanceKm } from './geo.utils.js';
 import { restaurantsNearPoint } from './restaurantQuery.util.js';
 import { findZoneForPoint } from './zone.service.js';
+import { mainZoneIdOf, zoneFamilyIds } from './zoneHierarchy.js';
 
 /**
  * Who may see a restaurant, for every list a customer browses.
@@ -87,16 +88,19 @@ async function loadServiceableRadii() {
 const UNCONFIGURED_REACH_KM = 100;
 
 /**
- * The restaurants a customer at lat/lng can order from, by distance -- not by
- * zone.
+ * The restaurants a customer at lat/lng is shown: those of the customer's own
+ * zone that deliver to them.
  *
- * Every discovery list (restaurants, search, dishes, categories) used to show
- * one zone: the one the app sent, or the one the point fell in. A customer at
- * an address just outside a zone's polygon saw nothing, though restaurants
- * 5 km away deliver there. Zones still decide delivery fees, COD and
- * zone-targeted banners; they no longer decide what a customer can see.
+ * Neighbouring branches can be 3 km apart (Cumbum and B.Peta), and one kitchen
+ * is often registered once per branch, so going by distance alone showed one
+ * branch's restaurants, and the same kitchen twice, in the other. The branch a
+ * restaurant is assigned to decides, not where its pin is.
  *
- * A restaurant is in reach when it is approved, placed on the map, and within:
+ * The customer's zone is zoneForCustomer's, so someone just past a zone's edge
+ * still sees the branch that delivers to them. A restaurant in no zone, or a
+ * customer in none, goes by distance only.
+ *
+ * Within the zone a restaurant is in reach when it is approved, on the map, and within:
  *  - `radiusKm`, when the app passes one -- a customer may narrow the search,
  *    never widen it past what is configured;
  *  - the widest delivery fee band of its zone's fee settings, so everything
@@ -113,7 +117,10 @@ export async function restaurantsInReach({ lat, lng, radiusKm, includeOutOfRange
         return { requiresLocation: true, distanceById: new Map() };
     }
 
-    const [serviceable, radius] = await Promise.all([loadServiceableRadii(), loadRadiusSettings()]);
+    const [serviceable, radius, zone] = await Promise.all([
+        loadServiceableRadii(), loadRadiusSettings(), zoneForCustomer(latitude, longitude),
+    ]);
+    const zoneIds = zone ? await zoneFamilyIds(await mainZoneIdOf(zone.id)) : null;
     const asked = positiveKm(radiusKm);
     const boundKm = Math.min(
         asked ?? Infinity,
@@ -129,6 +136,7 @@ export async function restaurantsInReach({ lat, lng, radiusKm, includeOutOfRange
 
     for (const row of near) {
         const { id, distanceInKm } = row;
+        if (zoneIds && row.zoneId && !zoneIds.includes(row.zoneId)) continue;
         if (asked !== null && distanceInKm > asked) continue;
         const bandKm = serviceable.forZone(row.zoneId);
         if (bandKm !== null && distanceInKm > bandKm) continue;
@@ -139,8 +147,8 @@ export async function restaurantsInReach({ lat, lng, radiusKm, includeOutOfRange
         });
         if (withinRadius) distanceById.set(id, distanceInKm);
     }
-    if (includeOutOfRange) {
-        await addZoneOutOfRange({ latitude, longitude, distanceById, outOfRangeById, serviceable, radius });
+    if (includeOutOfRange && zoneIds) {
+        await addZoneOutOfRange({ zoneIds, latitude, longitude, distanceById, outOfRangeById, serviceable, radius });
     }
     return { requiresLocation: false, distanceById, outOfRangeById };
 }
@@ -212,15 +220,12 @@ export function outOfRangeMessage({ restaurantName, distanceKm, limitKm }) {
  * Restaurants of the customer's zone that cannot deliver to them, for apps
  * that list them greyed out (?includeOutOfRange=true).
  *
- * Only the customer's own zone (zoneForCustomer): the rest of the platform
- * stays hidden, as before. Restaurants with no coordinates are skipped (no distance to show),
+ * Only the customer's own zone, like the rest of the list. Restaurants with no coordinates are skipped (no distance to show),
  * and so is one that is in range but was left out by the app's own radiusKm.
  */
-async function addZoneOutOfRange({ latitude, longitude, distanceById, outOfRangeById, serviceable, radius }) {
-    const zone = await zoneForCustomer(latitude, longitude);
-    if (!zone) return;
+async function addZoneOutOfRange({ zoneIds, latitude, longitude, distanceById, outOfRangeById, serviceable, radius }) {
     const rows = await prisma.foodRestaurant.findMany({
-        where: { zoneId: zone.id, status: 'approved', latitude: { not: null }, longitude: { not: null } },
+        where: { zoneId: { in: zoneIds }, status: 'approved', latitude: { not: null }, longitude: { not: null } },
         select: { id: true, zoneId: true, latitude: true, longitude: true, deliveryRadiusKm: true },
     });
     for (const row of rows) {

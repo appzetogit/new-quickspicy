@@ -251,7 +251,7 @@ test('the offer is described the way a customer reads it', () => {
     assert.equal(describeDays([1, 2, 3, 4, 5]), 'Mon-Fri');
     assert.deepEqual(
         describeConditions(offer({ activeDays: [1, 2, 3, 4, 5], activeFromTime: '12:00', activeToTime: '15:00', perUserLimit: 1, newToRestaurantOnly: true })),
-        ['on orders above ₹199', 'up to 3 items', 'max 2 of the same dish', 'Mon-Fri', '12:00-15:00', 'new customers only', 'once per customer'],
+        ['on orders above ₹199', 'Mon-Fri', '12:00-15:00', 'new customers only', 'once per customer'],
     );
 });
 
@@ -270,22 +270,30 @@ test('where an offer is in its life', () => {
 
 const line = (itemId, quantity, extra = {}) => ({ itemId, name: itemId, quantity, price: 100, categoryName: 'Biryanis', ...extra });
 
-test('with no limits of its own a coupon allows 3 items and 2 of the same dish', () => {
-    assert.equal(check(offer(), { lines: [line('a', 2), line('b', 1)] }).ok, true);
-    const dish = check(offer(), { lines: [line('a', 3)] });
-    assert.equal(dish.code, 'too-many-of-dish');
-    assert.match(dish.message, /at most 2 of the same dish \(you have 3 x a\)/);
-    assert.equal(check(offer(), { lines: [line('a', 2), line('b', 2)] }).code, 'too-many-items');
+test('a coupon with no numbers set has no quantity limit', () => {
+    assert.equal(check(offer(), { lines: [line('a', 30), line('b', 20)] }).ok, true);
+    assert.equal(check(offer({ maxQuantityPerDish: 2 }), { lines: [line('a', 2), line('b', 2), line('c', 2)] }).ok, true);
+    assert.equal(check(offer({ maxDiscountedQuantity: 3 }), { lines: [line('a', 3)] }).ok, true);
 });
 
-test('the coupon\'s own limits win, and two sizes of a dish are one dish', () => {
+test('a limit applies when its number is set', () => {
+    const o = offer({ maxDiscountedQuantity: 3, maxQuantityPerDish: 2 });
+    assert.deepEqual(describeConditions(o).slice(1), ['up to 3 items', 'max 2 of the same dish']);
+    assert.equal(check(o, { lines: [line('a', 2), line('b', 1)] }).ok, true);
+    const dish = check(o, { lines: [line('a', 3)] });
+    assert.equal(dish.code, 'too-many-of-dish');
+    assert.match(dish.message, /at most 2 of the same dish \(you have 3 x a\)/);
+    assert.equal(check(o, { lines: [line('a', 2), line('b', 2)] }).code, 'too-many-items');
+});
+
+test('two sizes of a dish are one dish', () => {
     const o = offer({ maxDiscountedQuantity: 6, maxQuantityPerDish: 4 });
     assert.equal(check(o, { lines: [line('a', 4), line('b', 2)] }).ok, true);
     assert.equal(check(o, { lines: [line('a', 3, { variantId: 'v1' }), line('a', 2, { variantId: 'v2' })] }).code, 'too-many-of-dish');
 });
 
 test('add-ons are not counted, and no lines means no quantity check', () => {
-    assert.equal(check(offer(), { lines: [line('a', 2), line('dip', 9, { isAddon: true })] }).ok, true);
+    assert.equal(check(offer({ maxDiscountedQuantity: 2 }), { lines: [line('a', 2), line('dip', 9, { isAddon: true })] }).ok, true);
     assert.equal(check(offer()).ok, true);
 });
 

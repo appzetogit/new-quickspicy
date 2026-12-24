@@ -215,7 +215,7 @@ const COUPON_CATEGORIES = [
   { value: "combo", label: "Combo deals" },
 ]
 
-/** Blank quantities = the server's defaults, 3 items and 2 of the same dish. */
+/** Blank quantities = no limit. */
 const NO_DISH_LIMITS = { dishScope: "all", itemIds: [], categoryNames: [], maxDiscountedQuantity: "", maxQuantityPerDish: "" }
 
 export default function Coupons() {
@@ -1063,8 +1063,8 @@ export default function Coupons() {
                     />
                   </div>
                   {[
-                    ["maxDiscountedQuantity", "Max Items Per Order", "3 if left empty"],
-                    ["maxQuantityPerDish", "Max Of The Same Dish", "2 if left empty"],
+                    ["maxDiscountedQuantity", "Max Items Per Order", "No limit if left empty"],
+                    ["maxQuantityPerDish", "Max Of The Same Dish", "No limit if left empty"],
                   ].map(([key, label, placeholder]) => (
                     <div key={key}>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">{label}</label>
@@ -1082,7 +1082,7 @@ export default function Coupons() {
                     </div>
                   ))}
                   <p className="md:col-span-3 -mt-1 text-xs text-slate-500">
-                    With more items than this the coupon is refused, and the customer is told why. Only the
+                    Over a limit you set, the coupon is refused and the customer is told why. Only the
                     dishes it applies to are counted and discounted.
                   </p>
                   {formData.dishScope === "categories" && (

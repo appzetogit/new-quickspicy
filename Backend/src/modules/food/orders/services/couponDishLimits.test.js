@@ -74,9 +74,15 @@ test('a category coupon discounts only that category', async () => {
     assert.equal(p.discount, 100, '50% of the 200 biryani, not of 400');
 });
 
-test('over the default limits the coupon is refused with the reason', async () => {
-    const { body, saved } = await save({});
+test('left empty there is no limit', async () => {
+    const { body, saved } = await save({ maxDiscountedQuantity: '', maxQuantityPerDish: null });
     assert.equal(saved.maxDiscountedQuantity, null);
+    assert.equal(saved.maxQuantityPerDish, null);
+    assert.equal((await quote(body.couponCode, [[biryani, 5]])).discount, 500);
+});
+
+test('over a limit the coupon is refused with the reason', async () => {
+    const { body } = await save({ maxQuantityPerDish: 2 });
     const p = await quote(body.couponCode, [[biryani, 3]]);
     assert.equal(p.discount, 0);
     assert.match(p.couponError?.message ?? "", /at most 2 of the same dish/);

@@ -2111,9 +2111,8 @@ export const listApprovedRestaurants = async (query = {}) => {
     const radiusKm = toFiniteNumber(query.radiusKm) ?? toFiniteNumber(query.maxDistance);
     const sortBy = parseSortBy(query.sortBy);
 
-    // By distance from the customer, never by zone: a zone (sent by the app or
-    // found from the point) used to hide restaurants a few km away across a
-    // zone line. Without a location there is nothing to measure from, and
+    // The customer's own zone, found from the point, never from what the app
+    // sends (see restaurantsInReach). Without a location there is no zone, and
     // listing every restaurant on the platform is not an answer.
     // ?includeOutOfRange=true (newer apps): restaurants of the customer's zone
     // that cannot deliver to them are listed too, after the ones that can, each

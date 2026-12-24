@@ -52,7 +52,7 @@ const createOfferSchema = z.object({
     cityIds: z.array(z.string()).optional(),
 });
 
-/** A quantity limit from the form: a whole number from 1, null for the default. */
+/** A quantity limit from the form: a whole number from 1, null for no limit. */
 const quantityLimit = (value, label) => {
     if (value === undefined) return undefined;
     if (value === null || value === '') return null;
