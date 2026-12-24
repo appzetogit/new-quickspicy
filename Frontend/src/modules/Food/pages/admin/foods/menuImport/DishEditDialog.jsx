@@ -288,7 +288,7 @@ export default function DishEditDialog({ item, sections, pureVeg, restaurantId, 
                 <div className="flex gap-2">
                   <select className={`${input} w-32`} aria-label="Commission type" value={form.commissionType} onChange={(e) => set({ commissionType: e.target.value })}>
                     <option value="percentage">Percent</option>
-                    <option value="amount">Amount</option>
+                    <option value="amount">₹ each sold</option>
                   </select>
                   <input className={input} inputMode="decimal" aria-label="Commission" placeholder="No rate" value={form.commissionValue} onChange={(e) => set({ commissionValue: onlyPrice(e.target.value) })} />
                 </div>

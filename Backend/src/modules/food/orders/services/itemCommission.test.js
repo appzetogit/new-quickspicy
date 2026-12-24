@@ -46,12 +46,12 @@ test('a dish with no rate on its own earns nothing', () => {
     assert.equal(sumItemCommissions(lines, rules([])), 0);
 });
 
-test('flat per-dish amounts are charged once per line, not per unit', () => {
-    // A flat rate is a fee on the line, so quantity does not multiply it --
-    // computeRestaurantCommissionAmount returns the value as-is for 'amount'.
+test('flat per-dish amounts are charged for each one sold', () => {
     const lines = [{ itemId: 'a', price: 100, quantity: 3 }];
 
-    assert.equal(sumItemCommissions(lines, rules([['a', flat(15)]])), 15);
+    assert.equal(sumItemCommissions(lines, rules([['a', flat(15)]])), 45);
+    // Never more than the dish itself costs.
+    assert.equal(sumItemCommissions([{ itemId: 'a', price: 10, quantity: 3 }], rules([['a', flat(15)]])), 30);
 });
 
 test('commission never exceeds the order it is charged against', () => {

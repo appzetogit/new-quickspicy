@@ -116,6 +116,7 @@ export default function RestaurantBilling() {
         setSavingId(id)
         try {
             await adminAPI.setRestaurantBillingMode(id, billingMode)
+            setDishRestaurant((r) => (r && (r.id || r._id) === id ? { ...r, billingMode } : r))
             toast.success(`${restaurant.restaurantName || "Restaurant"} is now on ${modeLabel(billingMode)}`)
             loadOverview()
         } catch (error) {
@@ -124,6 +125,13 @@ export default function RestaurantBilling() {
             )
         } finally {
             setSavingId(null)
+        }
+    }
+
+    const turnOnDishBilling = (restaurant) => {
+        const name = restaurant?.restaurantName || restaurant?.name || "this restaurant"
+        if (window.confirm(`Bill ${name} by dish rates from the next order? Its overall commission will stop.`)) {
+            changeMode(restaurant, "commission_dish")
         }
     }
 
@@ -335,6 +343,8 @@ export default function RestaurantBilling() {
                     savingId={dishSavingId}
                     onSave={saveDishRate}
                     onFill={fillDishRates}
+                    onTurnOn={() => turnOnDishBilling(dishRestaurant)}
+                    turningOn={Boolean(savingId)}
                     onClose={() => setDishOpen(false)}
                 />
             )}
@@ -349,8 +359,7 @@ export default function RestaurantBilling() {
  */
 /**
  * Set a restaurant's overall commission: a percentage of each order, or a
- * fixed amount per order. On dish-based billing it is the rate every dish
- * without its own rate falls back to.
+ * fixed amount per order. Not used on dish-based billing.
  */
 function RestaurantRateDialog({ restaurant, rate, onClose, onSaved }) {
     const [type, setType] = useState(rate?.type === "amount" ? "amount" : "percentage")
@@ -477,7 +486,7 @@ function ChargeCell({ info }) {
     return <span className="text-xs font-medium text-slate-800">{r.type === "amount" ? `Rs ${r.value} per order` : `${r.value}% of the order`}</span>
 }
 
-function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, onClose }) {
+function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, onTurnOn, turningOn, onClose }) {
     const [drafts, setDrafts] = useState({})
     const [fill, setFill] = useState({ commissionType: "percentage", commissionValue: "" })
 
@@ -509,13 +518,31 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, 
                         <p className="text-xs text-slate-500 mt-0.5">
                             {isDish
                                 ? "These apply to every order."
-                                : "This restaurant is not on dish-based billing, so these are saved but not charged."}
+                                : ""} ₹ is for each one sold; % is of the dish price with its add-ons.
                         </p>
                     </div>
                     <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
                         <X className="w-5 h-5" />
                     </button>
                 </div>
+
+                {!isDish && !loading && items.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-6 py-3">
+                        <p className="text-sm font-medium text-red-800">
+                            These rates are NOT being charged. This restaurant is on {modeLabel(restaurant?.billingMode || "commission_overall")}.
+                        </p>
+                        {withoutRate === 0 && (
+                            <button
+                                type="button"
+                                onClick={onTurnOn}
+                                disabled={turningOn}
+                                className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                            >
+                                Charge by dish rates
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 <div className="overflow-y-auto px-6 py-4">
                     {loading ? (
@@ -544,7 +571,7 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, 
                                             className="text-xs rounded-md border border-slate-300 px-2 py-1.5 bg-white"
                                         >
                                             <option value="percentage">%</option>
-                                            <option value="amount">₹</option>
+                                            <option value="amount">₹ each</option>
                                         </select>
                                         <input
                                             type="number"
@@ -598,7 +625,7 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, 
                                                             className="text-xs rounded-md border border-slate-300 px-2 py-1.5 bg-white"
                                                         >
                                                             <option value="percentage">%</option>
-                                                            <option value="amount">₹</option>
+                                                            <option value="amount">₹ each</option>
                                                         </select>
                                                         <input
                                                             type="number"
