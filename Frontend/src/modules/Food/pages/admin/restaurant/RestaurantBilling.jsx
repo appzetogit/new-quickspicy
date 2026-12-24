@@ -598,7 +598,7 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, 
                                     <tr className="border-b border-slate-200">
                                         <th className="py-2 text-left text-[10px] font-bold uppercase tracking-wider text-slate-600">Dish</th>
                                         <th className="py-2 text-right text-[10px] font-bold uppercase tracking-wider text-slate-600">Price</th>
-                                        <th className="py-2 text-left text-[10px] font-bold uppercase tracking-wider text-slate-600">Rate</th>
+                                        <th className="py-2 pl-4 text-left text-[10px] font-bold uppercase tracking-wider text-slate-600">Rate</th>
                                         <th className="py-2 text-right text-[10px] font-bold uppercase tracking-wider text-slate-600">Save</th>
                                     </tr>
                                 </thead>
@@ -617,7 +617,7 @@ function DishRateDialog({ restaurant, items, loading, savingId, onSave, onFill, 
                                                 <td className="py-3 text-right text-sm text-slate-600 whitespace-nowrap">
                                                     ₹{Number(item.price).toFixed(2)}
                                                 </td>
-                                                <td className="py-3">
+                                                <td className="py-3 pl-4">
                                                     <div className="flex items-center gap-1.5">
                                                         <select
                                                             value={draft.commissionType}
