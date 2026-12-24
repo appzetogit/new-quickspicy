@@ -5,6 +5,8 @@ import { createInboxNotifications } from '../../../../core/notifications/notific
 import { pushBroadcastSafely } from '../../../../core/notifications/firebase.service.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { buildPublicUrl } from '../../../../services/storage.service.js';
+import { currentAdminScope, runUnscoped } from '../../../../core/roles/adminScope.context.js';
+import { zoneCustomerIds } from './adminCustomer.service.js';
 
 /**
  * Admin broadcasts: one message fanned out to every customer, restaurant or
@@ -12,7 +14,18 @@ import { buildPublicUrl } from '../../../../services/storage.service.js';
  *
  * The audience is snapshotted onto the broadcast row as `targets`, so the
  * history still shows who it went to after those accounts change or leave.
+ *
+ * With a branch or city picked in the panel's header, or for a sub-admin of
+ * some cities, the request runs in that admin scope (see the controller) and
+ * the audience is that branch's only. Restaurants and riders are narrowed by
+ * the Prisma extension; customers carry no zone, so they are narrowed here.
  */
+
+/** Customers of the branch being sent to, as a where clause; {} = everyone. */
+const customersInScope = async () => {
+    const scope = currentAdminScope();
+    return scope ? { id: { in: await zoneCustomerIds({ zoneIds: scope.zoneIds }) } } : {};
+};
 
 const TARGET_TYPES = new Set(['ALL', 'USER', 'RESTAURANT', 'DELIVERY', 'CUSTOM', 'LAPSED']);
 
@@ -43,8 +56,8 @@ const join = (...parts) => parts.filter(Boolean).join(' • ');
  */
 const AUDIENCES = {
     USER: {
-        load: (where) => prisma.foodUser.findMany({
-            where: { isActive: true, ...where },
+        load: async (where) => prisma.foodUser.findMany({
+            where: { isActive: true, AND: [await customersInScope(), where] },
             select: { id: true, name: true, phone: true, email: true },
         }),
         label: (row) => ({
@@ -124,7 +137,7 @@ export const getLapsedCustomers = async ({
     const take = Math.max(1, Math.min(5000, Number(limit) || 1000));
 
     const users = await prisma.foodUser.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...(await customersInScope()) },
         select: {
             id: true, name: true, phone: true, email: true, createdAt: true,
             fcmTokens: true, fcmTokenMobile: true,
@@ -135,12 +148,13 @@ export const getLapsedCustomers = async ({
     // One grouped query rather than a lastOrderAt column on the user, which
     // would have to be kept correct on every order write and would drift the
     // first time one of those paths forgot.
-    const lastOrders = await prisma.foodOrder.groupBy({
+    // Orders in every branch count: someone ordering elsewhere is not lapsed.
+    const lastOrders = await runUnscoped(async () => await prisma.foodOrder.groupBy({
         by: ['userId'],
         where: { userId: { in: users.map((u) => u.id) } },
         _max: { createdAt: true },
         _count: { _all: true },
-    });
+    }));
     const byUser = new Map(lastOrders.map((row) => [row.userId, row]));
 
     const customers = [];
@@ -184,6 +198,20 @@ export const getLapsedCustomers = async ({
         reachableByPush: customers.filter((c) => c.reachableByPush).length,
         customers: customers.slice(0, take),
     };
+};
+
+/** Who a broadcast would reach right now, for the admin to see before sending. */
+export const getBroadcastAudience = async () => {
+    const customers = { isActive: true, ...(await customersInScope()) };
+    const [total, withPush, restaurants, riders] = await Promise.all([
+        prisma.foodUser.count({ where: customers }),
+        prisma.foodUser.count({
+            where: { ...customers, OR: [{ fcmTokens: { isEmpty: false } }, { fcmTokenMobile: { isEmpty: false } }] },
+        }),
+        prisma.foodRestaurant.count({ where: { status: 'approved' } }),
+        prisma.foodDeliveryPartner.count({ where: { status: 'approved' } }),
+    ]);
+    return { customers: total, customersWithPush: withPush, restaurants, riders };
 };
 
 const resolveCustomTargets = async ({ targets = [], targetIds = [] } = {}) => {
@@ -355,7 +383,7 @@ export const normalizeBroadcastImage = (value) => {
 const absoluteImageUrl = (url) =>
     url.startsWith('/uploads/') ? buildPublicUrl(url.slice('/uploads/'.length)) : url;
 
-export const createBroadcastNotification = async ({ body = {}, adminId } = {}) => {
+export const createBroadcastNotification = async ({ body = {}, adminId, branchLabel = '' } = {}) => {
     const title = normalizeText(body?.title, 'title');
     const message = normalizeText(body?.message, 'message');
     const link = normalizeText(body?.link, 'link', false);
@@ -391,6 +419,8 @@ export const createBroadcastNotification = async ({ body = {}, adminId } = {}) =
             link,
             imageUrl,
             targetType,
+            // Hand-picked people are not "a branch".
+            branchLabel: targetType === 'CUSTOM' ? '' : branchLabel,
             couponId: coupon?.id || null,
             couponCode: coupon?.code || '',
             // Only a custom broadcast has an explicit id list; the rest are
@@ -482,7 +512,7 @@ export const getBroadcastNotifications = async ({ page = 1, limit = 10 } = {}) =
             _id: item.id,
             targetLabel: item.targetType === 'CUSTOM'
                 ? `${item.targetCount || item.targetIds.length} selected recipients`
-                : OWNER_LABEL[item.targetType] || item.targetType,
+                : join(OWNER_LABEL[item.targetType] || item.targetType, item.branchLabel),
         })),
         pagination: {
             page: nextPage,

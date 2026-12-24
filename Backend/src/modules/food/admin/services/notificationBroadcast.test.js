@@ -7,7 +7,13 @@ import {
     createBroadcastNotification,
     getBroadcastNotifications,
     deleteBroadcastNotification,
+    getBroadcastAudience,
+    getLapsedCustomers,
 } from './notificationBroadcast.service.js';
+import { createBroadcastNotificationController } from '../controllers/notificationBroadcast.controller.js';
+import { broadcastBranch } from '../../../../core/roles/adminScope.service.js';
+import { runWithAdminScope } from '../../../../core/roles/adminScope.context.js';
+import { testPatch } from '../../../../utils/testGeo.js';
 
 /**
  * Admin broadcasts.
@@ -72,6 +78,79 @@ test('a broadcast to thousands is saved quickly, once each, and pushed only to p
     const row = items.find((i) => i.id === broadcast.id);
     assert.equal(row.targetCount, 3000);
     assert.equal(row.targets, undefined, 'the history does not carry the whole audience');
+});
+
+test('with a branch picked, only that branch gets it', async () => {
+    const tag = uniqueTag('BR');
+    const NORTH = testPatch(30);
+    const SOUTH = testPatch(31);
+    const city = await prisma.foodCity.create({ data: { name: `${tag} City`, nameKey: `${tag} city`.toLowerCase() } });
+    const zones = [];
+    const people = {};
+    try {
+        for (const [name, patch] of [['North', NORTH], ['South', SOUTH]]) {
+            const z = await prisma.foodZone.create({ data: { name: `${tag} ${name}`, coordinates: patch.ring, isActive: true, cityId: city.id } });
+            zones.push(z.id);
+            const u = await prisma.foodUser.create({ data: { name: `${tag} ${name}`, phone: uniquePhone('6') } });
+            created.users.push(u.id);
+            await prisma.userAddress.create({
+                data: { userId: u.id, label: 'Home', street: '1 St', city: 'T', state: 'AP', latitude: patch.lat, longitude: patch.lng },
+            });
+            const r = await prisma.foodRestaurant.create({
+                data: { restaurantName: `${tag} ${name}`, ownerName: 'O', ownerPhone: uniquePhone('9'), status: 'approved', zoneId: z.id },
+            });
+            created.restaurants.push(r.id);
+            const p = await prisma.foodDeliveryPartner.create({ data: { name: `${tag} ${name}`, phone: uniquePhone('8'), status: 'approved', zoneId: z.id } });
+            created.partners.push(p.id);
+            people[name] = [u.id, r.id, p.id].sort();
+        }
+        // Signed up, no address and no order: in no branch.
+        const nobody = await prisma.foodUser.create({ data: { name: `${tag} None`, phone: uniquePhone('6') } });
+        created.users.push(nobody.id);
+
+        // Through the controller, as the page sends it.
+        const post = async (body, headers = {}) => {
+            const res = { status(code) { this.code = code; return this; }, json(b) { this.body = b; return this; } };
+            await createBroadcastNotificationController({
+                body: { title: tag, message: 'Hello', ...body }, headers,
+                user: { userId: adminId }, adminAccess: { id: adminId, adminType: 'super_admin' },
+            }, res);
+            const id = res.body?.data?.broadcast?.id;
+            if (id) created.broadcasts.push(id);
+            return { code: res.code, body: res.body, id };
+        };
+        const sentTo = async (id) => (await prisma.foodNotification.findMany({ where: { broadcastId: id }, select: { ownerId: true } })).map((n) => n.ownerId).sort();
+
+        const north = await post({ targetType: 'ALL', branch: zones[0] });
+        assert.equal(north.code, 201, JSON.stringify(north.body));
+        assert.deepEqual(await sentTo(north.id), people.North);
+        // A page loaded before this change sends the pick only as a header.
+        const viaHeader = await post({ targetType: 'USER' }, { 'x-admin-zone': zones[1] });
+        assert.equal((await sentTo(viaHeader.id)).length, 1);
+        assert.ok(people.South.includes((await sentTo(viaHeader.id))[0]));
+        const wholeCity = await post({ targetType: 'ALL', branch: `city:${city.id}` });
+        assert.deepEqual(await sentTo(wholeCity.id), [...people.North, ...people.South].sort());
+
+        const { items } = await getBroadcastNotifications({ page: 1, limit: 100 });
+        assert.equal(items.find((i) => i.id === north.id).targetLabel, `ALL • ${tag} North`);
+
+        // A branch that is gone is refused, not sent to everyone.
+        const gone = await post({ targetType: 'ALL', branch: 'f'.repeat(24) });
+        assert.equal(gone.code, 400);
+        assert.equal(gone.id, undefined);
+
+        const { scope } = await broadcastBranch({ id: adminId, adminType: 'super_admin' }, zones[0]);
+        assert.deepEqual(await runWithAdminScope(scope, () => getBroadcastAudience()), { customers: 1, customersWithPush: 0, restaurants: 1, riders: 1 });
+        await prisma.foodUser.updateMany({ where: { id: { in: created.users } }, data: { createdAt: new Date('2020-01-01') } });
+        const lapsed = await runWithAdminScope(scope, () => getLapsedCustomers({ days: 30, includeNeverOrdered: true }));
+        assert.deepEqual(lapsed.customers.map((c) => c.name), [`${tag} North`]);
+    } finally {
+        await prisma.userAddress.deleteMany({ where: { userId: { in: created.users } } });
+        await prisma.foodDeliveryPartner.updateMany({ where: { id: { in: created.partners } }, data: { zoneId: null } });
+        await prisma.foodRestaurant.updateMany({ where: { id: { in: created.restaurants } }, data: { zoneId: null } });
+        await prisma.foodZone.deleteMany({ where: { id: { in: zones } } });
+        await prisma.foodCity.deleteMany({ where: { id: city.id } });
+    }
 });
 
 test('a restaurant broadcast skips restaurants that are not approved', async () => {

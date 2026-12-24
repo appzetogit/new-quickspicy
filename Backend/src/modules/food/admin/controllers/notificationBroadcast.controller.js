@@ -3,15 +3,27 @@ import {
     createBroadcastNotification,
     getBroadcastNotifications,
     deleteBroadcastNotification,
+    getBroadcastAudience,
     getLapsedCustomers
 } from '../services/notificationBroadcast.service.js';
+import { broadcastBranch } from '../../../../core/roles/adminScope.service.js';
+import { runWithAdminScope } from '../../../../core/roles/adminScope.context.js';
 
 export const createBroadcastNotificationController = async (req, res) => {
     try {
-        const { broadcast, targetPreview, coupon } = await createBroadcastNotification({
-            body: req.body,
-            adminId: req.user?.userId
+        // Saves ignore the header's branch (see zoneViewHeader), so it is applied
+        // here: a broadcast sent with a branch picked used to reach everyone.
+        // `branch` is what the page showed when Send was pressed; the header is
+        // for pages loaded before it existed.
+        const send = (branchLabel) => createBroadcastNotification({
+            body: req.body, adminId: req.user?.userId, branchLabel,
         });
+        const custom = String(req.body?.targetType || '').trim().toUpperCase() === 'CUSTOM';
+        const pick = String(req.body?.branch ?? req.headers['x-admin-zone'] ?? '').trim();
+        const { scope, label } = custom ? {} : await broadcastBranch(req.adminAccess, pick);
+        const { broadcast, targetPreview, coupon } = scope
+            ? await runWithAdminScope(scope, () => send(label))
+            : await send('');
         // The full audience stays in the database; targetPreview shows who it is.
         const { targets, ...summary } = broadcast;
         return sendResponse(res, 201, 'Broadcast notification created successfully', {
@@ -19,6 +31,15 @@ export const createBroadcastNotificationController = async (req, res) => {
         });
     } catch (error) {
         return sendError(res, error.statusCode || 500, error.message || 'Failed to create broadcast notification');
+    }
+};
+
+/** Who it would reach: the branch in the header, as on every page read. */
+export const getBroadcastAudienceController = async (req, res) => {
+    try {
+        return sendResponse(res, 200, 'Broadcast audience fetched', await getBroadcastAudience());
+    } catch (error) {
+        return sendError(res, error.statusCode || 500, error.message || 'Failed to fetch the audience');
     }
 };
 

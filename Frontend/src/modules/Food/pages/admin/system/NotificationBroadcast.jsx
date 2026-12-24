@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BellRing, Loader2, Search, Send, Trash2 } from "lucide-react";
 import { adminAPI, uploadAPI } from "@food/api";
 import { toast } from "sonner";
+import { getAdminZone } from "@food/components/admin/AdminZonePicker";
 
 const TARGET_OPTIONS = [
   { value: "ALL", label: "All" },
@@ -86,6 +87,31 @@ export default function NotificationBroadcast() {
       setImageUploading(false);
     }
   };
+  // The branch or city picked at the top; the page reloads when it changes.
+  const [branch] = useState(getAdminZone);
+  const [branchName, setBranchName] = useState("");
+  const [audience, setAudience] = useState(null);
+  useEffect(() => {
+    let current = true;
+    adminAPI
+      .getBroadcastAudience()
+      .then((res) => current && setAudience(res?.data?.data ?? null))
+      .catch(() => {});
+    if (branch) {
+      adminAPI
+        .getZones({ isActive: true, limit: 500 })
+        .then((res) => {
+          const zones = res?.data?.data?.zones || [];
+          const inCity = zones.find((z) => `city:${z.cityRef?.id || z.cityId}` === branch);
+          const zone = zones.find((z) => String(z._id || z.id) === branch);
+          if (current) setBranchName(zone?.name || zone?.zoneName || (inCity ? `All of ${inCity.cityRef?.name || inCity.city}` : ""));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      current = false;
+    };
+  }, [branch]);
   const [lapsedPreview, setLapsedPreview] = useState(null);
   const [coupons, setCoupons] = useState([]);
   const [lapsedLoading, setLapsedLoading] = useState(false);
@@ -113,7 +139,11 @@ export default function NotificationBroadcast() {
     try {
       setRecipientLoading(true);
       const [customersRes, restaurantsRes, deliveryRes] = await Promise.all([
-        adminAPI.getCustomers({ page: 1, limit: 500 }),
+        adminAPI.getCustomers({
+          page: 1,
+          limit: 500,
+          ...(branch.startsWith("city:") ? { cityId: branch.slice(5) } : branch ? { zoneId: branch } : {}),
+        }),
         adminAPI.getRestaurants({ page: 1, limit: 500 }),
         adminAPI.getDeliveryPartners({ page: 1, limit: 500 }),
       ]);
@@ -266,6 +296,7 @@ export default function NotificationBroadcast() {
         title: form.title.trim(),
         message: form.message.trim(),
         targetType: form.targetType,
+        branch,
         ...(form.couponId ? { couponId: form.couponId } : {}),
         ...(form.imageUrl ? { imageUrl: form.imageUrl } : {}),
         // In-app route the customer app opens on tap; empty opens the app.
@@ -295,6 +326,8 @@ export default function NotificationBroadcast() {
       setSearch("");
       window.dispatchEvent(new Event("adminBroadcastUpdated"));
       await loadHistory();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Could not send the notification");
     } finally {
       setSubmitting(false);
     }
@@ -351,6 +384,30 @@ export default function NotificationBroadcast() {
               </select>
             </label>
           </div>
+
+          {form.targetType !== "CUSTOM" && (
+            <div
+              className={`rounded-2xl border px-4 py-3 text-sm ${
+                branch ? "border-blue-200 bg-blue-50 text-blue-900" : "border-amber-200 bg-amber-50 text-amber-900"
+              }`}
+            >
+              Goes to <strong>{branch ? `${branchName || "the selected branch"} only` : "every branch"}</strong>
+              {audience && form.targetType !== "LAPSED"
+                ? `: ${[
+                    ["ALL", "USER"].includes(form.targetType) &&
+                      `${audience.customers} customers (${audience.customersWithPush} can get a phone push)`,
+                    ["ALL", "RESTAURANT"].includes(form.targetType) && `${audience.restaurants} restaurants`,
+                    ["ALL", "DELIVERY"].includes(form.targetType) && `${audience.riders} delivery partners`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}`
+                : ""}
+              .{" "}
+              {branch
+                ? "Customers of a branch have a saved address in it or have ordered there."
+                : "Pick a branch at the top of the page to send to that branch only."}
+            </div>
+          )}
 
           {form.targetType === "LAPSED" && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">

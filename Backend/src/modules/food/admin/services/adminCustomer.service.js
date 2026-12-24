@@ -149,12 +149,12 @@ export const dayWindow = (value) => {
  *
  * @returns {Promise<string[]|null>} null when no zone/city filter was asked for
  */
-export const zoneCustomerIds = async ({ zoneId, cityId } = {}) => {
+export const zoneCustomerIds = async ({ zoneId, cityId, zoneIds } = {}) => {
     const zone = isId(zoneId) ? String(zoneId) : null;
     const city = !zone && isId(cityId) ? String(cityId) : null;
-    if (!zone && !city) return null;
+    if (!zone && !city && !zoneIds) return null;
 
-    const zoneMatch = zone ? Prisma.sql`z."id" = ${zone}` : Prisma.sql`z."cityId" = ${city}`;
+    const zoneMatch = zoneIds ? Prisma.sql`z."id" = ANY(${zoneIds})` : zone ? Prisma.sql`z."id" = ${zone}` : Prisma.sql`z."cityId" = ${city}`;
 
     const rows = await prisma.$queryRaw`
         SELECT a."userId" AS id

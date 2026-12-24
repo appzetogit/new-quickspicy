@@ -270,6 +270,7 @@ router.delete('/sub-admins/:id', requireAdminPermission('sub_admin_management', 
 // ----- Broadcast Notifications -----
 router.post('/notifications/broadcast', notificationBroadcastController.createBroadcastNotificationController);
 router.get('/notifications/broadcast', notificationBroadcastController.getBroadcastNotificationsController);
+router.get('/notifications/broadcast/audience', notificationBroadcastController.getBroadcastAudienceController);
 // Preview a win-back audience. Under /notifications so it inherits the
 // system_settings guard the broadcast routes already carry.
 router.get('/notifications/lapsed-customers', notificationBroadcastController.getLapsedCustomersController);

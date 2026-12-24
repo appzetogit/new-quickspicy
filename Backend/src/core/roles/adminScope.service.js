@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma.js';
 import { isId } from '../../utils/helpers.js';
+import { ValidationError } from '../auth/errors.js';
 
 /**
  * Builds the city scope for an admin, or null when they are not limited.
@@ -103,6 +104,21 @@ export async function applyZoneView(scope, admin, zoneId) {
         viewOnly: !scope,
         base: scope || null,
     };
+}
+
+/**
+ * Who a broadcast may go to: { scope, label } for the branch or city picked,
+ * within a sub-admin's own cities. scope null = everyone, only when nothing
+ * was picked. A pick that cannot be found is refused, never sent to everyone.
+ */
+export async function broadcastBranch(admin, pick) {
+    const own = await loadAdminScope(admin);
+    if (!pick) return { scope: own, label: own ? own.cityNames.join(', ') : '' };
+    const scope = await applyZoneView(own, admin, pick);
+    if (scope === own) throw new ValidationError('The branch picked at the top was not found. Pick it again, then send.');
+    if (scope.zoneIds.length !== 1 || !isId(pick)) return { scope, label: `All of ${scope.cityNames[0]}` };
+    const zone = await prisma.foodZone.findUnique({ where: { id: scope.zoneIds[0] }, select: { name: true, zoneName: true } });
+    return { scope, label: zone?.name || zone?.zoneName || '' };
 }
 
 /**

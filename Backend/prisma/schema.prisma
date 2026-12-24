@@ -3792,6 +3792,8 @@ model NotificationBroadcast {
   targetType BroadcastTargetType
   /// ponytail: id array, matching the Mongo access pattern.
   targetIds  String[]
+  /// The branch or city it was limited to, by name; '' = everyone.
+  branchLabel String @default("")
   /// [{ ownerType, ownerId, label, subLabel }] — display snapshot of the audience.
   targets    Json                @default("[]")
 
