@@ -50,6 +50,9 @@ test('an admin-created restaurant is approved and open', async () => {
     assert.ok(r.approvedAt);
     assert.equal(r.openingTime, '10:00');
 
+    // No rate until an admin sets one: a new restaurant is never charged a default.
+    assert.equal(await prisma.foodRestaurantCommission.count({ where: { restaurantId: r.id } }), 0);
+
     // Seeded in the same transaction: with no timings row the restaurant reads
     // as closed every day and could never take an order.
     const timings = await prisma.foodRestaurantOutletTimings.findUnique({

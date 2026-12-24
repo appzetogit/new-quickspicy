@@ -9,6 +9,8 @@ import { validateRestaurantOtpRequestDto } from '../../../../dtos/auth/restauran
 import { validateRestaurantOtpVerifyDto } from '../../../../dtos/auth/restaurantOtpVerify.dto.js';
 import { validateRestaurantRegisterDto } from '../validators/restaurant.validator.js';
 import { registerRestaurant, updateRestaurantProfile } from './restaurant.service.js';
+import { approveRestaurant } from '../../admin/services/admin.service.js';
+import { loadCommissionRates } from '../../pricing/priceRules.service.js';
 
 /**
  * Restaurant sign-up: only a number that passed OTP can register, and the
@@ -51,6 +53,13 @@ test('after OTP the number registers once; the proof is then spent', async () =>
     const restaurant = await registerRestaurant(validateRestaurantRegisterDto(form(phone)));
     created.restaurants.push(restaurant.id || restaurant._id);
     assert.ok(restaurant);
+
+    // No rate until an admin sets one: a new restaurant is never charged a default.
+    const id = String(restaurant.id || restaurant._id);
+    await approveRestaurant(id);
+    assert.equal((await prisma.foodRestaurant.findUnique({ where: { id } })).status, 'approved');
+    assert.equal(await prisma.foodRestaurantCommission.count({ where: { restaurantId: id } }), 0);
+    assert.equal((await loadCommissionRates([id])).forDish(id, 'any'), null);
 
     await assert.rejects(
         () => registerRestaurant(validateRestaurantRegisterDto(form(phone))),
