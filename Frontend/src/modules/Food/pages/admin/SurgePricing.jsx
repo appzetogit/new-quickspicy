@@ -257,7 +257,7 @@ export default function SurgePricing() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => remove(rule)}
+                        data-admin-delete onClick={() => remove(rule)}
                         disabled={busy === rule.id}
                         className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
                         title="Delete"

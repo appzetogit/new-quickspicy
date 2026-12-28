@@ -531,7 +531,7 @@ export default function FeedbackExperienceReport() {
                               <Eye className="w-4 h-4" />
                             </button>
                             {feedback.source !== 'order' && <button
-                              onClick={() => handleDelete(feedback._id)}
+                              data-admin-delete onClick={() => handleDelete(feedback._id)}
                               className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 transition-colors"
                               title="Delete"
                             >

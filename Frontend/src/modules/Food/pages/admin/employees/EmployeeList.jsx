@@ -291,7 +291,7 @@ export default function EmployeeList() {
                     {item.isActive ? <ToggleRight className="w-4 h-4 text-green-600" /> : <ToggleLeft className="w-4 h-4 text-slate-500" />}
                     {item.isActive ? "Disable" : "Enable"}
                   </button>
-                  <button onClick={() => remove(item)} className="px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm inline-flex items-center gap-1">
+                  <button data-admin-delete onClick={() => remove(item)} className="px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm inline-flex items-center gap-1">
                     <Trash2 className="w-4 h-4" /> Delete
                   </button>
                 </div>

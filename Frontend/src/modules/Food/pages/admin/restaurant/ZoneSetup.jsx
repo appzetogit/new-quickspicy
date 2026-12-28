@@ -330,7 +330,7 @@ export default function ZoneSetup() {
                       <Edit className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => handleDeleteZone(zone._id || zone.id)}
+                      data-admin-delete onClick={() => handleDeleteZone(zone._id || zone.id)}
                       className="p-2 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                       title="Delete"
                     >

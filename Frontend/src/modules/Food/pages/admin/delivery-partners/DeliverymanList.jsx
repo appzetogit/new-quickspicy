@@ -1083,7 +1083,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                                 )}
                               </button>
                               <button
-                                onClick={() => handlePermanentDelete(dm)}
+                                data-admin-delete onClick={() => handlePermanentDelete(dm)}
                                 disabled={deletingDeliveryId === String(dm._id)}
                                 className="p-1.5 rounded bg-red-50 text-red-600 hover:bg-red-100 transition-colors disabled:opacity-50"
                                 title="Delete permanently"

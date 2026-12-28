@@ -382,7 +382,7 @@ export default function OfflinePaymentSetup() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDelete(method.id)}
+                              data-admin-delete onClick={() => handleDelete(method.id)}
                               className="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors"
                               title="Delete"
                             >

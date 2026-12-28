@@ -508,7 +508,7 @@ export default function EarningAddon() {
                                 <Edit className="w-4 h-4 text-blue-500" />
                               </button>
                               <button
-                                onClick={() => handleDelete(addon._id)}
+                                data-admin-delete onClick={() => handleDelete(addon._id)}
                                 className="p-2 rounded-lg hover:bg-slate-100 transition-colors"
                                 title="Delete"
                               >
