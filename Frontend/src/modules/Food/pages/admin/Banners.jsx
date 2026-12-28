@@ -623,7 +623,7 @@ export default function Banners() {
 
                         <button
 
-                          onClick={() => handleDelete(banner.sl)}
+                          data-admin-delete onClick={() => handleDelete(banner.sl)}
 
                           className="p-1.5 rounded text-red-600 hover:bg-red-50 transition-colors"
 

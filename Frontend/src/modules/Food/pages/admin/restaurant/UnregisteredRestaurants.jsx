@@ -318,7 +318,7 @@ export default function UnregisteredRestaurants() {
                             <PlusCircle className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => handleDeleteClick(request)}
+                            data-admin-delete onClick={() => handleDeleteClick(request)}
                             className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
                             title="Delete Lead inquiry"
                           >

@@ -205,7 +205,7 @@ export default function ManualEntries({ from, to, className = "" }) {
                   <td className="p-3 text-right">
                     <button
                       type="button"
-                      onClick={() => remove(entry)}
+                      data-admin-delete onClick={() => remove(entry)}
                       aria-label="Delete entry"
                       className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50"
                     >

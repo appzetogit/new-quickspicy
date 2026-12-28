@@ -1276,7 +1276,7 @@ export default function FoodsList() {
                           <Pencil className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleDelete(food.id)}
+                          data-admin-delete onClick={() => handleDelete(food.id)}
                           disabled={deleting}
                           className="p-1.5 rounded text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           title="Delete"

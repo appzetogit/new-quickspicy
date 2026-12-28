@@ -678,7 +678,7 @@ export default function OrdersTable({
                       </button>
                       {onDeleteOrder && (
                         <button
-                          onClick={() => onDeleteOrder(order)}
+                          data-admin-delete onClick={() => onDeleteOrder(order)}
                           disabled={deletingOrderId === (order.id || order.orderId)}
                           className="p-1.5 rounded text-rose-600 hover:bg-rose-50 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
                           title="Delete Order"

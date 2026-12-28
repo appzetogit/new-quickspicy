@@ -483,7 +483,7 @@ export default function RestaurantCommission() {
                                 <Edit className="w-4 h-4" />
                               </button>
                               <button
-                                onClick={() => handleDelete(commission)}
+                                data-admin-delete onClick={() => handleDelete(commission)}
                                 className="p-1.5 rounded text-red-600 hover:bg-red-50 transition-colors"
                                 title="Delete"
                               >

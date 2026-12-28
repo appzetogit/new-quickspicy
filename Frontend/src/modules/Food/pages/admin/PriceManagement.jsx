@@ -488,7 +488,7 @@ export default function PriceManagement() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => remove(r)}
+                            data-admin-delete onClick={() => remove(r)}
                             disabled={busy === r.id}
                             className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
                             title="Delete"

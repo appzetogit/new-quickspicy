@@ -610,7 +610,7 @@ export default function Category() {
                               <Pencil className="h-4 w-4" />
                             </button>
                             <button
-                              onClick={() => handleDelete(categoryId)}
+                              data-admin-delete onClick={() => handleDelete(categoryId)}
                               className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"
                               title="Delete"
                             >
