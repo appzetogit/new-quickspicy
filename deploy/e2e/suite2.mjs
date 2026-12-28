@@ -6,7 +6,9 @@ import {
 } from './lib.mjs';
 
 const admin = await loginAdmin();
-await must(admin.token, 'PATCH', '/food/admin/dispatch/settings', { dispatchMode: 'auto', riderAcceptWindowSeconds: 15, maxActiveOrdersPerRider: 1 });
+await must(admin.token, 'PATCH', '/food/admin/dispatch/settings', { dispatchMode: 'auto', riderAcceptWindowSeconds: 15, maxActiveOrdersPerRider: 1,
+  // These trips mark Reached from wherever the rider is; the 50 m rule has its own test in suitecr.mjs.
+  restaurantArrivalMeters: 5000, customerArrivalMeters: 5000 });
 
 // Suite 2 uses the Beta city (no cohorts) so suite 1's cohorts don't interfere,
 // plus the West cohort riders for one check.

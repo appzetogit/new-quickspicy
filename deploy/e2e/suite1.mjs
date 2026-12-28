@@ -6,7 +6,9 @@ import {
 
 const admin = await loginAdmin();
 // A short accept window so timeouts run quickly; one order per rider.
-await must(admin.token, 'PATCH', '/food/admin/dispatch/settings', { dispatchMode: 'auto', riderAcceptWindowSeconds: 15, maxActiveOrdersPerRider: 1 });
+await must(admin.token, 'PATCH', '/food/admin/dispatch/settings', { dispatchMode: 'auto', riderAcceptWindowSeconds: 15, maxActiveOrdersPerRider: 1,
+  // These trips mark Reached from wherever the rider is; the 50 m rule has its own test in suitecr.mjs.
+  restaurantArrivalMeters: 5000, customerArrivalMeters: 5000 });
 
 const R = {};
 for (const [k, v] of Object.entries(world.riders)) {

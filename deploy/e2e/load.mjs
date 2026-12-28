@@ -12,7 +12,9 @@ const ORDERS = 50;
 const RIDERS = 20;
 const B = world.restaurants.BETA;
 const admin = await loginAdmin();
-await must(admin.token, 'PATCH', '/food/admin/dispatch/settings', { dispatchMode: 'auto', riderAcceptWindowSeconds: 15, maxActiveOrdersPerRider: 1 });
+await must(admin.token, 'PATCH', '/food/admin/dispatch/settings', { dispatchMode: 'auto', riderAcceptWindowSeconds: 15, maxActiveOrdersPerRider: 1,
+  // These trips mark Reached from wherever the rider is; the 50 m rule has its own test in suitecr.mjs.
+  restaurantArrivalMeters: 5000, customerArrivalMeters: 5000 });
 
 // Riders spread within 1.5 km of the kitchen.
 const tag = Date.now().toString().slice(-5);
