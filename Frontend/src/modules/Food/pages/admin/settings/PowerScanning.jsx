@@ -17,13 +17,18 @@ const FONT_OPTIONS = [
 ];
 
 // The customer app's seasonal look. Christmas adds snow, a bell and holly to
-// the home header and paints the app in the red picked below.
+// the home header and paints the app in the red picked below; New Year adds
+// fireworks, confetti and the coming year, in the colour picked below.
 const APP_THEMES = [
   { key: "default", label: "Default", hint: "The app as it normally looks", emoji: "🍽️" },
   { key: "christmas", label: "Christmas", hint: "Snowfall, bell, holly and red colours", emoji: "🎄" },
+  { key: "newyear", label: "New Year", hint: "Fireworks, confetti, the new year and party colours", emoji: "🎆" },
 ];
 const CHRISTMAS_REDS = ["#C8102E", "#B3122E", "#A50F2D", "#8B0A1E", "#D62839", "#E53935", "#9E1B32", "#7A0019"];
 const DEFAULT_CHRISTMAS_RED = CHRISTMAS_REDS[0];
+const NEW_YEAR_COLORS = ["#5B21B6", "#4C1D95", "#312E81", "#1E3A8A", "#0F172A", "#9D174D", "#0E7490", "#B45309"];
+const DEFAULT_NEW_YEAR_COLOR = NEW_YEAR_COLORS[0];
+const THEME_KEYS = APP_THEMES.map((t) => t.key);
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -171,11 +176,12 @@ const defaultState = MODULES.reduce((acc, item) => {
   acc[item.key] = { themeColor: item.fallbackColor, fontFamily: "Poppins" };
   return acc;
 }, {});
-defaultState.user = { ...defaultState.user, appTheme: "default", christmasColor: DEFAULT_CHRISTMAS_RED };
+defaultState.user = { ...defaultState.user, appTheme: "default", christmasColor: DEFAULT_CHRISTMAS_RED, newYearColor: DEFAULT_NEW_YEAR_COLOR };
 
 const appThemeOf = (data) => ({
-  appTheme: data?.user?.appTheme === "christmas" ? "christmas" : "default",
+  appTheme: THEME_KEYS.includes(data?.user?.appTheme) ? data.user.appTheme : "default",
   christmasColor: normalizeHex(data?.user?.christmasColor, DEFAULT_CHRISTMAS_RED),
+  newYearColor: normalizeHex(data?.user?.newYearColor, DEFAULT_NEW_YEAR_COLOR),
 });
 
 export default function PowerScanning() {
@@ -300,7 +306,7 @@ export default function PowerScanning() {
           <h2 className="text-lg font-semibold text-slate-900">User App Theme</h2>
           <p className="text-sm text-gray-500 mt-0.5">The customer app picks this up the next time it opens or comes back to the screen.</p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {APP_THEMES.map((option) => {
             const selected = (formData.user?.appTheme || "default") === option.key;
             return (
@@ -338,6 +344,28 @@ export default function PowerScanning() {
                     onClick={() => updateModule("user", { christmasColor: red })}
                     className={`h-11 w-11 rounded-full border-4 shadow-sm ${selected ? "border-slate-900" : "border-white"}`}
                     style={{ backgroundColor: red }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {formData.user?.appTheme === "newyear" && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-2">New Year colour</label>
+            <div className="flex flex-wrap gap-3">
+              {NEW_YEAR_COLORS.map((color) => {
+                const selected = normalizeHex(formData.user?.newYearColor, DEFAULT_NEW_YEAR_COLOR) === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    title={color}
+                    aria-label={`New Year colour ${color}`}
+                    aria-pressed={selected}
+                    onClick={() => updateModule("user", { newYearColor: color })}
+                    className={`h-11 w-11 rounded-full border-4 shadow-sm ${selected ? "border-slate-900" : "border-white"}`}
+                    style={{ backgroundColor: color }}
                   />
                 );
               })}

@@ -2906,10 +2906,13 @@ model FoodBusinessSettings {
 
   userThemeColor       String @default("#E64100")
   userFontFamily       String @default("Poppins")
-  /// The customer app's seasonal look: "default" or "christmas" (snow, bell, red).
+  /// The customer app's seasonal look: "default", "christmas" (snow, bell, red)
+  /// or "newyear" (fireworks, confetti, the coming year).
   userAppTheme         String @default("default")
   /// The red the Christmas theme paints the customer app with.
   userChristmasColor   String @default("#C8102E")
+  /// The colour the New Year theme paints the customer app with.
+  userNewYearColor     String @default("#5B21B6")
   restaurantThemeColor String @default("#E64100")
   restaurantFontFamily String @default("Poppins")
   deliveryThemeColor   String @default("#E64100")

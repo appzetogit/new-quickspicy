@@ -20,7 +20,7 @@ const FONT_OPTIONS = [
 ];
 
 /** The customer app's seasonal looks; "default" is the app as it always was. */
-const USER_APP_THEMES = ['default', 'christmas'];
+const USER_APP_THEMES = ['default', 'christmas', 'newyear'];
 
 /** The three apps, and the column prefix each one's theme lives under. */
 const APPS = ['user', 'restaurant', 'delivery'];
@@ -69,6 +69,7 @@ const toPowerScanning = (row) => {
     );
     out.user.appTheme = USER_APP_THEMES.includes(row.userAppTheme) ? row.userAppTheme : 'default';
     out.user.christmasColor = row.userChristmasColor;
+    out.user.newYearColor = row.userNewYearColor;
     return out;
 };
 
@@ -114,10 +115,11 @@ export const updatePowerScanningSettings = async (payload = {}) => {
     }
     const appTheme = payload?.user?.appTheme;
     if (appTheme !== undefined) {
-        if (!USER_APP_THEMES.includes(appTheme)) throw new ValidationError('App theme must be default or christmas');
+        if (!USER_APP_THEMES.includes(appTheme)) throw new ValidationError('App theme must be default, christmas or newyear');
         data.userAppTheme = appTheme;
     }
     data.userChristmasColor = normalizeHexColor(payload?.user?.christmasColor, row.userChristmasColor);
+    data.userNewYearColor = normalizeHexColor(payload?.user?.newYearColor, row.userNewYearColor);
 
     const updated = await prisma.foodBusinessSettings.update({ where: { id: row.id }, data });
     return toPowerScanning(updated);

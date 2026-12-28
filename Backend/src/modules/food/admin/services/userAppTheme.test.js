@@ -7,7 +7,7 @@ import { getPowerScanningSettings, updatePowerScanningSettings } from './busines
 /** The customer app's seasonal theme, set by the admin on the Power Scanning page. */
 test('the admin switches the customer app to Christmas and back', async (t) => {
     const before = await getPowerScanningSettings();
-    t.after(() => updatePowerScanningSettings({ user: { appTheme: before.user.appTheme, christmasColor: before.user.christmasColor } }));
+    t.after(() => updatePowerScanningSettings({ user: { appTheme: before.user.appTheme, christmasColor: before.user.christmasColor, newYearColor: before.user.newYearColor } }));
 
     const christmas = await updatePowerScanningSettings({ user: { appTheme: 'christmas', christmasColor: 'a50f2d' } });
     assert.equal(christmas.user.appTheme, 'christmas');
@@ -21,7 +21,14 @@ test('the admin switches the customer app to Christmas and back', async (t) => {
 
     // A bad colour keeps the saved one; an unknown theme is refused.
     assert.equal((await updatePowerScanningSettings({ user: { christmasColor: 'red' } })).user.christmasColor, '#A50F2D');
-    await assert.rejects(updatePowerScanningSettings({ user: { appTheme: 'diwali' } }), /default or christmas/);
+    await assert.rejects(updatePowerScanningSettings({ user: { appTheme: 'diwali' } }), /default, christmas or newyear/);
+
+    // New Year, with its own colour; the Christmas red stays as it was.
+    const newYear = await updatePowerScanningSettings({ user: { appTheme: 'newyear', newYearColor: '1e3a8a' } });
+    assert.equal(newYear.user.appTheme, 'newyear');
+    assert.equal(newYear.user.newYearColor, '#1E3A8A');
+    assert.equal(newYear.user.christmasColor, '#A50F2D');
+    assert.equal((await updatePowerScanningSettings({ user: { newYearColor: 'gold' } })).user.newYearColor, '#1E3A8A');
 
     assert.equal((await updatePowerScanningSettings({ user: { appTheme: 'default' } })).user.appTheme, 'default');
 });
