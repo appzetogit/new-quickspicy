@@ -19,11 +19,13 @@ const DEFAULT_PLAIN_TEMPLATE = 'Your Quick Spicy OTP is {otp}. Do not share it w
 const fillTemplate = (template, otp) => String(template).split('{otp}').join(otp);
 
 /**
- * Which SMS service sends OTPs, and with what: SMS India Hub from the env;
+ * Which SMS service sends OTPs, and with what: the shared SMS service when the
+ * env names it; else SMS India Hub from the env;
  * else SMS India Hub saved (and switched on) in admin → 3rd Party; else Twilio
  * from there. null when none is set up.
  */
 export const resolveSmsProvider = () => {
+    if (smsGatewayOn()) return { name: 'gateway', source: 'env' };
     if (config.smsApiKey && config.smsSenderId) {
         return {
             name: 'sms_india_hub', source: 'env',
@@ -49,6 +51,24 @@ export const resolveSmsProvider = () => {
         };
     }
     return null;
+};
+
+/**
+ * The shared OTP SMS service, used when SMS_GATEWAY_URL and SMS_GATEWAY_KEY are
+ * set. It holds this project's sender and DLT template, so only the number and
+ * the code are sent. Throws with the service's reason when the SMS did not go.
+ */
+const smsGatewayOn = () => Boolean(process.env.SMS_GATEWAY_URL && process.env.SMS_GATEWAY_KEY);
+const sendViaSmsGateway = async (phone, otp) => {
+    const response = await fetch(`${process.env.SMS_GATEWAY_URL}/v1/send-otp`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${process.env.SMS_GATEWAY_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: String(phone), otp: String(otp), type: 'login' }),
+        signal: AbortSignal.timeout(25000),
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok || !answer.success) throw new Error(answer.message || `HTTP ${response.status}`);
+    return answer;
 };
 
 /** Twilio's Messages API. Indian numbers get +91. Never throws. */
@@ -236,7 +256,11 @@ export const createOrUpdateOtp = async (phone) => {
         await loadThirdPartyCredentials();
         const provider = resolveSmsProvider();
         if (!provider) logger.error(`No SMS service is set up (env or admin → 3rd Party), so the OTP for ${phone} was not sent`);
-        else if (provider.name === 'twilio') await sendSmsViaTwilio(provider, phone, otp);
+        else if (provider.name === 'gateway') {
+            await sendViaSmsGateway(phone, otp)
+                .then(() => logger.info(`OTP SMS for ${phone} handed to the SMS service`))
+                .catch((error) => logger.error(`SMS service did not send the OTP for ${phone}: ${error.message}`));
+        } else if (provider.name === 'twilio') await sendSmsViaTwilio(provider, phone, otp);
         else await sendSmsViaIndiaHub(provider, phone, otp);
     }
 
