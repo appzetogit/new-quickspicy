@@ -37,11 +37,14 @@ const coords = ({ latitude, longitude }) => {
 /** Newest last, so "promote the last one" keeps meaning what it did. */
 const BY_AGE = [{ createdAt: 'asc' }];
 
-const requireOwnedAddress = async (userId, addressId) => {
+/** A login without an OTP (loginSession) reaches only the addresses it saved itself. */
+const ownedBy = (userId, loginSession) => ({ userId: String(userId), ...(loginSession ? { loginSession } : {}) });
+
+const requireOwnedAddress = async (userId, addressId, loginSession) => {
     if (!isId(addressId)) throw new ValidationError('Invalid address id');
 
     const address = await prisma.userAddress.findFirst({
-        where: { id: String(addressId), userId: String(userId) },
+        where: { id: String(addressId), ...ownedBy(userId, loginSession) },
     });
     // Ownership is part of the lookup, so another user's id reads as "not found"
     // rather than leaking that it exists.
@@ -49,9 +52,9 @@ const requireOwnedAddress = async (userId, addressId) => {
     return address;
 };
 
-export const listAddresses = async (userId) => {
+export const listAddresses = async (userId, loginSession) => {
     const rows = await prisma.userAddress.findMany({
-        where: { userId: String(userId) },
+        where: ownedBy(userId, loginSession),
         orderBy: BY_AGE,
     });
     return { addresses: rows.map((address) => normalizeDeliveryAddress(address)) };
@@ -79,13 +82,13 @@ const addressKey = (address) =>
  * and the normalisation (case, stray whitespace) is the whole point -- a SQL
  * equality check would miss "17/C , Indore" against "17/C, Indore".
  */
-const findDuplicateAddress = async (userId, dto) => {
-    const existing = await prisma.userAddress.findMany({ where: { userId }, orderBy: BY_AGE });
+const findDuplicateAddress = async (userId, dto, loginSession) => {
+    const existing = await prisma.userAddress.findMany({ where: ownedBy(userId, loginSession), orderBy: BY_AGE });
     const key = addressKey(dto);
     return existing.find((address) => addressKey(address) === key) || null;
 };
 
-export const addAddress = async (userId, dto) => {
+export const addAddress = async (userId, dto, loginSession) => {
     const user = await prisma.foodUser.findUnique({
         where: { id: String(userId) },
         select: { id: true },
@@ -106,7 +109,7 @@ export const addAddress = async (userId, dto) => {
     // label: saving one twice left two identical rows in the list with no way
     // to tell them apart. Keyed on the whole address, so "Other" in Indore and
     // "Other" in Bhiwandi still both save.
-    const duplicate = await findDuplicateAddress(user.id, dto);
+    const duplicate = await findDuplicateAddress(user.id, dto, loginSession);
     if (duplicate) {
         // The same place saved again under a new name keeps the new name.
         const name = toCustomLabel(dto);
@@ -138,16 +141,18 @@ export const addAddress = async (userId, dto) => {
             phone: dto.phone || '',
             contactName: dto.contactName || null,
             ...coords(dto),
-            // The first address a customer saves becomes their default.
-            isDefault: existingDefault === 0,
+            // The first address a customer saves becomes their default -- never
+            // one saved without an OTP, which may not be the owner's.
+            isDefault: existingDefault === 0 && !loginSession,
+            loginSession: loginSession || null,
         },
     });
 
     return { address: normalizeDeliveryAddress(address) };
 };
 
-export const updateAddress = async (userId, addressId, dto) => {
-    const existing = await requireOwnedAddress(userId, addressId);
+export const updateAddress = async (userId, addressId, dto, loginSession) => {
+    const existing = await requireOwnedAddress(userId, addressId, loginSession);
 
     const data = {};
     if (dto.label !== undefined) data.label = normalizeLabel(dto.label);
@@ -177,8 +182,8 @@ export const updateAddress = async (userId, addressId, dto) => {
     return { address: normalizeDeliveryAddress(address) };
 };
 
-export const deleteAddress = async (userId, addressId) => {
-    const existing = await requireOwnedAddress(userId, addressId);
+export const deleteAddress = async (userId, addressId, loginSession) => {
+    const existing = await requireOwnedAddress(userId, addressId, loginSession);
 
     await prisma.$transaction(async (tx) => {
         await tx.userAddress.delete({ where: { id: existing.id } });
@@ -201,8 +206,10 @@ export const deleteAddress = async (userId, addressId) => {
     return { success: true };
 };
 
-export const setDefaultAddress = async (userId, addressId) => {
-    const existing = await requireOwnedAddress(userId, addressId);
+export const setDefaultAddress = async (userId, addressId, loginSession) => {
+    const existing = await requireOwnedAddress(userId, addressId, loginSession);
+    // The owner's default is not changed from a login without an OTP.
+    if (loginSession) return { address: normalizeDeliveryAddress(existing) };
 
     const address = await prisma.$transaction(async (tx) => {
         // Clear first. The partial unique index allows only one default per user,

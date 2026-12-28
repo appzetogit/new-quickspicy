@@ -30,6 +30,8 @@ export default function OTP() {
   const [activePlatform, setActivePlatform] = useState("web")
   const inputRefs = useRef([])
   const submittingRef = useRef(false)
+  const autoLoginRef = useRef(false)
+  const skipOtp = authData?.skipOtp === true
 
   useEffect(() => {
     // Redirect to home if already authenticated
@@ -81,6 +83,14 @@ export default function OTP() {
       inputRefs.current[0].focus()
     }
   }, [showNameInput])
+
+  // OTPs are off: nothing was sent and any 4 digits are accepted.
+  useEffect(() => {
+    if (!skipOtp || autoLoginRef.current) return
+    autoLoginRef.current = true
+    handleVerify("0000")
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skipOtp])
 
   // Warm notification permission on first OTP interaction (needs a user gesture).
   const ensureNotificationPermission = async () => {
@@ -168,7 +178,7 @@ export default function OTP() {
       try {
         // Never hold the login for an unanswered notification prompt; the
         // registration after login picks the token up if it is allowed later.
-        const resolved = await Promise.race([
+        const resolved = skipOtp ? null : await Promise.race([
           resolveDeviceFcmToken("user", { allowPrompt: true }),
           new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
         ]);
@@ -221,7 +231,9 @@ export default function OTP() {
     } catch (err) {
       const status = err?.response?.status
       let message = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Verification failed."
-      if (status === 401) message = "Invalid or expired code."
+      if (status === 401 && !skipOtp) message = "Invalid or expired code."
+      // Switched back on a moment ago: the login page asks for a real code.
+      if (status === 401 && skipOtp) message = "Please go back and enter your number again."
       setError(message)
     } finally {
       setIsLoading(false)
@@ -310,10 +322,10 @@ export default function OTP() {
           </div>
           <div className="space-y-1">
             <h1 className="text-white font-black text-3xl tracking-tight italic">
-              {showNameInput ? "ONE LAST STEP" : "VERIFICATION"}
+              {showNameInput ? "ONE LAST STEP" : skipOtp ? "WELCOME" : "VERIFICATION"}
             </h1>
             <p className="text-white/70 text-xs font-bold uppercase tracking-[0.2em]">
-              {showNameInput ? "Tell us your name" : `Sent to ${contactInfo}`}
+              {showNameInput ? "Tell us your name" : skipOtp ? contactInfo : `Sent to ${contactInfo}`}
             </p>
           </div>
         </motion.div>
@@ -332,7 +344,26 @@ export default function OTP() {
                 mounted while the header had already switched, so a new user saw
                 "Tell us your name" with no name field and no way to continue. */}
             <AnimatePresence>
-            {!showNameInput ? (
+            {skipOtp && !showNameInput ? (
+              <div key="auto-login" className="space-y-6 text-center">
+                {error ? (
+                  <>
+                    <p className="flex items-center justify-center gap-2 text-sm font-bold text-[#E64100]">
+                      <AlertCircle className="h-4 w-4 shrink-0" />
+                      <span>{error}</span>
+                    </p>
+                    <Button onClick={() => navigate("/food/user/auth/login")} variant="ghost">
+                      Back to login
+                    </Button>
+                  </>
+                ) : (
+                  <p className="flex items-center justify-center gap-3 text-sm font-bold text-zinc-500">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>Logging you in...</span>
+                  </p>
+                )}
+              </div>
+            ) : !showNameInput ? (
               <motion.div
                 key="otp-view"
                 initial={{ opacity: 0, x: 20 }}

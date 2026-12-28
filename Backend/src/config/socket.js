@@ -158,7 +158,7 @@ export const initSocket = async (server) => {
                 tokenPreview: maskToken(token),
             });
             const decoded = verifyAccessToken(token);
-            socket.user = { userId: decoded.userId, role: decoded.role };
+            socket.user = { userId: decoded.userId, role: decoded.role, limited: Boolean(decoded.limited), loginSession: decoded.sid };
             logger.info(`Socket auth success: ${decoded.role}:${decoded.userId} for socket ${socket.id}`);
             return next();
         } catch (err) {
@@ -200,7 +200,9 @@ export const initSocket = async (server) => {
         // Auto-join role rooms (lets us emit without a custom join).
         if (userId && role) {
             if (role === 'RESTAURANT') socket.join(roomNames.restaurant(userId));
-            if (role === 'USER') socket.join(roomNames.user(userId));
+            // The account's own room carries every order and handover code, so a
+            // login without an OTP stays out; it may track the orders it placed.
+            if (role === 'USER' && !socket.user.limited) socket.join(roomNames.user(userId));
             if (role === 'DELIVERY_PARTNER') {
                 socket.join(roomNames.delivery(userId));
                 logDeliverySocket('Auto-joined delivery room on connect', {
@@ -293,9 +295,10 @@ export const initSocket = async (server) => {
                 if (!identity) return;
                 const order = await prisma.foodOrder.findFirst({
                     where: identity,
-                    select: { userId: true, restaurantId: true, dispatchDeliveryPartnerId: true },
+                    select: { userId: true, restaurantId: true, dispatchDeliveryPartnerId: true, loginSession: true },
                 });
                 if (!order) return;
+                if (socket.user.limited && (!order.loginSession || order.loginSession !== socket.user.loginSession)) return;
 
                 const me = String(userId || '');
                 const isParticipant =
@@ -505,6 +508,10 @@ export const initSocket = async (server) => {
 
         // 🆕 Resync State on Reconnect
         socket.on('resync', async () => {
+          if (socket.user?.limited) {
+            socket.emit('resync_complete', { timestamp: Date.now() });
+            return;
+          }
           try {
             if (role === 'DELIVERY_PARTNER') {
               logDeliverySocket('Resync requested', {

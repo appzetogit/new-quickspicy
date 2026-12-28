@@ -20,7 +20,7 @@ export async function calculateOrderController(req, res, next) {
     try {
         const userId = req.user?.userId;
         const dto = validateCalculateOrderDto(req.body);
-        const result = await orderService.calculateOrder(userId, dto);
+        const result = await orderService.calculateOrder(userId, dto, { loginSession: req.user?.loginSession });
         return sendResponse(res, 200, 'Pricing calculated', result);
     } catch (err) {
         next(err);
@@ -31,7 +31,7 @@ export async function createOrderController(req, res, next) {
     try {
         const userId = req.user?.userId;
         const dto = validateCreateOrderDto(req.body);
-        const result = await orderService.createOrder(userId, dto);
+        const result = await orderService.createOrder(userId, dto, { loginSession: req.user?.loginSession });
         return sendResponse(res, 201, 'Order placed successfully', result);
     } catch (err) {
         next(err);
@@ -63,7 +63,7 @@ export async function abandonOnlinePaymentController(req, res, next) {
 export async function listOrdersUserController(req, res, next) {
     try {
         const userId = req.user?.userId;
-        const result = await orderService.listOrdersUser(userId, req.query);
+        const result = await orderService.listOrdersUser(userId, req.query, { loginSession: req.user?.loginSession });
         return sendResponse(res, 200, 'Orders retrieved', result);
     } catch (err) {
         next(err);

@@ -83,7 +83,7 @@ export default function SignIn() {
         return
       }
       const fullPhone = `${countryCode} ${phoneDigits}`
-      await authAPI.sendOTP(fullPhone, "login", null)
+      const sent = await authAPI.sendOTP(fullPhone, "login", null)
 
       const ref = String(searchParams.get("ref") || "").trim()
       const authData = {
@@ -94,6 +94,8 @@ export default function SignIn() {
         referralCode: ref || null,
         isSignUp: false,
         module: "user",
+        // The admin has OTPs off (Login Setup): the next page logs in by itself.
+        skipOtp: sent?.data?.data?.otpRequired === false,
       }
 
       sessionStorage.setItem("userAuthData", JSON.stringify(authData))

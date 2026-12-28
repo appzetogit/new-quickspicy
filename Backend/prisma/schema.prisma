@@ -686,6 +686,8 @@ model UserAddress {
   location  Unsupported("geography(Point, 4326)")?
 
   isDefault Boolean @default(false)
+  /// The no-OTP login that saved it (core/auth/limitedSession.js), else null.
+  loginSession String? @db.VarChar(36)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1491,6 +1493,8 @@ model FoodOrder {
   orderId  String? @unique @db.VarChar(32)
 
   userId        String  @db.VarChar(24)
+  /// The no-OTP login that placed it (core/auth/limitedSession.js), else null.
+  loginSession  String? @db.VarChar(36)
   restaurantId  String  @db.VarChar(24)
   zoneId        String? @db.VarChar(24)
   /// The cohort the order's zone was in when a rider was first given it. A

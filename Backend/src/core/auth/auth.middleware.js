@@ -3,6 +3,7 @@ import { sendError } from '../../utils/response.js';
 import { prisma } from '../../config/prisma.js';
 import { isId } from '../../utils/helpers.js';
 import { blockedAccountMessage } from './blockedAccount.js';
+import { limitedCustomerGate } from './limitedSession.js';
 
 /** The login screen's words, so the app shows its rejected state. */
 export const RESTAURANT_REJECTED_MESSAGE =
@@ -60,7 +61,9 @@ export const authMiddleware = (req, res, next) => {
     req.user = {
         userId: decoded.userId,
         role: decoded.role,
-        adminType: decoded.adminType
+        adminType: decoded.adminType,
+        // Signed in without an OTP: limitedSession.js decides what it reaches.
+        ...(decoded.limited ? { limited: true, loginSession: decoded.sid } : {})
     };
 
     const delegate = SESSION_SCOPED_MODELS[decoded.role];
@@ -136,6 +139,7 @@ export const authMiddleware = (req, res, next) => {
                 );
             }
 
+            if (decoded.limited) return await limitedCustomerGate(req, res, next);
             return next();
         })
         .catch(() => sendError(res, 401, 'Authentication failed'));
@@ -150,6 +154,8 @@ export const optionalAuth = (req, res, next) => {
 
     try {
         const decoded = verifyAccessToken(token);
+        // A login without an OTP gets what a visitor gets here.
+        if (decoded.limited) return next();
         req.user = {
             userId: decoded.userId,
             role: decoded.role,

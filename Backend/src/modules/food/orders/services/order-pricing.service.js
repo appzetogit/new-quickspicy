@@ -664,14 +664,15 @@ export function calculateRiderEarning(feeSettings = {}, distanceKm) {
  * different address than the one the customer picked would be worse than
  * falling back to the flat fee.
  */
-async function resolveDeliveryAddress(userId, dto) {
+async function resolveDeliveryAddress(userId, dto, loginSession) {
   if (parseGeoPoint(dto.deliveryAddress)) return dto.deliveryAddress;
   if (!isId(userId)) return dto.deliveryAddress;
 
   // Addresses are their own table now; the default one sorts first so the
   // fallback below picks it without a second pass.
   const addresses = await prisma.userAddress.findMany({
-    where: { userId: String(userId) },
+    // Signed in without an OTP: only addresses that login saved.
+    where: { userId: String(userId), ...(loginSession ? { loginSession } : {}) },
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
   });
   const wantedId = String(dto.deliveryAddressId || '').trim();
@@ -700,7 +701,7 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
   }
 
   const deliveryAddress = normalizeDeliveryAddress(
-    await resolveDeliveryAddress(userId, dto),
+    await resolveDeliveryAddress(userId, dto, options.loginSession),
   );
 
   // Ordering paused by the admin, everywhere or in this restaurant's zone.

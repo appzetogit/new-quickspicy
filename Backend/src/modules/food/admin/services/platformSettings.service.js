@@ -120,6 +120,11 @@ export async function savePlatformSetting(key, value, adminId = null) {
         create: { key, value: merged, updatedBy: isId(adminId) ? String(adminId) : null },
         update: { value: merged, updatedBy: isId(adminId) ? String(adminId) : null },
     });
+    if (key === 'login_setup') {
+        // Here at once; other processes notice within 5 seconds.
+        const { forgetCustomerOtpSetting } = await import('../../../../core/auth/limitedSession.js');
+        forgetCustomerOtpSetting();
+    }
     if (key === 'third_party') {
         // Payments and OTP use the new keys from the next request on.
         const { loadThirdPartyCredentials } = await import('../../../../core/config/adminCredentials.js');

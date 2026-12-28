@@ -576,16 +576,18 @@ export async function updateDispatchSettings(dispatchMode, adminId, extra = {}) 
 }
 
 // ----- Calculate (validation + return pricing from payload) -----
-export async function calculateOrder(userId, dto) {
+export async function calculateOrder(userId, dto, { loginSession } = {}) {
   const at = dto.scheduledAt ? new Date(dto.scheduledAt) : new Date();
   const result = await calculateOrderPricing(userId, dto, {
     at: Number.isNaN(at.getTime()) ? new Date() : at,
+    loginSession,
   });
 
   // What "use my wallet" would do to this total, so checkout can show it
   // before the customer commits. createOrder works it out again at placement.
   const total = Number(result?.pricing?.total) || 0;
-  if (userId && total > 0) {
+  // Not shown to a login without an OTP: it may not be the owner's.
+  if (userId && total > 0 && !loginSession) {
     try {
       const { availableBalance } = await getBalance("user", String(userId));
       const split = await planWalletSplit(userId, total);
@@ -786,7 +788,7 @@ async function findDuplicateOrder(tx, data) {
   if (!windowMs || data.orderStatus === 'pending_payment') return null;
   const recent = await tx.foodOrder.findMany({
     where: {
-      userId: data.userId, restaurantId: data.restaurantId, total: data.total, paymentMethod: data.paymentMethod,
+      userId: data.userId, loginSession: data.loginSession ?? null, restaurantId: data.restaurantId, total: data.total, paymentMethod: data.paymentMethod,
       createdAt: { gte: new Date(Date.now() - windowMs) },
       orderStatus: { notIn: ['pending_payment', 'cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin'] },
     },
@@ -824,9 +826,12 @@ async function createOrderRow(data) {
   throw new ValidationError('Could not allocate an order id. Please try again.');
 }
 
-export async function createOrder(userId, rawDto) {
+export async function createOrder(userId, rawDto, { loginSession = null } = {}) {
   try {
     const dto = normalizeRecipientFields(rawDto);
+    if (loginSession && (dto.useWallet === true || dto.paymentMethod === "wallet")) {
+      throw new ValidationError("The wallet cannot be used while OTP login is off. Please choose another way to pay.");
+    }
     const forSomeoneElse = dto.orderForSomeoneElse === true;
     const restaurantId = requireId(dto.restaurantId, 'Restaurant ID');
     const restaurant = await loadRestaurantForOrdering(restaurantId);
@@ -880,7 +885,7 @@ export async function createOrder(userId, rawDto) {
       const street = String(deliveryAddress.street || "").trim();
       const saved = street
         ? await prisma.userAddress.findFirst({
-            where: { userId: String(userId), street: { equals: street, mode: 'insensitive' }, latitude: { not: null }, longitude: { not: null } },
+            where: { userId: String(userId), ...(loginSession ? { loginSession } : {}), street: { equals: street, mode: 'insensitive' }, latitude: { not: null }, longitude: { not: null } },
             orderBy: { createdAt: 'desc' },
             select: { latitude: true, longitude: true },
           })
@@ -892,7 +897,12 @@ export async function createOrder(userId, rawDto) {
     }
 
     let customer = { name: String(dto.customerName || deliveryAddress.fullName || ""), phone: String(dto.customerPhone || deliveryAddress.phone || "") };
-    if (forSomeoneElse) {
+    // Without an OTP the number is the only trace of who ordered: always the one
+    // they logged in with, never one sent with the order.
+    if (loginSession) {
+      const account = await prisma.foodUser.findUnique({ where: { id: requireId(userId, 'User ID') }, select: { phone: true } });
+      customer.phone = String(account?.phone || "");
+    } else if (forSomeoneElse) {
       const owner = await prisma.foodUser.findUnique({
         where: { id: requireId(userId, 'User ID') },
         select: { name: true, phone: true },
@@ -927,7 +937,7 @@ export async function createOrder(userId, rawDto) {
         tipAmount: dto.tipAmount,
         deliveryMode: dto.deliveryMode || "basic",
       },
-      { at: orderAt, restaurant, skipAvailabilityCheck: true },
+      { at: orderAt, restaurant, skipAvailabilityCheck: true, loginSession },
     );
 
     // A coupon the customer saw applied must still apply now. Between the cart
@@ -1096,6 +1106,7 @@ export async function createOrder(userId, rawDto) {
       created = await createOrderRow({
         ...fromOrder({ pricing: normalizedPricing, payment, deliveryAddress }),
         userId: requireId(userId, 'User ID'),
+        loginSession,
         restaurantId,
         zoneId: orderZoneId,
         customerName: customer.name,
@@ -1602,13 +1613,13 @@ export async function processDispatchTimeout(orderId, partnerId, options = {}) {
 }
 
 // ----- User: list, get, cancel -----
-export async function listOrdersUser(userId, query) {
+export async function listOrdersUser(userId, query, { loginSession } = {}) {
   // Only this customer's orders. Unpaid online orders are not listed here, and
   // the scheduler clears them every few minutes.
   await expireUnacceptedOrders({ userId: String(userId) });
 
   const { page, limit, skip } = buildPaginationOptions(query);
-  const where = { userId: String(userId), orderStatus: { not: 'pending_payment' } };
+  const where = { userId: String(userId), ...(loginSession ? { loginSession } : {}), orderStatus: { not: 'pending_payment' } };
 
   const [rows, total, byStatus, refundedCount] = await Promise.all([
     prisma.foodOrder.findMany({

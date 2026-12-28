@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import ms from "ms";
-import { createOrUpdateOtp, verifyOtp, markPhoneVerifiedForSignup } from "../otp/otp.service.js";
+import { createOrUpdateOtp, verifyOtp, markPhoneVerifiedForSignup, isReviewPhone } from "../otp/otp.service.js";
+import { customerOtpIsOff, limitedProfile, OTP_BACK_ON_MESSAGE } from "./limitedSession.js";
 import { signAccessToken, signRefreshToken } from "./token.util.js";
 import { ValidationError, AuthError, NotFoundError } from "./errors.js";
 import {
@@ -112,6 +113,10 @@ export const requestUserOtp = async (phone) => {
     throw new ValidationError("Phone is required");
   }
 
+  // No SMS while the admin has customer OTPs off. otpRequired tells the website
+  // to skip its OTP screen; an app without that sends any 4 digits.
+  if (!isReviewPhone(phone) && (await customerOtpIsOff())) return { otpRequired: false };
+
   const otp = await createOrUpdateOtp(phone);
   // TODO: integrate SMS provider here
   // Only with the fixed test OTP switched on (USE_DEFAULT_OTP), where the code
@@ -202,6 +207,37 @@ export const applyUserReferral = async (userDoc, rawCode) => {
   return { applied: true, reward, refereeReward, userDoc: updated };
 };
 
+/**
+ * Login with no OTP check (see limitedSession.js). Unlike a real login it does
+ * not sign the owner's phone out, take over its pushes, mark the number as
+ * verified or pay a referral: none of that may follow from typing a number.
+ */
+const loginWithoutOtp = async (phone, name) => {
+  const trimmedName = typeof name === "string" ? name.trim() : "";
+  const user = await prisma.foodUser.upsert({
+    where: { phone },
+    create: { phone, ...(trimmedName ? { name: trimmedName } : {}) },
+    update: {},
+  });
+  if (user.isActive === false) {
+    throw blockedAccountError(AuthError, await blockedAccountMessage(user.banReason), user.banReason);
+  }
+
+  const payload = {
+    userId: user.id,
+    role: ROLES.USER,
+    tokenVersion: Number(user.tokenVersion) || 0,
+    limited: true,
+    sid: crypto.randomUUID(),
+  };
+  const refreshToken = signRefreshToken(payload);
+  await prisma.foodRefreshToken.create({
+    data: { userId: user.id, token: refreshToken, expiresAt: new Date(Date.now() + ms(config.jwtRefreshExpiresIn || "7d")) },
+  });
+  const profile = limitedProfile(user);
+  return { accessToken: signAccessToken(payload), refreshToken, user: profile, isNewUser: !profile.name, limited: true };
+};
+
 export const verifyUserOtpAndLogin = async (
   phone,
   otp,
@@ -210,6 +246,8 @@ export const verifyUserOtpAndLogin = async (
   platform,
   name,
 ) => {
+  if (!isReviewPhone(phone) && (await customerOtpIsOff())) return loginWithoutOtp(phone, name);
+
   const result = await verifyOtp(phone, otp);
 
   if (!result.valid) {
@@ -1151,6 +1189,12 @@ export const refreshAccessToken = async (token) => {
     throw new AuthError("Invalid refresh token");
   }
 
+  // A login without an OTP ends when the admin switches OTPs back on.
+  if (payload?.limited && !(await customerOtpIsOff())) {
+    await prisma.foodRefreshToken.deleteMany({ where: { token } }).catch(() => {});
+    throw new AuthError(OTP_BACK_ON_MESSAGE);
+  }
+
   // If deactivated user, do not issue fresh access tokens (forces logout on client)
   if (payload?.role === "USER") {
     const u = await prisma.foodUser.findUnique({
@@ -1213,6 +1257,8 @@ export const refreshAccessToken = async (token) => {
     role: payload.role,
     ...(tokenVersion !== undefined ? { tokenVersion } : {}),
     ...(payload.adminType ? { adminType: payload.adminType } : {}),
+    // Must survive every refresh, or a limited login would turn into a full one.
+    ...(payload.limited ? { limited: true, sid: payload.sid } : {}),
   };
   const newAccessToken = signAccessToken(claims);
 

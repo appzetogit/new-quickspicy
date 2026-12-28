@@ -1,24 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { Monitor, Info, Check, Copy, Edit, ExternalLink, Settings, ArrowUpDown, Columns, Loader2 } from "lucide-react"
+import { Monitor, Check, Copy, Edit, ExternalLink, Settings, ArrowUpDown, Columns, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@food/components/ui/dialog"
 import { usePlatformSetting } from "@food/hooks/usePlatformSetting"
 
 const DEFAULTS = {
-  loginOptions: {
-    manualLogin: true,
-    otpLogin: true,
-    socialMediaLogin: true
-  },
-  socialMedia: {
-    google: true,
-    facebook: false,
-    apple: false
-  },
-  verification: {
-    emailVerification: true,
-    phoneVerification: true
-  },
+  // Only an explicit false switches it off, here and on the server.
+  customerOtpRequired: true,
   panelUrls: [
     { id: 1, panelName: "Admin Panel", loginUrl: "", status: "active" },
     { id: 2, panelName: "Restaurant Panel", loginUrl: "", status: "active" },
@@ -36,9 +24,7 @@ export default function LoginSetup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading])
 
-  const loginOptions = { ...DEFAULTS.loginOptions, ...(value.loginOptions || {}) }
-  const socialMedia = { ...DEFAULTS.socialMedia, ...(value.socialMedia || {}) }
-  const verification = { ...DEFAULTS.verification, ...(value.verification || {}) }
+  const otpRequired = value.customerOtpRequired !== false
   const panelUrls = Array.isArray(value.panelUrls) ? value.panelUrls : DEFAULTS.panelUrls
 
   const [activeTab, setActiveTab] = useState("customer-login")
@@ -53,20 +39,10 @@ export default function LoginSetup() {
     actions: true,
   })
 
-  const handleLoginOptionChange = (option) => {
-    update("loginOptions", { ...loginOptions, [option]: !loginOptions[option] })
-  }
-
-  const handleSocialMediaChange = (platform) => {
-    update("socialMedia", { ...socialMedia, [platform]: !socialMedia[platform] })
-  }
-
-  const handleVerificationChange = (type) => {
-    update("verification", { ...verification, [type]: !verification[type] })
-  }
-
   const handleSubmit = async (e) => {
     e?.preventDefault?.()
+    if (!otpRequired && loadedRef.current.customerOtpRequired !== false &&
+      !window.confirm("Customers will log in without an OTP, so anyone can use any phone number. Continue?")) return
     const ok = await save()
     if (ok) {
       loadedRef.current = value
@@ -170,161 +146,44 @@ export default function LoginSetup() {
 
         {/* Customer Login Content */}
         {activeTab === "customer-login" && (
-          <div className="space-y-6">
-            {/* Setup Login Option */}
-            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-              <p className="text-sm text-slate-600 mb-4">
-                The option you select customer will have the option to login
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  { key: "manualLogin", label: "Manual Login", icon: "??" },
-                  { key: "otpLogin", label: "OTP Login", icon: "??" },
-                  { key: "socialMediaLogin", label: "Social Media Login", icon: "??" }
-                ].map((option) => (
-                  <div
-                    key={option.key}
-                    onClick={() => handleLoginOptionChange(option.key)}
-                    className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${
-                      loginOptions[option.key]
-                        ? "border-orange-500 bg-orange-50"
-                        : "border-slate-200 bg-white hover:border-slate-300"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-2xl">{option.icon}</span>
-                        <span className="text-sm font-semibold text-slate-700">{option.label}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleLoginOptionChange(option.key)
-                          }}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
-                            loginOptions[option.key] ? "bg-orange-500" : "bg-slate-300"
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                              loginOptions[option.key] ? "translate-x-6" : "translate-x-1"
-                            }`}
-                          />
-                        </button>
-                        <Info className="w-4 h-4 text-slate-400 cursor-help" title="Toggle this option" />
-                      </div>
-                    </div>
-                  </div>
-                ))}
+          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
+            <div className="flex items-start justify-between gap-6">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Ask customers for an OTP</h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  On: a code is sent by SMS and must be entered to log in. Off: customers log in with only their
+                  phone number. Restaurants and riders always need an OTP.
+                </p>
               </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={otpRequired}
+                aria-label="Ask customers for an OTP"
+                disabled={loading}
+                onClick={() => update("customerOtpRequired", !otpRequired)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
+                  otpRequired ? "bg-orange-500" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    otpRequired ? "translate-x-6" : "translate-x-1"
+                  }`}
+                />
+              </button>
             </div>
-
-            {/* Social Media Login Setup */}
-            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-              <p className="text-sm text-slate-600 mb-4">
-                <a href="#" className="text-orange-500 hover:text-orange-600 hover:underline">
-                  Connect 3rd party login system from here
-                </a>
-              </p>
-              
-              <div className="mb-4">
-                <h3 className="text-sm font-semibold text-slate-700 mb-3">Choose social media</h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {[
-                    { key: "google", label: "Google", icon: "??", color: "blue" },
-                    { key: "facebook", label: "Facebook", icon: "??", color: "blue" },
-                    { key: "apple", label: "Apple", icon: "?", color: "black" }
-                  ].map((platform) => (
-                    <div
-                      key={platform.key}
-                      onClick={() => handleSocialMediaChange(platform.key)}
-                      className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${
-                        socialMedia[platform.key]
-                          ? "border-orange-500 bg-orange-50"
-                          : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="text-2xl">{platform.icon}</span>
-                          <span className="text-sm font-semibold text-slate-700">{platform.label}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleSocialMediaChange(platform.key)
-                            }}
-                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
-                              socialMedia[platform.key] ? "bg-orange-500" : "bg-slate-300"
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                                socialMedia[platform.key] ? "translate-x-6" : "translate-x-1"
-                              }`}
-                            />
-                          </button>
-                          <Info className="w-4 h-4 text-slate-400 cursor-help" title="Toggle this option" />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            {!otpRequired && (
+              <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+                <p className="font-semibold">While this is off, nobody's phone number is checked.</p>
+                <ul className="mt-2 list-disc pl-5 space-y-1">
+                  <li>Customers can order, but cannot see their wallet, saved addresses or earlier orders.</li>
+                  <li>They get no app notifications, and see only the orders placed in that login.</li>
+                  <li>Fake orders are possible. Call the customer before sending cash orders.</li>
+                  <li>Switching it back on logs these customers out, and they log in again with an OTP.</li>
+                </ul>
               </div>
-            </div>
-
-            {/* Verification */}
-            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-              <p className="text-sm text-slate-600 mb-4">
-                The option you select from below will need to verify by customer from customer app/website.
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {[
-                  { key: "emailVerification", label: "Email Verification", icon: "??" },
-                  { key: "phoneVerification", label: "Phone Number Verification", icon: "??" }
-                ].map((verify) => (
-                  <div
-                    key={verify.key}
-                    onClick={() => handleVerificationChange(verify.key)}
-                    className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${
-                      verification[verify.key]
-                        ? "border-orange-500 bg-orange-50"
-                        : "border-slate-200 bg-white hover:border-slate-300"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-2xl">{verify.icon}</span>
-                        <span className="text-sm font-semibold text-slate-700">{verify.label}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleVerificationChange(verify.key)
-                          }}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
-                            verification[verify.key] ? "bg-orange-500" : "bg-slate-300"
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                              verification[verify.key] ? "translate-x-6" : "translate-x-1"
-                            }`}
-                          />
-                        </button>
-                        <Info className="w-4 h-4 text-slate-400 cursor-help" title="Toggle this option" />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            )}
           </div>
         )}
 
