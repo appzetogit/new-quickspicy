@@ -5,11 +5,11 @@ export { ADMIN_SUBMENU_CATALOG };
 export const ADMIN_ACTIONS = ['view', 'create', 'edit', 'delete', 'export'];
 
 /**
- * What a sub-admin can be given. Deleting is the super admin's alone (client's
- * change request CR-5, 24 Dec 2026): a role saved with 'delete' loses it here
- * and in hasAdminPermission, so no stored role needs changing.
+ * What a sub-admin can be given: every action, by tick box. Deleting was the
+ * super admin's alone from 24 to 30 Dec 2026 (CR-5); the client asked for the
+ * Delete box back.
  */
-export const SUB_ADMIN_ACTIONS = ADMIN_ACTIONS.filter((action) => action !== 'delete');
+export const SUB_ADMIN_ACTIONS = [...ADMIN_ACTIONS];
 
 export const ADMIN_PERMISSION_SECTIONS = [
     'dashboard',
@@ -128,7 +128,6 @@ export const sanitizeAdminPermissions = (raw = {}) => {
  * by the callers.
  */
 export const hasAdminPermission = (permissions, section, action = 'view', submenuKey = null) => {
-    if (action === 'delete') return false;
     const sectionActions = Array.isArray(permissions?.[section]) ? permissions[section] : [];
     if (!sectionActions.includes(action)) return false;
     if (!submenuKey) return true;

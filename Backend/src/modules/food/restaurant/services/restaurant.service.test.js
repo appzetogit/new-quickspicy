@@ -449,9 +449,10 @@ test('the public detail has no owner, bank, PAN or UPI fields, and GST is masked
     assert.equal(plain.gstLegalName, null);
 });
 
-test('the feed goes by distance, not zone: a restaurant 5 km away across a zone line is listed', async () => {
+test('across a zone line, a restaurant is listed only when its own radius reaches the customer', async () => {
     // The restaurant sits in a small zone; the customer is 5 km north, outside
-    // every zone -- the Kongaon / Bhiwandi case, which used to list nothing.
+    // every zone. Within the fee bands, but the zone line decides until the
+    // restaurant has a radius of its own (client's rule, 30 Dec 2026).
     const AREA = testPatch(12);
     const zone = await prisma.foodZone.create({
         data: {
@@ -475,15 +476,19 @@ test('the feed goes by distance, not zone: a restaurant 5 km away across a zone 
         const r = await makeRestaurant({ zoneId: zone.id, latitude: AREA.lat, longitude: AREA.lng });
         const customer = { lat: AREA.lat + 0.045, lng: AREA.lng };
 
+        const zoneOnly = await listApprovedRestaurants({ ...customer, zoneId: zone.id, limit: 1000 });
+        assert.ok(!zoneOnly.restaurants.some((x) => x.id === r.id), 'no radius: only inside the zone');
+
+        await prisma.foodRestaurant.update({ where: { id: r.id }, data: { deliveryRadiusKm: 10 } });
         const { restaurants } = await listApprovedRestaurants({ ...customer, zoneId: zone.id, limit: 1000 });
         const row = restaurants.find((x) => x.id === r.id);
         assert.ok(row, 'listed although the customer is in no zone');
         assert.ok(row.distanceInKm > 4.5 && row.distanceInKm < 5.5, `distance ${row.distanceInKm}`);
         assert.ok('nextOpeningAt' in row, 'the open-status fields come with it');
 
-        // Beyond the zone's widest band (10 km) it is not offered.
+        // Beyond its radius it is not offered.
         const far = await listApprovedRestaurants({ lat: AREA.lat + 0.12, lng: AREA.lng, limit: 1000 });
-        assert.ok(!far.restaurants.some((x) => x.id === r.id), '13 km is past every band');
+        assert.ok(!far.restaurants.some((x) => x.id === r.id), '13 km is past its radius');
 
         // A radius the app passes narrows it.
         const narrow = await listApprovedRestaurants({ ...customer, radiusKm: 3, limit: 1000 });

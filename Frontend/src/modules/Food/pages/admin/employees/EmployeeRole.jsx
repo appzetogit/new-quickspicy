@@ -31,6 +31,16 @@ function TriCheckbox({ state, onChange, title }) {
   );
 }
 
+/**
+ * One box ticked or unticked in a list of actions. Nothing can be done on a
+ * page that cannot be opened: any tick brings View, and unticking View clears
+ * the rest.
+ */
+const withAction = (list, action, on) => {
+  if (on) return [...new Set([...(action === "view" ? [] : ["view"]), ...list, action])];
+  return action === "view" ? [] : list.filter((it) => it !== action);
+};
+
 const triState = (selected, actions) => {
   const count = actions.filter((a) => selected.includes(a)).length;
   if (count === 0) return "none";
@@ -96,14 +106,33 @@ export default function EmployeeRole() {
     return next;
   };
 
-  const toggleAction = (sectionKey, action) => {
+  /**
+   * A section box covers the whole section, its customised submenus included.
+   * It used to leave those alone: Edit showed ticked on the section while a
+   * submenu changed earlier silently went on refusing it.
+   */
+  const toggleAction = (sectionKey, action, on) => {
     setPermissions((prev) => {
-      const current = sectionActions(prev, sectionKey);
-      const next = current.includes(action)
-        ? current.filter((it) => it !== action)
-        : [...current, action];
-      return { ...prev, [sectionKey]: next };
+      const next = { ...prev, [sectionKey]: withAction(sectionActions(prev, sectionKey), action, on) };
+      const customised = prev?.submenus?.[sectionKey];
+      if (customised) {
+        next.submenus = {
+          ...prev.submenus,
+          [sectionKey]: Object.fromEntries(
+            Object.entries(customised).map(([key, list]) => [key, withAction(Array.isArray(list) ? list : [], action, on)]),
+          ),
+        };
+      }
+      return next;
     });
+  };
+
+  /** One section box: ticked, unticked, or part-ticked when its submenus differ. */
+  const sectionActionState = (sectionKey, action) => {
+    const own = sectionActions(permissions, sectionKey).includes(action);
+    const lists = Object.values(permissions?.submenus?.[sectionKey] || {}).filter(Array.isArray);
+    if (lists.some((list) => list.includes(action) !== own)) return "some";
+    return own ? "all" : "none";
   };
 
   /** Section "All": every action on/off for the section and all its submenus. */
@@ -125,10 +154,7 @@ export default function EmployeeRole() {
       // The first change turns an inheriting submenu into its own entry,
       // starting from what it was inheriting.
       const current = effectiveFor(prev, sectionKey, submenuKey);
-      const next = current.includes(action)
-        ? current.filter((it) => it !== action)
-        : [...current, action];
-      return withSubmenu(prev, sectionKey, submenuKey, next);
+      return withSubmenu(prev, sectionKey, submenuKey, withAction(current, action, !current.includes(action)));
     });
   };
 
@@ -190,8 +216,9 @@ export default function EmployeeRole() {
         <h1 className="text-2xl font-bold text-slate-900">Sub Admin Permission Matrix</h1>
         <p className="text-sm text-slate-600 mt-1">{subAdmin ? `${subAdmin.name || "Unnamed"} (${subAdmin.email})` : "Loading sub-admin..."}</p>
         <p className="text-xs text-slate-500 mt-2">
-          Expand a section to set its submenus one by one. A submenu follows its section until you change one of its
-          boxes; "Inherit" puts it back. A submenu given an action its section lacks turns that action on for the
+          A section box sets that action for the whole section. A dash in it means some submenus differ: expand the
+          section to set them one by one. A submenu follows its section until you change one of its boxes; "Inherit"
+          puts it back. A submenu given an action its section lacks turns that action on for the
           section, with the other submenus kept exactly as they were.
         </p>
       </div>
@@ -249,10 +276,10 @@ export default function EmployeeRole() {
                       </td>
                       {catalog.actions.map((action) => (
                         <td key={action} className="p-3">
-                          <input
-                            type="checkbox"
-                            checked={selected.includes(action)}
-                            onChange={() => toggleAction(section.key, action)}
+                          <TriCheckbox
+                            state={sectionActionState(section.key, action)}
+                            title={sectionActionState(section.key, action) === "some" ? "Some submenus differ. Open the section to see them" : undefined}
+                            onChange={(on) => toggleAction(section.key, action, on)}
                           />
                         </td>
                       ))}

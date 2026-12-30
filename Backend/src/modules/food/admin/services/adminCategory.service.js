@@ -37,7 +37,7 @@ const zoneFilter = (raw) => {
 };
 
 export async function getCategories(query = {}) {
-    const limit = Math.min(Math.max(parseInt(query.limit, 10) || 100, 1), 1000);
+    const limit = Math.min(Math.max(parseInt(query.limit, 10) || 100, 1), 5000);
     const page = Math.max(parseInt(query.page, 10) || 1, 1);
     const skip = (page - 1) * limit;
 
@@ -61,6 +61,14 @@ export async function getCategories(query = {}) {
             { createdByRestaurantId: restaurantId },
             { foodItems: { some: { restaurantId } } },
         ];
+    }
+
+    // What a dish of this restaurant can be filed under: the global categories
+    // and its own. The dish forms ask for this; the full list outgrew a page.
+    const usableBy = String(query.usableByRestaurantId || '').trim();
+    if (usableBy) {
+        if (!isId(usableBy)) throw new ValidationError('Invalid restaurantId');
+        where.AND = [{ OR: [{ restaurantId: null }, { restaurantId: usableBy }] }];
     }
 
     // approvalStatus is a NOT NULL enum, so the old "status missing, fall back

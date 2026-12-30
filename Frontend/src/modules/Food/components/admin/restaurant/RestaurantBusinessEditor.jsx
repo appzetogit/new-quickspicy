@@ -271,7 +271,7 @@ export default function RestaurantBusinessEditor({ restaurant, onSaved }) {
       <section className="space-y-3">
         <p className="text-sm font-semibold text-slate-800">Delivery</p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <Field label="Delivery radius (km)" hint="Blank follows the platform setting in Business Setup.">
+          <Field label="Delivery radius (km)" hint="Set: every customer within this distance can order, even outside the zone. Blank: only customers inside the restaurant's zone.">
             <input type="number" min="0" step="0.1" className={inputClass} value={form.deliveryRadiusKm} onChange={(e) => set("deliveryRadiusKm", e.target.value)} />
           </Field>
         </div>

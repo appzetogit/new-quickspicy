@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 
 import { prisma } from '../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../utils/testIds.js';
-import { restaurantsInReach } from './deliveryRadius.js';
+import { deliverabilityOfRestaurant, restaurantsInReach, zoneForCustomer } from './deliveryRadius.js';
 import { listApprovedRestaurants } from '../restaurant/services/restaurant.service.js';
 
 /**
  * Two branches 3 km apart, like Cumbum and B.Peta, with one kitchen registered
- * once in each. A customer sees their own branch's restaurants only.
+ * once in each. Without a radius of its own a restaurant is seen only inside its
+ * zone; with one, the radius alone decides (client's rule, 30 Dec 2026).
  */
 const KM = 1 / 111.2;
 const LNG = 73.1;
@@ -22,11 +23,11 @@ const ids = {};
 let north;
 let south;
 
-const restaurant = async (key, zoneId, km) => {
+const restaurant = async (key, zoneId, km, deliveryRadiusKm = null) => {
     const r = await prisma.foodRestaurant.create({
         data: {
             restaurantName: `${tag} ${key}`, ownerName: 'O', ownerPhone: uniquePhone('9'), status: 'approved', zoneId,
-            latitude: at(km).lat, longitude: LNG, isAcceptingOrders: true, outsideHoursOverride: true, deliveryRadiusKm: 8,
+            latitude: at(km).lat, longitude: LNG, isAcceptingOrders: true, outsideHoursOverride: true, deliveryRadiusKm,
         },
     });
     ids[key] = r.id;
@@ -68,8 +69,28 @@ test('just across the line the other branch is not shown, however near', async (
     assert.deepEqual(await seen(1.6), ['no zone', 'north']);
 });
 
-test('past the edge of every zone, the nearest branch is shown', async () => {
-    assert.deepEqual(await seen(-3), ['no zone', 'north copy', 'south']);
+test('past the edge of every zone, no zone restaurant is shown', async () => {
+    assert.deepEqual(await seen(-1.6), ['no zone']);
+    assert.equal(await zoneForCustomer(at(-1.6).lat, LNG), null, 'the app is told: out of service');
+    assert.equal((await deliverabilityOfRestaurant(ids.south, at(-1.6).lat, LNG)).isDeliverable, false);
+    assert.match((await deliverabilityOfRestaurant(ids.south, at(-1.6).lat, LNG)).notDeliverableReason, /only inside its own area/);
+    assert.equal((await deliverabilityOfRestaurant(ids.south, at(1.4).lat, LNG)).isDeliverable, true);
+});
+
+test('a radius of its own decides alone: over the line, past every zone, and past the fee bands', async () => {
+    await prisma.foodRestaurant.update({ where: { id: ids.south }, data: { deliveryRadiusKm: 12 } });
+    try {
+        assert.deepEqual(await seen(3), ['no zone', 'north', 'south'], 'seen from the other zone');
+        assert.ok((await seen(-11)).includes('south'), 'seen 11 km out, in no zone');
+        assert.equal((await zoneForCustomer(at(-11).lat, LNG))?.id, south.id);
+        assert.equal((await deliverabilityOfRestaurant(ids.south, at(-11).lat, LNG)).isDeliverable, true);
+        assert.ok(!(await seen(-13)).includes('south'));
+
+        await prisma.foodRestaurant.update({ where: { id: ids.south }, data: { deliveryRadiusKm: 1 } });
+        assert.ok(!(await seen(1.4)).includes('south'), 'a small radius narrows inside the zone too');
+    } finally {
+        await prisma.foodRestaurant.update({ where: { id: ids.south }, data: { deliveryRadiusKm: null } });
+    }
 });
 
 test('the restaurant list, out-of-range ones included, stays in the zone', async () => {

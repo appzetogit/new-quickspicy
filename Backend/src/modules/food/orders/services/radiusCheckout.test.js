@@ -122,3 +122,28 @@ test('exactly on the radius is inside', async () => {
     assert.ok(distanceById.has(restaurant.id));
     assert.ok((await quote(restaurant.id, foodId))?.pricing);
 });
+
+test('no radius of its own: checkout takes only customers inside the zone', async (t) => {
+    const { restaurant, foodId } = await makeRestaurant('Zoned', at(1), null);
+    const box = (south, north) => [[south, -0.02], [south, 0.02], [north, 0.02], [north, -0.02]]
+        .map(([km, e]) => ({ latitude: at(km).lat, longitude: BASE.lng + e }));
+    const zone = await prisma.foodZone.create({ data: { name: `${tag} Zone`, coordinates: box(0.5, 2), isActive: true } });
+    t.after(async () => {
+        await prisma.foodRestaurant.update({ where: { id: restaurant.id }, data: { zoneId: null } });
+        await prisma.foodZone.delete({ where: { id: zone.id } });
+    });
+    await prisma.foodRestaurant.update({ where: { id: restaurant.id }, data: { zoneId: zone.id } });
+    roadKm = 1.2;
+
+    // The customer is 1 km from the restaurant but outside its zone.
+    await assert.rejects(() => quote(restaurant.id, foodId), /delivers only inside its own area/);
+
+    // The restaurant's own radius overrides the zone line.
+    await prisma.foodRestaurant.update({ where: { id: restaurant.id }, data: { deliveryRadiusKm: 3 } });
+    assert.ok((await quote(restaurant.id, foodId))?.pricing);
+
+    // Zone redrawn to take the customer in, no radius: allowed.
+    await prisma.foodRestaurant.update({ where: { id: restaurant.id }, data: { deliveryRadiusKm: null } });
+    await prisma.foodZone.update({ where: { id: zone.id }, data: { coordinates: box(-1, 2) } });
+    assert.ok((await quote(restaurant.id, foodId))?.pricing);
+});

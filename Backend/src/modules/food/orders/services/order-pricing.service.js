@@ -21,7 +21,8 @@ import { assertItemQuantities, loadOrderLimits } from '../../shared/orderLimits.
 import { checkOrderStage } from '../../user/services/orderStageOffers.service.js';
 import { MAX_OFFERS_PER_ORDER, requestedCodes } from '../../shared/orderOffers.js';
 import { zoneChain, withMainZones, mainZoneIdOf } from '../../shared/zoneHierarchy.js';
-import { findZoneForPoint } from '../../shared/zone.service.js';
+import { findZoneForPoint, pointIsInZone } from '../../shared/zone.service.js';
+import { outsideZoneMessage } from '../../shared/deliveryRadius.js';
 
 /**
  * The zone an order belongs to: the restaurant's, else the zone the restaurant
@@ -761,6 +762,15 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
   // refused at checkout. The fee still follows the charged distance; past the
   // last band it is priced as the widest band.
   const reachKm = Number.isFinite(straightLineKm) ? straightLineKm : distanceKm;
+  // A restaurant's own radius alone decides, whatever zone the customer is in
+  // and however far the fee bands go. One without a radius serves only
+  // customers inside its zone (client's rule, 30 Dec 2026).
+  const hasOwnRadius = radiusValue(restaurant.deliveryRadiusKm) !== null;
+  const customerPoint = parseGeoPoint(deliveryAddress);
+  if (!hasOwnRadius && restaurant.zoneId && customerPoint
+    && !(await pointIsInZone(restaurant.zoneId, customerPoint.lat, customerPoint.lng))) {
+    throw new ValidationError(outsideZoneMessage(restaurant.restaurantName));
+  }
   // The bands of the restaurant's own zone (else the platform's), as the lists
   // use: a restaurant with no zone was listed by the platform bands but checked
   // here against the bands of whichever zone it stands in.
@@ -768,7 +778,7 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
     ? feeSettings
     : await loadActiveFeeSettings(restaurant?.zoneId || null);
   const radiusKm = serviceableRadiusKm(reachFees);
-  if (Number.isFinite(reachKm) && radiusKm != null && reachKm > radiusKm) {
+  if (!hasOwnRadius && Number.isFinite(reachKm) && radiusKm != null && reachKm > radiusKm) {
     throw new ValidationError(
       `${restaurant.restaurantName || 'This restaurant'} is ${reachKm.toFixed(
         1,

@@ -79,6 +79,30 @@ export default function ProtectedRoute({ children }) {
     }
   }, [])
 
+  // The super admin can change this admin's ticks while the panel is open.
+  // Coming back to the tab picks them up, without the "checking" state, which
+  // would unmount the page and lose a half-filled form.
+  useEffect(() => {
+    let last = Date.now()
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 60_000) return
+      if (!isModuleAuthenticated("admin")) return
+      last = Date.now()
+      try {
+        const res = await adminAPI.getCurrentAdmin()
+        const user = res?.data?.data?.user ?? res?.data?.user ?? res?.data?.data ?? res?.data
+        const token = localStorage.getItem("admin_accessToken")
+        if (!token || !user) return
+        setAuthData("admin", token, user, localStorage.getItem("admin_refreshToken"))
+        window.dispatchEvent(new Event("adminAuthChanged"))
+      } catch {
+        // Offline or signed out: the next request the page makes says so.
+      }
+    }
+    document.addEventListener("visibilitychange", refresh)
+    return () => document.removeEventListener("visibilitychange", refresh)
+  }, [])
+
   // Only reachable before the first check resolves, i.e. on a cold load of the
   // panel. After that status stays "ok" and navigation never returns here.
   if (status === "checking") {

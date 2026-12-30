@@ -288,3 +288,48 @@ export const resolveSubmenuFromRequest = (path = '', method = 'GET', query = {})
     }
     return null;
 };
+
+/** POSTs that change what exists rather than add something new. */
+const EDITING_POSTS = [
+    /\/[a-f0-9]{24}(\/|$)/i, // acts on one record: mark paid, assign rider, refund, approve...
+    /^\/orders\/[^/]+\/[^/]+/,
+    /\/bulk-approve\/?$/,
+    /^\/restaurants\/zone-maintenance\//,
+    /\/run-billing\/?$/,
+    /^\/delivery\/earning-addon-completions\/check\/?$/,
+];
+
+/**
+ * The tick box a request needs. The method alone is not enough: "assign rider"
+ * and "mark paid" are POSTs, so they used to need Create, not Edit, and
+ * bulk delete needed Create, not Delete.
+ */
+export const resolveAdminAction = (method = 'GET', path = '') => {
+    const m = String(method || 'GET').toUpperCase();
+    const p = String(path || '');
+    if (m === 'DELETE') return 'delete';
+    if (m === 'PATCH' || m === 'PUT') return 'edit';
+    if (m !== 'POST') return 'view';
+    if (/\/bulk-delete\/?$/.test(p)) return 'delete';
+    if (/^\/price-rules\/preview\/?$/.test(p)) return 'view';
+    return EDITING_POSTS.some((re) => re.test(p)) ? 'edit' : 'create';
+};
+
+/** Changes made from a few known screens. Anything else: any screen of the section. */
+const SHARED_WRITE_SUBMENUS = [
+    ['/customers', ['customers']],
+    ['/categories', ['categories']],
+    ['/addons', ['addons', 'food-approval']],
+    ['/foods', ['foods', 'food-approval']],
+];
+
+/**
+ * The submenus that share a write no single submenu owns; one of them must
+ * allow it. Without this, a role with Customers switched off could still
+ * change a customer through the API. Null when the section has no submenus.
+ */
+export const resolveSharedWriteSubmenus = (path = '', section = null) => {
+    if (!section || !ADMIN_SUBMENU_KEYS[section]) return null;
+    const known = SHARED_WRITE_SUBMENUS.find(([prefix]) => matchesPrefix(String(path), prefix));
+    return { section, keys: known ? known[1] : [...ADMIN_SUBMENU_KEYS[section]] };
+};

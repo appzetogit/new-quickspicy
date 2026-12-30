@@ -171,7 +171,7 @@ export default function PriceManagement() {
 
   const loadCategories = async () => {
     if (categoriesCache) return categoriesCache
-    const data = dataOf(await adminAPI.getCategories({ limit: 1000 }))
+    const data = dataOf(await adminAPI.getCategories({ limit: 5000 }))
     const list = (Array.isArray(data.categories) ? data.categories : Array.isArray(data) ? data : []).map((c) => ({
       id: idOf(c),
       name: c.name || "Category",

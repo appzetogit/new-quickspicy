@@ -53,7 +53,7 @@ export default function FoodApprovalEditForm({ request, onCancel, onSaved }) {
   useEffect(() => {
     let cancelled = false
     adminAPI
-      .getCategories({ limit: 1000 })
+      .getCategories({ limit: 1000, usableByRestaurantId: restaurantId || undefined })
       .then((res) => {
         const list = res?.data?.data?.categories || []
         if (cancelled || !Array.isArray(list)) return

@@ -1,4 +1,5 @@
 import { prisma } from '../../../config/prisma.js';
+import { mainZoneIdOf } from './zoneHierarchy.js';
 
 /**
  * Which service zone a point falls in.
@@ -41,6 +42,16 @@ export async function findZoneForPoint(latitude, longitude) {
     `;
 
     return rows[0] || null;
+}
+
+/**
+ * Whether a customer at this point is in a restaurant's zone. A small zone
+ * counts as its main zone on both sides: customers order in main zones.
+ */
+export async function pointIsInZone(zoneId, latitude, longitude) {
+    const standing = await findZoneForPoint(latitude, longitude);
+    if (!standing) return false;
+    return (await mainZoneIdOf(standing.id)) === (await mainZoneIdOf(zoneId));
 }
 
 /**

@@ -84,6 +84,25 @@ export const requireAdminSubmenuAccess = (section, submenuKey, action = 'view') 
     }
 };
 
+/**
+ * For a change several submenus share: refused only when every one of them has
+ * an explicit entry that leaves the action out. Like requireAdminSubmenuAccess
+ * it only adds refusals.
+ */
+export const requireAnyAdminSubmenu = (section, submenuKeys = [], action = 'edit') => async (req, res, next) => {
+    try {
+        const admin = await hydrateAdmin(req);
+        if (!admin || admin.isDeleted || admin.isActive === false) {
+            return sendError(res, 403, 'Admin account is inactive');
+        }
+        if (isSuperAdmin(admin) || !submenuKeys.length) return next();
+        if (submenuKeys.some((key) => isSubmenuActionAllowed(admin.permissions, section, key, action))) return next();
+        return sendError(res, 403, 'Forbidden: insufficient permissions');
+    } catch (_error) {
+        return sendError(res, 500, 'Permission check failed');
+    }
+};
+
 export const requireAnyAdminPermission = (rules = []) => async (req, res, next) => {
     try {
         if (!req.user?.userId || req.user?.role !== 'ADMIN') {

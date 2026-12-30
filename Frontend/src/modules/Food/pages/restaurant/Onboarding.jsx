@@ -2962,7 +2962,7 @@ function RestaurantOnboardingForm() {
               placeholder="Optional, e.g. 5"
             />
             <p className="mt-1 text-[11px] text-gray-500">
-              How far you deliver. Leave blank to use the platform default. Up to 50 km.
+              How far you deliver. Leave blank to deliver only inside your zone. Up to 50 km.
             </p>
           </div>
         </div>

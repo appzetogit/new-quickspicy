@@ -15,10 +15,11 @@ const listSchema = z.object({
     search: z.string().optional(),
     zoneId: z.string().optional(),
     restaurantId: z.string().optional(),
+    usableByRestaurantId: z.string().optional(),
     isApproved: booleanQuerySchema.optional(),
     approvalStatus: z.enum(['pending', 'approved', 'rejected']).optional(),
     page: z.coerce.number().int().min(1).optional(),
-    limit: z.coerce.number().int().min(1).max(1000).optional()
+    limit: z.coerce.number().int().min(1).max(5000).optional()
 });
 
 const upsertSchema = z.object({

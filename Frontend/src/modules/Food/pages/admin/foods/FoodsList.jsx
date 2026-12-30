@@ -585,6 +585,7 @@ export default function FoodsList() {
     setShowFoodFormModal(true)
   }
 
+  const formRestaurantId = String(foodForm.restaurantId || "")
   useEffect(() => {
     if (!showFoodFormModal) {
       setCategoryOptions([])
@@ -595,7 +596,9 @@ export default function FoodsList() {
 
     const loadCategoryOptions = async () => {
       try {
-        const res = await adminAPI.getCategories({ limit: 1000 })
+        // Only what this restaurant can use. Asking for every category stopped
+        // at 1,000 of them, so newer restaurants' own were missing here.
+        const res = await adminAPI.getCategories({ limit: 1000, usableByRestaurantId: formRestaurantId || undefined })
         const list = res?.data?.data?.categories || []
         // Only categories a dish can actually go in: enabled and approved.
         // Disabled and rejected ones used to show too, so "Dessert" appeared
@@ -624,7 +627,7 @@ export default function FoodsList() {
     return () => {
       cancelled = true
     }
-  }, [showFoodFormModal])
+  }, [showFoodFormModal, formRestaurantId])
 
   const handleVariantChange = (variantId, field, value) => {
     setFoodForm((prev) => ({

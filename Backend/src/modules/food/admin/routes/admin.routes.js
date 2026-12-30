@@ -39,8 +39,8 @@ import * as profileChangeController from '../controllers/profileChange.controlle
 import { sendError } from '../../../../utils/response.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
-import { requireAdminPermission, requireAnyAdminPermission, requireAdminSubmenuAccess } from '../../../../core/roles/adminPermission.middleware.js';
-import { resolveSubmenuFromRequest } from '../../../../constants/adminPermissionCatalog.js';
+import { requireAdminPermission, requireAnyAdminPermission, requireAdminSubmenuAccess, requireAnyAdminSubmenu } from '../../../../core/roles/adminPermission.middleware.js';
+import { resolveAdminAction, resolveSharedWriteSubmenus, resolveSubmenuFromRequest } from '../../../../constants/adminPermissionCatalog.js';
 import { ADMIN_PERMISSION_SECTIONS } from '../../../../constants/permissions.js';
 import * as driverRegField from '../../delivery/controllers/driverRegistrationField.controller.js';
 import * as cashbackSettings from '../controllers/cashbackSettings.controller.js';
@@ -106,15 +106,15 @@ router.use(async (req, _res, next) => {
     }
 });
 
-// Only the super admin deletes. Before every other rule, so a path no
-// permission section covers is refused too. Clearing one's own alerts is not
-// deleting a record.
+// A sub-admin deletes only where a Delete box covers it: a delete on a path no
+// permission section covers stays with the super admin, unless the route has a
+// check of its own. Clearing one's own alerts is not deleting a record.
+const DELETES_CHECKED_ON_ROUTE = /^\/(alerts\/inbox|cuisines|verticals|cohorts)(\/|$)/;
 router.use((req, res, next) => {
-    const deleting = (req.method === 'DELETE' && !req.path.startsWith('/alerts/inbox'))
-        || (req.method === 'POST' && /\/bulk-delete\/?$/.test(req.path));
     const type = req.adminAccess?.adminType;
-    if (!deleting || !type || type === 'super_admin') return next();
-    return sendError(res, 403, 'Only the super admin can delete');
+    if (!type || type === 'super_admin' || resolveAdminAction(req.method, req.path) !== 'delete') return next();
+    if (DELETES_CHECKED_ON_ROUTE.test(req.path) || resolveSectionFromRequest(req.path, req.method)) return next();
+    return sendError(res, 403, 'Only the super admin can delete this');
 });
 
 const clearPublicMenus = () => Promise.all([
@@ -213,19 +213,10 @@ const resolveSectionFromRequest = (path = '', method = '') => {
     return null;
 };
 
-const resolveActionByMethod = (method = '') => {
-    const normalized = String(method).toUpperCase();
-    if (normalized === 'GET') return 'view';
-    if (normalized === 'POST') return 'create';
-    if (normalized === 'DELETE') return 'delete';
-    if (normalized === 'PATCH' || normalized === 'PUT') return 'edit';
-    return 'view';
-};
-
 router.use((req, res, next) => {
     const section = resolveSectionFromRequest(req.path, req.method);
     if (!section) return next();
-    const action = resolveActionByMethod(req.method);
+    const action = resolveAdminAction(req.method, req.path);
     return requireAdminPermission(section, action)(req, res, next);
 });
 
@@ -235,8 +226,12 @@ router.use((req, res, next) => {
 // submenu and keep the section check only -- see ADMIN_SUBMENU_API_RULES.
 router.use((req, res, next) => {
     const submenu = resolveSubmenuFromRequest(req.path, req.method, req.query);
-    if (!submenu) return next();
-    return requireAdminSubmenuAccess(submenu.section, submenu.key, resolveActionByMethod(req.method))(req, res, next);
+    const action = resolveAdminAction(req.method, req.path);
+    if (submenu) return requireAdminSubmenuAccess(submenu.section, submenu.key, action)(req, res, next);
+    // A change several screens can make: one of them has to allow it.
+    const shared = action === 'view' ? null : resolveSharedWriteSubmenus(req.path, resolveSectionFromRequest(req.path, req.method));
+    if (!shared) return next();
+    return requireAnyAdminSubmenu(shared.section, shared.keys, action)(req, res, next);
 });
 
 router.use('/sub-admins', requireAdminPermission('sub_admin_management', 'view'));

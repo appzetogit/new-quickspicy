@@ -456,7 +456,8 @@ export default function BusinessSetup() {
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
                   How far from a customer restaurants may be shown and ordered from. Blank means no
-                  limit.
+                  limit. A restaurant with its own radius uses that instead, and one without serves only
+                  its zone.
                 </p>
               </div>
 

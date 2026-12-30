@@ -324,14 +324,15 @@ await scenario('CR-9 Dispatch', 'a rider who declines is logged and not asked be
   return `log: ${log.map((l) => l.action).join(', ')}`;
 });
 
-// ================= CR-5 sub-admins cannot delete =================
-await scenario('CR-5 Sub-admin', 'a sub-admin is refused every delete; the super admin is not', async () => {
+// ================= CR-5 sub-admins delete only where ticked =================
+await scenario('CR-5 Sub-admin', 'a sub-admin without the Delete tick is refused; with it, only that section opens', async () => {
   const email = `cr-sub-${Date.now()}@test.local`, password = 'Sub@12345';
   const created = await must(admin.token, 'POST', '/food/admin/sub-admins', { name: 'CR Sub', email, password, phone: String(++phoneSeq) });
   const subId = created?.subAdmin?.id || created?.admin?.id || created?.id;
   const catalog = await call(admin.token, 'GET', '/food/admin/sub-admins/permission-catalog');
-  const modules = (catalog.data?.modules || catalog.data?.catalog || []).map((m) => m.key || m.module || m).filter((k) => typeof k === 'string');
-  const perms = Object.fromEntries((modules.length ? modules : ['offers', 'coupons', 'restaurants']).map((k) => [k, ['view', 'create', 'edit', 'delete']]));
+  const sections = (catalog.data?.sections || []).map((s) => s.key);
+  check(sections.length, 'no permission sections');
+  const perms = Object.fromEntries(sections.map((k) => [k, ['view', 'create', 'edit']]));
   await call(admin.token, 'PATCH', `/food/admin/sub-admins/${subId}/permissions`, { permissions: perms });
   const login = await must(null, 'POST', '/food/auth/admin/login', { email, password });
   const token = login.accessToken || login.tokens?.accessToken || login.token;
@@ -350,8 +351,12 @@ await scenario('CR-5 Sub-admin', 'a sub-admin is refused every delete; the super
     check(r.status === 403, `${m} ${path} -> ${r.status} ${r.message}`);
   }
   check(await prisma.foodOffer.findUnique({ where: { id: vid } }), 'the offer was deleted by a sub-admin');
-  const sup = await call(admin.token, 'DELETE', `/food/admin/offers/${vid}`);
-  check(sup.ok, `super admin delete: ${sup.status} ${sup.message}`);
+  // Tick Delete for promotions only: the coupon goes, the restaurant does not.
+  await must(admin.token, 'PATCH', `/food/admin/sub-admins/${subId}/permissions`, { permissions: { ...perms, promotions_management: ['view', 'delete'] } });
+  const refused = await call(token, 'DELETE', `/food/admin/restaurants/${world.restaurants.BETA.id}`);
+  check(refused.status === 403, `restaurant delete -> ${refused.status}`);
+  const ticked = await call(token, 'DELETE', `/food/admin/offers/${vid}`);
+  check(ticked.ok, `ticked delete: ${ticked.status} ${ticked.message}`);
   return got.join(', ');
 });
 

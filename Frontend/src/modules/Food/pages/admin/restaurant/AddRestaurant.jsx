@@ -1390,9 +1390,9 @@ export default function AddRestaurant() {
             onChange={(e) => setStep2({ ...step2, deliveryRadiusKm: e.target.value })}
             autoComplete="off"
             className="mt-1 bg-white text-sm"
-            placeholder="Blank = platform default"
+            placeholder="Blank = zone only"
           />
-          <p className="mt-1 text-xs text-slate-500">Optional. Customers farther than this cannot order. Up to 50 km.</p>
+          <p className="mt-1 text-xs text-slate-500">Set: every customer within this distance can order, even outside the zone. Blank: only customers inside the zone. Up to 50 km.</p>
         </div>
 
         <div className="space-y-2">

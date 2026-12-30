@@ -2,15 +2,19 @@ import { prisma } from '../../../config/prisma.js';
 import { checkDeliveryRadius, serviceableRadiusKm } from '../orders/services/order-pricing.service.js';
 import { calculateDistanceKm } from './geo.utils.js';
 import { restaurantsNearPoint } from './restaurantQuery.util.js';
-import { findZoneForPoint } from './zone.service.js';
+import { findZoneForPoint, pointIsInZone } from './zone.service.js';
 import { mainZoneIdOf, zoneFamilyIds } from './zoneHierarchy.js';
 
 /**
  * Who may see a restaurant, for every list a customer browses.
  *
- * The rule itself is checkDeliveryRadius -- a restaurant's own radius replaces
- * the platform's, and no radius anywhere means no limit. What lives here is
- * applying it to lists. The feed used to apply it only when the app asked for
+ * The client's rule (30 Dec 2026), the same here and at checkout
+ * (order-pricing.service.js):
+ *  - a restaurant with its own delivery radius: that radius alone decides,
+ *    whatever zone the customer is in;
+ *  - one without: only customers inside its zone, and within the fee bands and
+ *    the platform radius.
+ * What lives here is applying it to lists. The feed used to apply it only when the app asked for
  * "nearest" or sent a radius, and search and the dishes list never did, so a
  * customer browsing normally saw every restaurant in the zone and only met the
  * radius at checkout, on a restaurant they had already chosen.
@@ -21,17 +25,7 @@ const positiveKm = (value) => {
     return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/**
- * The platform radius, and whether any radius is in force at all.
- *
- * `inForce` is true when the platform has a radius or any restaurant has its
- * own. When it is false nothing is filtered, so a platform that has not set one
- * behaves exactly as it did before this existed.
- *
- * `outerBoundKm` is a safe spatial pre-filter: the farthest any restaurant can
- * reach. It only exists when the platform has a radius, because without one a
- * restaurant with no override has no limit to bound by.
- */
+/** The platform radius, and the widest radius any restaurant has of its own. */
 export async function loadRadiusSettings() {
     const [settings, widest] = await Promise.all([
         prisma.foodBusinessSettings.findFirst({ select: { discoveryRadiusKm: true } }),
@@ -44,8 +38,7 @@ export async function loadRadiusSettings() {
     const widestOverrideKm = positiveKm(widest?._max?.deliveryRadiusKm);
     return {
         platformRadiusKm,
-        inForce: platformRadiusKm !== null || widestOverrideKm !== null,
-        outerBoundKm: platformRadiusKm === null ? null : Math.max(platformRadiusKm, widestOverrideKm ?? 0),
+        widestOverrideKm,
     };
 }
 
@@ -88,24 +81,21 @@ async function loadServiceableRadii() {
 const UNCONFIGURED_REACH_KM = 100;
 
 /**
- * The restaurants a customer at lat/lng is shown: those of the customer's own
- * zone that deliver to them.
+ * The restaurants a customer at lat/lng is shown: those with their own
+ * delivery radius that reaches them, and those of the zone they stand in.
  *
  * Neighbouring branches can be 3 km apart (Cumbum and B.Peta), and one kitchen
  * is often registered once per branch, so going by distance alone showed one
  * branch's restaurants, and the same kitchen twice, in the other. The branch a
  * restaurant is assigned to decides, not where its pin is.
  *
- * The customer's zone is zoneForCustomer's, so someone just past a zone's edge
- * still sees the branch that delivers to them. A restaurant in no zone, or a
- * customer in none, goes by distance only.
+ * A customer in no zone sees only restaurants whose own radius reaches them. A
+ * restaurant in no zone has no boundary to check and goes by distance.
  *
- * Within the zone a restaurant is in reach when it is approved, on the map, and within:
- *  - `radiusKm`, when the app passes one -- a customer may narrow the search,
- *    never widen it past what is configured;
- *  - the widest delivery fee band of its zone's fee settings, so everything
- *    listed can actually be priced at checkout;
- *  - its own delivery radius, else the platform's (checkDeliveryRadius).
+ * `radiusKm`, when the app passes one, narrows either kind and never widens it.
+ * A restaurant without its own radius must also be within:
+ *  - the widest delivery fee band of its zone's fee settings;
+ *  - the platform's delivery radius, when one is set.
  *
  * Returns { requiresLocation: true } without a usable point, else
  * { distanceById: Map(id -> km) }.
@@ -118,17 +108,13 @@ export async function restaurantsInReach({ lat, lng, radiusKm, includeOutOfRange
     }
 
     const [serviceable, radius, zone] = await Promise.all([
-        loadServiceableRadii(), loadRadiusSettings(), zoneForCustomer(latitude, longitude),
+        loadServiceableRadii(), loadRadiusSettings(), findZoneForPoint(latitude, longitude),
     ]);
-    const zoneIds = zone ? await zoneFamilyIds(await mainZoneIdOf(zone.id)) : null;
+    const zoneIds = zone ? await zoneFamilyIds(await mainZoneIdOf(zone.id)) : [];
     const asked = positiveKm(radiusKm);
-    const boundKm = Math.min(
-        asked ?? Infinity,
-        serviceable.widestKm ?? Infinity,
-        radius.outerBoundKm ?? Infinity,
-    );
+    const boundKm = Math.min(asked ?? Infinity, farthestReachKm(serviceable, radius));
     const near = await restaurantsNearPoint(
-        latitude, longitude, Number.isFinite(boundKm) ? boundKm : UNCONFIGURED_REACH_KM,
+        latitude, longitude, boundKm,
     );
     const distanceById = new Map();
     const outOfRangeById = new Map();
@@ -136,48 +122,47 @@ export async function restaurantsInReach({ lat, lng, radiusKm, includeOutOfRange
 
     for (const row of near) {
         const { id, distanceInKm } = row;
-        if (zoneIds && row.zoneId && !zoneIds.includes(row.zoneId)) continue;
+        if (zoneBound(row) && !zoneIds.includes(row.zoneId)) continue;
         if (asked !== null && distanceInKm > asked) continue;
-        const bandKm = serviceable.forZone(row.zoneId);
-        if (bandKm !== null && distanceInKm > bandKm) continue;
-        const { withinRadius } = checkDeliveryRadius({
-            distanceKm: distanceInKm,
-            restaurantRadiusKm: row.deliveryRadiusKm,
-            platformRadiusKm: radius.platformRadiusKm,
-        });
-        if (withinRadius) distanceById.set(id, distanceInKm);
+        const limitKm = deliveryLimitKm(row, serviceable, radius);
+        if (limitKm === null || distanceInKm <= limitKm) distanceById.set(id, distanceInKm);
     }
-    if (includeOutOfRange && zoneIds) {
+    if (includeOutOfRange && zoneIds.length) {
         await addZoneOutOfRange({ zoneIds, latitude, longitude, distanceById, outOfRangeById, serviceable, radius });
     }
     return { requiresLocation: false, distanceById, outOfRangeById };
 }
 
+/** Without a radius of its own, a restaurant serves only its zone. */
+const zoneBound = (restaurant) =>
+    Boolean(restaurant?.zoneId) && positiveKm(restaurant?.deliveryRadiusKm) === null;
+
 /**
- * The farthest this restaurant delivers: the tighter of its zone's fee bands
- * and its own radius (else the platform's). Null means no limit.
+ * The farthest this restaurant delivers: its own radius, else the tighter of
+ * its zone's fee bands and the platform's radius. Null means no limit.
  */
 function deliveryLimitKm(restaurant, serviceable, radius) {
-    const bandKm = serviceable.forZone(restaurant?.zoneId || null);
-    const { limitKm } = checkDeliveryRadius({
-        distanceKm: null,
-        restaurantRadiusKm: restaurant?.deliveryRadiusKm,
-        platformRadiusKm: radius.platformRadiusKm,
-    });
-    const limits = [bandKm, limitKm].filter((v) => v !== null && Number.isFinite(Number(v))).map(Number);
+    const own = positiveKm(restaurant?.deliveryRadiusKm);
+    if (own !== null) return own;
+    const limits = [serviceable.forZone(restaurant?.zoneId || null), radius.platformRadiusKm]
+        .filter((v) => v !== null);
     return limits.length ? Math.min(...limits) : null;
+}
+
+/** The farthest any restaurant can reach, for the spatial pre-filter. */
+function farthestReachKm(serviceable, radius) {
+    const shared = Math.min(serviceable.widestKm ?? Infinity, radius.platformRadiusKm ?? Infinity);
+    const farthest = Math.max(shared, radius.widestOverrideKm ?? 0);
+    return Number.isFinite(farthest) ? farthest : UNCONFIGURED_REACH_KM;
 }
 
 /**
  * The zone a customer at this point belongs to: the zone they stand in, else
- * the zone of the nearest restaurant whose delivery radius reaches them.
+ * the zone of the nearest restaurant whose own delivery radius reaches them.
  *
- * The apps show no restaurants at all to a customer in no zone, so someone just
- * past a zone's edge saw nothing while restaurants round the corner delivered
- * to them. The delivery radius decides now, however small the zone is drawn.
- *
- * Only a restaurant with a real limit (its own radius, the platform's or the
- * fee bands) counts: with none set, "reaches" would be true a city away.
+ * The apps show no restaurants at all to a customer in no zone, so a radius
+ * that reaches past the zone's edge has to put that customer in the zone.
+ * Restaurants without a radius of their own never do: they serve their zone only.
  *
  * For customers only. Where a restaurant or a rider belongs is still
  * findZoneForPoint: inside the boundary or not.
@@ -188,15 +173,12 @@ export async function zoneForCustomer(lat, lng) {
     const inside = await findZoneForPoint(lat, lng);
     if (inside) return { ...inside, byRadius: false };
 
-    const [serviceable, radius] = await Promise.all([loadServiceableRadii(), loadRadiusSettings()]);
-    const boundKm = Math.min(serviceable.widestKm ?? Infinity, radius.outerBoundKm ?? Infinity);
+    const { widestOverrideKm } = await loadRadiusSettings();
+    if (widestOverrideKm === null) return null;
     // Nearest first.
-    const near = await restaurantsNearPoint(lat, lng, Number.isFinite(boundKm) ? boundKm : UNCONFIGURED_REACH_KM);
+    const near = await restaurantsNearPoint(lat, lng, widestOverrideKm);
     const zoneIds = [...new Set(near
-        .filter((row) => {
-            const limitKm = deliveryLimitKm(row, serviceable, radius);
-            return row.zoneId && limitKm !== null && row.distanceInKm <= limitKm;
-        })
+        .filter((row) => row.zoneId && row.distanceInKm <= (positiveKm(row.deliveryRadiusKm) ?? -1))
         .map((row) => row.zoneId))];
     if (!zoneIds.length) return null;
 
@@ -207,6 +189,11 @@ export async function zoneForCustomer(lat, lng) {
     const byId = new Map(zones.map((z) => [z.id, z]));
     const zone = zoneIds.map((id) => byId.get(id)).find(Boolean);
     return zone ? { ...zone, byRadius: true } : null;
+}
+
+/** For a restaurant that serves only its zone, to a customer outside it. */
+export function outsideZoneMessage(restaurantName) {
+    return `${restaurantName || 'This restaurant'} delivers only inside its own area, and this address is outside it. Please choose another restaurant or address.`;
 }
 
 /** "You're 7.2 km away; Biryani House delivers within 5 km." */
@@ -260,6 +247,14 @@ export async function deliverabilityAt(restaurant, lat, lng) {
     if (distanceKm === null) return null;
     const [serviceable, radius] = await Promise.all([loadServiceableRadii(), loadRadiusSettings()]);
     const limitKm = deliveryLimitKm(restaurant, serviceable, radius);
+    if (zoneBound(restaurant) && !(await pointIsInZone(restaurant.zoneId, latitude, longitude))) {
+        return {
+            isDeliverable: false,
+            distanceKm,
+            deliveryLimitKm: limitKm,
+            notDeliverableReason: outsideZoneMessage(restaurant.restaurantName),
+        };
+    }
     const isDeliverable = limitKm === null || distanceKm <= limitKm;
     return {
         isDeliverable,
