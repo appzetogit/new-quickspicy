@@ -11,6 +11,9 @@ import { logRiderZoneChange, resolveRiderZones, sameCity } from './adminRiderCoh
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
 import { resolveRiderCohort, logRiderCohortChange, riderAssignmentOf, cohortLabels, saveRider, tellRiderAreaChanged } from './cohort.service.js';
 import { resolveRiderCity } from './adminCity.service.js';
+import { riderInScope } from '../../../../core/roles/adminScope.context.js';
+import { zoneFamilyIds } from '../../shared/zoneHierarchy.js';
+import { pageOf, resolveDayWindow } from './reportDays.js';
 import { riderGpsFreshSince } from '../../shared/riderServiceArea.js';
 import { approvedChangeByRider } from '../../orders/services/changeCredit.service.js';
 import { computeRiderPocket, getRiderSettledPayouts } from '../../delivery/services/deliveryFinance.service.js';
@@ -395,6 +398,8 @@ export async function getRiderActiveOrders() {
             addrCity: true,
             addrLat: true,
             addrLng: true,
+            customerName: true,
+            user: { select: { name: true } },
             restaurant: {
                 select: { restaurantName: true, area: true, formattedAddress: true, latitude: true, longitude: true },
             },
@@ -411,8 +416,9 @@ export async function getRiderActiveOrders() {
             lat: toFiniteNumber(restaurant.latitude),
             lng: toFiniteNumber(restaurant.longitude),
         };
+        const customerName = String(order.customerName || order.user?.name || '').trim();
         const drop = {
-            name: 'Customer',
+            name: customerName || 'Customer',
             area: [order.addrStreet, order.addrCity].filter(Boolean).join(', '),
             lat: toFiniteNumber(order.addrLat),
             lng: toFiniteNumber(order.addrLng),
@@ -424,6 +430,7 @@ export async function getRiderActiveOrders() {
             orderStatus: order.orderStatus,
             accepted: order.dispatchStatus === 'accepted',
             stage: toDrop ? 'to_drop' : 'to_pickup',
+            customerName,
             pickup,
             drop,
             destination: toDrop ? drop : pickup,
@@ -496,22 +503,7 @@ export async function getDeliveryPartnerSessions(id, query = {}) {
 
     const now = Date.now();
     const photos = await dutyPhotosOfSessions(rows.map((row) => row.id));
-    const sessions = rows.map((row) => ({
-        id: row.id,
-        wentOnlineAt: row.wentOnlineAt,
-        wentOfflineAt: row.wentOfflineAt,
-        isOpen: row.wentOfflineAt === null,
-        // An open shift is measured up to now, so the current stretch is not
-        // shown as zero minutes.
-        durationMinutes:
-            row.durationMinutes ??
-            Math.max(0, Math.round((now - new Date(row.wentOnlineAt).getTime()) / 60000)),
-        closedBySystem: row.closedBySystem,
-        // The photo taken when going online, or null.
-        photo: photos.get(row.id) || null,
-        onlineLocation: row.onlineLat != null ? { lat: row.onlineLat, lng: row.onlineLng } : null,
-        offlineLocation: row.offlineLat != null ? { lat: row.offlineLat, lng: row.offlineLng } : null,
-    }));
+    const sessions = rows.map((row) => toDutySession(row, photos, now));
 
     // Totals are over the whole matching range, not the page.
     //
@@ -561,6 +553,131 @@ export async function getDeliveryPartnerSessions(id, query = {}) {
             isCurrentlyOnline: Boolean(latest && !latest.wentOfflineAt),
         },
         pagination: { page, limit, total },
+    };
+}
+
+/** One shift as the Duty Log shows it. */
+const toDutySession = (row, photos, now) => ({
+    id: row.id,
+    wentOnlineAt: row.wentOnlineAt,
+    wentOfflineAt: row.wentOfflineAt,
+    isOpen: row.wentOfflineAt === null,
+    // An open shift is measured up to now, so the current stretch is not
+    // shown as zero minutes.
+    durationMinutes:
+        row.durationMinutes ??
+        Math.max(0, Math.round((now - new Date(row.wentOnlineAt).getTime()) / 60000)),
+    closedBySystem: row.closedBySystem,
+    // The photo taken when going online, or null.
+    photo: photos.get(row.id) || null,
+    onlineLocation: row.onlineLat != null ? { lat: row.onlineLat, lng: row.onlineLng } : null,
+    offlineLocation: row.offlineLat != null ? { lat: row.offlineLat, lng: row.offlineLng } : null,
+});
+
+const DUTY_LOG_DEFAULT_DAYS = 7;
+
+/**
+ * Every rider's shifts, newest first, for the Duty Log screen.
+ *
+ * Days are India days (default: the last 7), and a shift running into the
+ * range counts. A zone or city matches the rider's own zone; a rider with no
+ * zone matches by the city they typed, as everywhere else in the admin. A
+ * city-limited sub-admin only gets their own riders (adminScope.context.js).
+ */
+export async function listDutySessions(query = {}) {
+    const window = resolveDayWindow(query, { defaultDays: DUTY_LOG_DEFAULT_DAYS });
+    const { page, limit, skip } = pageOf(query, { defaultLimit: 50, maxLimit: 200 });
+    for (const key of ['cityId', 'zoneId']) {
+        if (query[key] && !isId(query[key])) throw new ValidationError(`Invalid ${key}`);
+    }
+
+    const rider = [];
+    const search = searchTerm(query.search);
+    if (search) {
+        const contains = { contains: search, mode: 'insensitive' };
+        rider.push({ OR: [{ name: contains }, { phone: contains }] });
+    }
+    if (query.zoneId) {
+        const zone = await prisma.foodZone.findUnique({
+            where: { id: String(query.zoneId) },
+            select: { city: true, cityRef: { select: { name: true } } },
+        });
+        rider.push(riderInScope({
+            zoneIds: zone ? await zoneFamilyIds(query.zoneId) : [],
+            cityNames: [zone?.cityRef?.name || zone?.city].filter(Boolean),
+        }));
+    } else if (query.cityId) {
+        const [city, zones] = await Promise.all([
+            prisma.foodCity.findUnique({ where: { id: String(query.cityId) }, select: { name: true } }),
+            prisma.foodZone.findMany({
+                where: { OR: [{ cityId: String(query.cityId) }, { parentZone: { cityId: String(query.cityId) } }] },
+                select: { id: true },
+            }),
+        ]);
+        rider.push(riderInScope({ zoneIds: zones.map((z) => z.id), cityNames: [city?.name].filter(Boolean) }));
+    }
+
+    const where = {
+        AND: [
+            { wentOnlineAt: { lte: window.lte } },
+            { OR: [{ wentOfflineAt: null }, { wentOfflineAt: { gte: window.gte } }] },
+            ...rider.map((match) => ({ deliveryPartner: match })),
+        ],
+    };
+
+    // Totals cover the whole filter, not the page.
+    const [rows, total, closed, open, riders] = await Promise.all([
+        prisma.foodDeliveryPartnerSession.findMany({
+            where,
+            orderBy: [{ wentOnlineAt: 'desc' }, { id: 'desc' }],
+            skip,
+            take: limit,
+            include: {
+                deliveryPartner: {
+                    select: { id: true, name: true, phone: true, city: true, zone: { select: { name: true, zoneName: true } } },
+                },
+            },
+        }),
+        prisma.foodDeliveryPartnerSession.count({ where }),
+        prisma.foodDeliveryPartnerSession.aggregate({
+            where: { AND: [where, { wentOfflineAt: { not: null } }] },
+            _sum: { durationMinutes: true },
+        }),
+        prisma.foodDeliveryPartnerSession.findMany({
+            where: { AND: [where, { wentOfflineAt: null }] },
+            select: { wentOnlineAt: true },
+        }),
+        prisma.foodDeliveryPartnerSession.groupBy({ by: ['deliveryPartnerId'], where }),
+    ]);
+
+    const now = Date.now();
+    const photos = await dutyPhotosOfSessions(rows.map((row) => row.id));
+    const totalMinutes = open.reduce(
+        (sum, s) => sum + Math.max(0, Math.round((now - new Date(s.wentOnlineAt).getTime()) / 60000)),
+        Number(closed._sum.durationMinutes || 0),
+    );
+
+    return {
+        range: { from: window.fromDay, to: window.toDay, days: window.days },
+        sessions: rows.map((row) => ({
+            ...toDutySession(row, photos, now),
+            rider: {
+                id: row.deliveryPartner.id,
+                name: row.deliveryPartner.name || '',
+                phone: row.deliveryPartner.phone || '',
+                zone: row.deliveryPartner.zone?.zoneName || row.deliveryPartner.zone?.name || '',
+                city: row.deliveryPartner.city || '',
+            },
+        })),
+        summary: {
+            totalSessions: total,
+            riders: riders.length,
+            onlineNow: open.length,
+            totalMinutes,
+            totalHours: Math.floor(totalMinutes / 60),
+            remainderMinutes: totalMinutes % 60,
+        },
+        pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
     };
 }
 

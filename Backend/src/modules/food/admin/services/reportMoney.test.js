@@ -223,7 +223,8 @@ test('EOD report for a zone and day, agreeing with the Transaction report', asyn
 test('restaurant EOD: one row per order, totals agree with the EOD report', async () => {
     const q = { fromDate: DAY, toDate: DAY };
     const mine = { ...q, zoneId, restaurantId };
-    const { summary, orders, restaurants, pagination } = await getRestaurantEodReport(mine);
+    const report = await getRestaurantEodReport(mine);
+    const { summary, orders, restaurants, pagination } = report;
     const eod = (await getEodReport({ ...q, zoneId })).totals;
     assert.deepEqual([summary.totalOrders, summary.deliveredOrders, summary.cancelledOrders], [3, 2, 1]);
     assert.deepEqual(
@@ -248,6 +249,26 @@ test('restaurant EOD: one row per order, totals agree with the EOD report', asyn
         assert.equal((await getRestaurantEodReport(mine)).summary.restaurantPaid, 405);
     } finally {
         await prisma.foodTransaction.update({ where: { orderId: delivered[0].id }, data: { isRestaurantSettled: false } });
+    }
+
+    // Platform fee: cancelled orders add none, and it agrees with the EOD report.
+    assert.equal(summary.platformFee, eod.platformFee);
+    assert.deepEqual([summary.platformFee, delivered[0].platformFee, cancelled.platformFee], [20, 10, 0]);
+
+    // Delivered By, and the delivery agent filter.
+    assert.equal(report.riders.length, 0);
+    assert.equal(delivered[0].deliveredBy, '');
+    const rider = await prisma.foodDeliveryPartner.create({ data: { name: `${tag} Rider`, phone: uniquePhone('8'), status: 'approved' } });
+    try {
+        await prisma.foodTransaction.update({ where: { orderId: delivered[0].id }, data: { deliveryPartnerId: rider.id } });
+        const his = await getRestaurantEodReport({ ...mine, deliveryPartnerId: rider.id });
+        assert.deepEqual([his.orders.length, his.orders[0].deliveredBy, his.summary.totalAmount, his.pagination.total], [1, rider.name, 500, 1]);
+        assert.deepEqual(his.riders.map((r) => r.id), [rider.id]);
+        assert.equal((await getRestaurantEodReport(mine)).summary.totalOrders, 3, 'no filter: every order');
+        await assert.rejects(() => getRestaurantEodReport({ ...mine, deliveryPartnerId: 'x' }), /Invalid deliveryPartnerId/);
+    } finally {
+        await prisma.foodTransaction.update({ where: { orderId: delivered[0].id }, data: { deliveryPartnerId: null } });
+        await prisma.foodDeliveryPartner.delete({ where: { id: rider.id } });
     }
 
     // Pages: the tiles still cover every order.

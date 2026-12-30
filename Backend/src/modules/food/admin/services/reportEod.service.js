@@ -52,7 +52,7 @@ const emptyDay = (day) => ({
 });
 
 /** Same fallback as the Transaction report's platformFee column. */
-const platformFeeOf = (tx) => {
+export const platformFeeOf = (tx) => {
     const recorded = num(tx.platformFee);
     if (recorded) return recorded;
     return Math.max(0, num(tx.total) - num(tx.subtotal) - num(tx.packagingFee)

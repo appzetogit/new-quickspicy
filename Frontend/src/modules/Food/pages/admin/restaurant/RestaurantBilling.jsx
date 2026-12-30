@@ -41,6 +41,8 @@ const badgeClass = (mode) =>
             ? "bg-amber-50 text-amber-700 border-amber-200"
             : "bg-slate-100 text-slate-700 border-slate-200"
 
+const zoneNameOf = (r) => r.zone?.zoneName || r.zone?.name || ""
+
 export default function RestaurantBilling() {
     const [restaurants, setRestaurants] = useState([])
     const [loading, setLoading] = useState(true)
@@ -97,6 +99,7 @@ export default function RestaurantBilling() {
         if (!query) return restaurants
         return restaurants.filter((r) =>
             String(r.restaurantName || r.name || "").toLowerCase().includes(query) ||
+            zoneNameOf(r).toLowerCase().includes(query) ||
             String(r.id || r._id || "").toLowerCase().includes(query),
         )
     }, [restaurants, searchQuery])
@@ -239,6 +242,9 @@ export default function RestaurantBilling() {
                                             Restaurant
                                         </th>
                                         <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
+                                            Zone
+                                        </th>
+                                        <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                                             Current
                                         </th>
                                         <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
@@ -265,6 +271,9 @@ export default function RestaurantBilling() {
                                                     <p className="text-xs text-slate-500">
                                                         {restaurant.area || restaurant.city || ""}
                                                     </p>
+                                                </td>
+                                                <td className="px-6 py-4 text-sm text-slate-700">
+                                                    {zoneNameOf(restaurant) || "No zone"}
                                                 </td>
                                                 <td className="px-6 py-4">
                                                     <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${badgeClass(mode)}`}>

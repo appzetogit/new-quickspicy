@@ -527,48 +527,36 @@ export default function AddRestaurant() {
     return errors
   }
 
+  // Every document is optional: it can be added later from Edit. What is typed
+  // must still be in the right format.
   const validateStep3 = () => {
     const errors = []
-    if (!step3.panNumber?.trim()) errors.push("PAN number is required")
     if (step3.panNumber?.trim() && !PAN_REGEX.test(step3.panNumber.trim())) errors.push("PAN number must be in valid format")
-    if (!step3.nameOnPan?.trim()) errors.push("Name on PAN is required")
     if (step3.nameOnPan?.trim() && (!NAME_REGEX.test(step3.nameOnPan.trim()) || !hasLetters(step3.nameOnPan))) {
       errors.push("Name on PAN must contain characters only")
     }
-    if (!step3.panImage) errors.push("PAN image is required")
     if (step3.aadhaarNumber?.trim() && !/^\d{12}$/.test(step3.aadhaarNumber.trim())) {
       errors.push("Aadhaar number must be 12 digits")
     }
-    if (!step3.fssaiNumber?.trim()) errors.push("FSSAI number is required")
     if (step3.fssaiNumber?.trim() && !FSSAI_REGEX.test(step3.fssaiNumber.trim())) errors.push("FSSAI number must be 14 digits")
-    if (!step3.fssaiExpiry?.trim()) errors.push("FSSAI expiry date is required")
     if (step3.fssaiExpiry?.trim() && step3.fssaiExpiry < getTodayLocalYMD()) errors.push("FSSAI expiry date cannot be in the past")
-    if (!step3.fssaiImage) errors.push("FSSAI image is required")
     if (step3.gstRegistered) {
-      if (!step3.gstNumber?.trim()) errors.push("GST number is required when GST registered")
       if (step3.gstNumber?.trim() && !GST_REGEX.test(step3.gstNumber.trim())) errors.push("GST number must be in valid format")
-      if (!step3.gstLegalName?.trim()) errors.push("GST legal name is required when GST registered")
       if (step3.gstLegalName?.trim() && (!NAME_REGEX.test(step3.gstLegalName.trim()) || !hasLetters(step3.gstLegalName))) {
         errors.push("GST legal name must contain characters only")
       }
-      if (!step3.gstAddress?.trim()) errors.push("GST registered address is required when GST registered")
       if (step3.gstAddress?.trim() && /^\d+$/.test(step3.gstAddress.trim())) {
         errors.push("GST registered address cannot contain only numbers")
       }
-      if (!step3.gstImage) errors.push("GST image is required when GST registered")
     }
-    if (!step3.accountNumber?.trim()) errors.push("Account number is required")
     if (step3.accountNumber?.trim() && !ACCOUNT_NUMBER_REGEX.test(step3.accountNumber.trim())) {
       errors.push("Account number must be 9 to 18 digits")
     }
     if (step3.accountNumber !== step3.confirmAccountNumber) errors.push("Account number and confirmation do not match")
-    if (!step3.ifscCode?.trim()) errors.push("IFSC code is required")
     if (step3.ifscCode?.trim() && !IFSC_REGEX.test(step3.ifscCode.trim())) errors.push("IFSC code must be in valid format")
-    if (!step3.accountHolderName?.trim()) errors.push("Account holder name is required")
     if (step3.accountHolderName?.trim() && (!NAME_REGEX.test(step3.accountHolderName.trim()) || !hasLetters(step3.accountHolderName))) {
       errors.push("Account holder name must contain characters only")
     }
-    if (!step3.accountType?.trim()) errors.push("Account type is required")
     if (step3.accountType?.trim() && !["Saving", "Current"].includes(step3.accountType.trim())) errors.push("Account type must be either Saving or Current")
     return errors
   }
@@ -1428,11 +1416,14 @@ export default function AddRestaurant() {
 
   const renderStep3 = () => (
     <div className="space-y-6">
+      <p className="rounded-md border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+        Documents and bank details are optional. You can leave them blank and add them later from Edit restaurant.
+      </p>
       <section className="bg-white p-4 sm:p-6 rounded-md space-y-4">
         <h2 className="text-lg font-semibold text-black">PAN details</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <Label className="text-xs text-gray-700">PAN number*</Label>
+            <Label className="text-xs text-gray-700">PAN number</Label>
             <Input
               value={step3.panNumber || ""}
               onChange={(e) => setStep3({ ...step3, panNumber: sanitizePan(e.target.value) })}
@@ -1442,7 +1433,7 @@ export default function AddRestaurant() {
             />
           </div>
           <div>
-            <Label className="text-xs text-gray-700">Name on PAN*</Label>
+            <Label className="text-xs text-gray-700">Name on PAN</Label>
             <Input
               value={step3.nameOnPan || ""}
               onChange={(e) => setStep3({ ...step3, nameOnPan: normalizeName(e.target.value) })}
@@ -1451,7 +1442,7 @@ export default function AddRestaurant() {
           </div>
         </div>
         <div>
-          <Label className="text-xs text-gray-700">PAN image*</Label>
+          <Label className="text-xs text-gray-700">PAN image</Label>
           <Input
             type="file"
             accept="image/*"
@@ -1533,9 +1524,9 @@ export default function AddRestaurant() {
         </div>
         {step3.gstRegistered && (
           <div className="space-y-3">
-            <Input value={step3.gstNumber || ""} onChange={(e) => setStep3({ ...step3, gstNumber: sanitizeGst(e.target.value) })} className="bg-white text-sm" placeholder="GST number*" maxLength={15} />
-            <Input value={step3.gstLegalName || ""} onChange={(e) => setStep3({ ...step3, gstLegalName: normalizeName(e.target.value) })} className="bg-white text-sm" placeholder="Legal name*" />
-            <Input value={step3.gstAddress || ""} onChange={(e) => setStep3({ ...step3, gstAddress: e.target.value })} className="bg-white text-sm" placeholder="Registered address*" />
+            <Input value={step3.gstNumber || ""} onChange={(e) => setStep3({ ...step3, gstNumber: sanitizeGst(e.target.value) })} className="bg-white text-sm" placeholder="GST number" maxLength={15} />
+            <Input value={step3.gstLegalName || ""} onChange={(e) => setStep3({ ...step3, gstLegalName: normalizeName(e.target.value) })} className="bg-white text-sm" placeholder="Legal name" />
+            <Input value={step3.gstAddress || ""} onChange={(e) => setStep3({ ...step3, gstAddress: e.target.value })} className="bg-white text-sm" placeholder="Registered address" />
             <Input type="file" accept="image/*" onChange={(e) => setStep3({ ...step3, gstImage: e.target.files?.[0] || null })} className="bg-white text-sm" />
             {step3.gstImage && (
               <div className="flex items-center gap-3">
@@ -1553,11 +1544,11 @@ export default function AddRestaurant() {
         <h2 className="text-lg font-semibold text-black">FSSAI details</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <Label className="text-xs text-gray-700 mb-1 block">FSSAI number*</Label>
-            <Input value={step3.fssaiNumber || ""} onChange={(e) => setStep3({ ...step3, fssaiNumber: sanitizeFssai(e.target.value) })} className="bg-white text-sm" placeholder="FSSAI number*" inputMode="numeric" maxLength={14} />
+            <Label className="text-xs text-gray-700 mb-1 block">FSSAI number</Label>
+            <Input value={step3.fssaiNumber || ""} onChange={(e) => setStep3({ ...step3, fssaiNumber: sanitizeFssai(e.target.value) })} className="bg-white text-sm" placeholder="FSSAI number" inputMode="numeric" maxLength={14} />
           </div>
           <div>
-            <Label className="text-xs text-gray-700 mb-1 block">FSSAI expiry date*</Label>
+            <Label className="text-xs text-gray-700 mb-1 block">FSSAI expiry date</Label>
             <Input
               type="date"
               value={step3.fssaiExpiry || ""}
@@ -1582,18 +1573,18 @@ export default function AddRestaurant() {
       <section className="bg-white p-4 sm:p-6 rounded-md space-y-4">
         <h2 className="text-lg font-semibold text-black">Bank account details</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input value={step3.accountNumber || ""} onChange={(e) => setStep3({ ...step3, accountNumber: sanitizeDigits(e.target.value).slice(0, 18) })} className="bg-white text-sm" placeholder="Account number*" inputMode="numeric" maxLength={18} />
-          <Input value={step3.confirmAccountNumber || ""} onChange={(e) => setStep3({ ...step3, confirmAccountNumber: sanitizeDigits(e.target.value).slice(0, 18) })} className="bg-white text-sm" placeholder="Re-enter account number*" inputMode="numeric" maxLength={18} />
+          <Input value={step3.accountNumber || ""} onChange={(e) => setStep3({ ...step3, accountNumber: sanitizeDigits(e.target.value).slice(0, 18) })} className="bg-white text-sm" placeholder="Account number" inputMode="numeric" maxLength={18} />
+          <Input value={step3.confirmAccountNumber || ""} onChange={(e) => setStep3({ ...step3, confirmAccountNumber: sanitizeDigits(e.target.value).slice(0, 18) })} className="bg-white text-sm" placeholder="Re-enter account number" inputMode="numeric" maxLength={18} />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input value={step3.ifscCode || ""} onChange={(e) => setStep3({ ...step3, ifscCode: sanitizeIfsc(e.target.value) })} className="bg-white text-sm" placeholder="IFSC code*" maxLength={11} />
+          <Input value={step3.ifscCode || ""} onChange={(e) => setStep3({ ...step3, ifscCode: sanitizeIfsc(e.target.value) })} className="bg-white text-sm" placeholder="IFSC code" maxLength={11} />
           <select value={step3.accountType || ""} onChange={(e) => setStep3({ ...step3, accountType: e.target.value })} className="bg-white text-sm border border-input rounded-md h-10 px-3">
             <option value="">Select account type</option>
             <option value="Saving">Saving</option>
             <option value="Current">Current</option>
           </select>
         </div>
-        <Input value={step3.accountHolderName || ""} onChange={(e) => setStep3({ ...step3, accountHolderName: normalizeName(e.target.value) })} className="bg-white text-sm" placeholder="Account holder name*" />
+        <Input value={step3.accountHolderName || ""} onChange={(e) => setStep3({ ...step3, accountHolderName: normalizeName(e.target.value) })} className="bg-white text-sm" placeholder="Account holder name" />
       </section>
     </div>
   )

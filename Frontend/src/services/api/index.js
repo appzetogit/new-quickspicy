@@ -1582,6 +1582,9 @@ export const adminAPI = {
   /** A rider's going-online photo, as a file: it has no public link. */
   getRiderDutyPhoto: (photoId) =>
     apiClient.get(`/food/admin/delivery/duty-photos/${String(photoId)}`, { contextModule: "admin", responseType: "blob" }),
+  /** Every rider's shifts: { sessions, summary, pagination }. params: from, to, search, cityId, zoneId, page, limit */
+  getDutySessions: (params = {}) =>
+    apiClient.get("/food/admin/delivery/sessions", { params, contextModule: "admin" }),
   getDeliveryPartnerSessions: (id, params = {}) =>
     apiClient.get(`/food/admin/delivery/${String(id)}/sessions`, {
       params: { limit: 50, ...params },

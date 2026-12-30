@@ -745,6 +745,8 @@ router.get('/delivery/active-orders', adminController.getRiderActiveOrders);
 router.post('/delivery/partners', upload.any(), createDeliveryPartnerByAdmin);
 router.post('/delivery-partners', upload.any(), createDeliveryPartnerByAdmin);
 router.get('/delivery/duty-photos/:photoId', requireAdminPermission('delivery_management', 'view'), adminController.getRiderDutyPhoto);
+// Duty Log, every rider. Before /delivery/:id, or "sessions" is read as a rider id.
+router.get('/delivery/sessions', requireAdminPermission('delivery_management', 'view'), adminController.listDutySessions);
 router.get('/delivery/:id/sessions', adminController.getDeliveryPartnerSessions);
 router.get('/delivery/:id', adminController.getDeliveryPartnerById);
 router.patch('/delivery/:id/approve', adminController.approveDeliveryPartner);

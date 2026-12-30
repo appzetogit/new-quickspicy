@@ -95,6 +95,16 @@ test('restaurant money and tickets follow the restaurant\'s zone', () => {
     assert.equal(createAllowed('FoodTransaction', { restaurantId: 'r1' }, INDORE), true);
 });
 
+test('with no cities, riders without a zone stay hidden', () => {
+    assert.deepEqual(applyAdminScope('FoodDeliveryPartner', 'findMany', {}, NOTHING).where, { OR: [{ zoneId: { in: [] } }] });
+});
+
+test('a rider\'s shifts follow the rider\'s zone', () => {
+    const { where } = applyAdminScope('FoodDeliveryPartnerSession', 'findMany', {}, INDORE);
+    assert.deepEqual(where.deliveryPartner.OR[0], { zoneId: { in: ['z1', 'z2'] } });
+    assert.equal(createAllowed('FoodDeliveryPartnerSession', { deliveryPartnerId: 'd1' }, INDORE), true);
+});
+
 test('creating outside the cities is refused', () => {
     assert.equal(createAllowed('FoodZone', { cityId: 'c-indore' }, INDORE), true);
     assert.equal(createAllowed('FoodZone', { cityId: 'c-vapi' }, INDORE), false);

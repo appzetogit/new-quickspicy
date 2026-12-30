@@ -28,10 +28,12 @@ const COLUMNS = [
   { key: "branch", label: "Branch" },
   { key: "items", label: "Items" },
   { key: "status", label: "Status" },
+  { key: "deliveredBy", label: "Delivered By" },
   { key: "restaurantAmount", label: "Restaurant Amount", money: true },
   { key: "restaurantPaid", label: "Restaurant Paid Amount", money: true },
   { key: "riderAmount", label: "DA Amount", money: true },
   { key: "commission", label: "QS Commission", money: true },
+  { key: "platformFee", label: "Platform Fee", money: true },
   { key: "orderAmount", label: "Total Order Amount", money: true },
 ]
 
@@ -44,12 +46,15 @@ const RESTAURANT_COLUMNS = [
   { key: "restaurantPaid", label: "Restaurant Paid Amount", money: true },
   { key: "riderAmount", label: "DA Amount", money: true },
   { key: "commission", label: "QS Commission", money: true },
+  { key: "platformFee", label: "Platform Fee", money: true },
   { key: "totalAmount", label: "Total Amount", money: true },
 ]
 
 const text = (row, col) => {
   if (col.money) return plain(row[col.key])
   if (col.key === "date") return formatDay(row.date)
+  // An order an admin closed with no rider on it.
+  if (col.key === "deliveredBy") return row.deliveredBy || "-"
   if (col.key === "status" && row.cancelledBy) return `Cancelled by ${row.cancelledBy}`
   return String(row[col.key] ?? "")
 }
@@ -61,6 +66,7 @@ const totalRow = (s) => ({
   restaurantPaid: s.restaurantPaid,
   riderAmount: s.riderAmount,
   commission: s.commission,
+  platformFee: s.platformFee,
   orderAmount: s.totalAmount,
 })
 const totalText = (s, col) => (col.money ? plain(totalRow(s)[col.key]) : totalRow(s)[col.key] || "")
@@ -156,15 +162,15 @@ function OrderDetail({ order }) {
   )
 }
 
-const NO_SUMMARY = { totalOrders: 0, deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0 }
-const NO_DATA = { summary: NO_SUMMARY, orders: [], restaurants: [], pagination: { page: 1, total: 0, totalPages: 1 } }
+const NO_SUMMARY = { totalOrders: 0, deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0, platformFee: 0 }
+const NO_DATA = { summary: NO_SUMMARY, orders: [], restaurants: [], riders: [], pagination: { page: 1, total: 0, totalPages: 1 } }
 const field = "w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
 
 export default function RestaurantEodReport() {
   const [cities, setCities] = useState([])
   const [zones, setZones] = useState([])
   const [restaurants, setRestaurants] = useState([])
-  const [filters, setFilters] = useState({ cityId: "", zoneId: "", restaurantId: "", fromDate: istToday(), toDate: istToday() })
+  const [filters, setFilters] = useState({ cityId: "", zoneId: "", restaurantId: "", deliveryPartnerId: "", fromDate: istToday(), toDate: istToday() })
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(50)
   const [report, setReport] = useState(NO_DATA)
@@ -216,12 +222,15 @@ export default function RestaurantEodReport() {
     return () => { stale = true }
   }, [params, page, limit, filters.fromDate, filters.toDate])
 
-  const { summary, orders, pagination } = report
+  const { summary, orders, pagination, riders } = report
+  // The picked rider stays in the list even when the dates no longer include them.
+  const [pickedRider, setPickedRider] = useState(null)
+  const riderOptions = pickedRider && filters.deliveryPartnerId && !riders.some((r) => r.id === pickedRider.id) ? [pickedRider, ...riders] : riders
   const tiles = [
     { label: "Total orders", value: Number(summary.totalOrders).toLocaleString("en-IN"), sub: `${summary.deliveredOrders} delivered + ${summary.cancelledOrders} cancelled` },
     { label: "Total amount", value: money(summary.totalAmount), sub: `Delivered orders. Cancelled: ${money(summary.cancelledAmount)}` },
     { label: "Restaurant amount", value: money(summary.restaurantAmount), sub: `Paid ${money(summary.restaurantPaid)}` },
-    { label: "QS commission", value: money(summary.commission), sub: `DA amount ${money(summary.riderAmount)}` },
+    { label: "QS commission", value: money(summary.commission), sub: `DA amount ${money(summary.riderAmount)}. Platform fee ${money(summary.platformFee)}` },
   ]
 
   const nameOf = (list, id, fallback) => {
@@ -248,6 +257,7 @@ export default function RestaurantEodReport() {
         nameOf(cities, filters.cityId, "All cities"),
         nameOf(zones, filters.zoneId, "All branches"),
         nameOf(restaurants, filters.restaurantId, "All restaurants"),
+        filters.deliveryPartnerId ? `Delivery agent: ${pickedRider?.name || "Unnamed"}` : "All delivery agents",
       ].join("  |  ")
       const fileName = `restaurant_eod_${filters.fromDate}_${filters.toDate}`
       if (format === "pdf") {
@@ -274,7 +284,7 @@ export default function RestaurantEodReport() {
         </div>
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="bg-white rounded-lg border border-slate-200 p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <label className="text-xs font-semibold text-slate-600">
           City
           <select className={field} value={filters.cityId} onChange={(e) => change({ cityId: e.target.value, zoneId: "", restaurantId: "" })}>
@@ -294,6 +304,20 @@ export default function RestaurantEodReport() {
           <select className={field} value={filters.restaurantId} onChange={(e) => change({ restaurantId: e.target.value })}>
             <option value="">All restaurants</option>
             {pickable.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-slate-600">
+          Delivery agent
+          <select
+            className={field}
+            value={filters.deliveryPartnerId}
+            onChange={(e) => {
+              setPickedRider(riderOptions.find((r) => r.id === e.target.value) || null)
+              change({ deliveryPartnerId: e.target.value })
+            }}
+          >
+            <option value="">All delivery agents</option>
+            {riderOptions.map((r) => <option key={r.id} value={r.id}>{r.name || "Unnamed"} · {r.phone}</option>)}
           </select>
         </label>
         <label className="text-xs font-semibold text-slate-600">
@@ -360,7 +384,7 @@ export default function RestaurantEodReport() {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs" style={{ minWidth: "1200px" }}>
+          <table className="w-full text-xs" style={{ minWidth: "1360px" }}>
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>
                 {COLUMNS.map((c) => <th key={c.key} className={`px-2 py-2 font-bold text-slate-700 ${c.money ? "text-right" : "text-left"}`}>{c.label}</th>)}

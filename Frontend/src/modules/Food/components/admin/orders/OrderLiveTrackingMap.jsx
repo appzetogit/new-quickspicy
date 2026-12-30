@@ -168,7 +168,12 @@ export default function OrderLiveTrackingMap({ order, orderId }) {
         mapRef.current = new google.maps.Map(containerRef.current, {
           center: { lat: 20.5937, lng: 78.9629 },
           zoom: 5,
-          mapTypeControl: false,
+          mapTypeControl: true,
+          // Map or Satellite (with place names).
+          mapTypeControlOptions: {
+            style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR,
+            mapTypeIds: [google.maps.MapTypeId.ROADMAP, google.maps.MapTypeId.SATELLITE, google.maps.MapTypeId.HYBRID],
+          },
           streetViewControl: false,
           fullscreenControl: true,
           gestureHandling: "cooperative",

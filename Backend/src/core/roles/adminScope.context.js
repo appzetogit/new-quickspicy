@@ -43,12 +43,16 @@ const cityFilters = (names) => names.flatMap((name) => [
  * zone listed every rider of the whole city, and a rider whose typed city was
  * spelt differently vanished from every zone.
  */
-const riderInScope = (s) => ({
-    OR: [
-        { zoneId: inZones(s) },
-        { zoneId: null, OR: cityFilters(s.cityNames) },
-    ],
-});
+export const riderInScope = (s) => {
+    const cities = cityFilters(s.cityNames);
+    return {
+        OR: [
+            { zoneId: inZones(s) },
+            // With no city to match, an empty OR here let every rider with no zone in.
+            ...(cities.length ? [{ zoneId: null, OR: cities }] : []),
+        ],
+    };
+};
 
 /** Models whose rows belong to exactly one zone. Rows with no zone are hidden. */
 const ZONED = {
@@ -95,10 +99,12 @@ const ZONED = {
     // a zone on Delivery Withdrawal still listed every rider in every zone.
     foodDeliveryWithdrawal: (s) => ({ deliveryPartner: riderInScope(s) }),
     foodDeliveryCashDeposit: (s) => ({ deliveryPartner: riderInScope(s) }),
+    // A rider's shifts (Duty Log) follow the rider too.
+    foodDeliveryPartnerSession: (s) => ({ deliveryPartner: riderInScope(s) }),
 };
 
 /** Scoped on reads only: these rows are raised by the rider, never by an admin. */
-const RIDER_OWNED = new Set(['foodDeliveryWithdrawal', 'foodDeliveryCashDeposit']);
+const RIDER_OWNED = new Set(['foodDeliveryWithdrawal', 'foodDeliveryCashDeposit', 'foodDeliveryPartnerSession']);
 
 /**
  * Rows that carry no zone of their own but belong to a restaurant. Creating

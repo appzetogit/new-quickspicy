@@ -313,7 +313,12 @@ export default function DeliveryLiveTracking() {
         mapRef.current = new google.maps.Map(mapContainerRef.current, {
           center: DEFAULT_CENTER,
           zoom: 5,
-          mapTypeControl: false,
+          mapTypeControl: true,
+          // Map or Satellite (with place names).
+          mapTypeControlOptions: {
+            style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR,
+            mapTypeIds: [google.maps.MapTypeId.ROADMAP, google.maps.MapTypeId.SATELLITE, google.maps.MapTypeId.HYBRID],
+          },
           streetViewControl: false,
           fullscreenControl: true,
           gestureHandling: "greedy",
@@ -460,6 +465,7 @@ export default function DeliveryLiveTracking() {
           <div style="font-size:12px;color:${statusMeta.color};font-weight:700;">${statusMeta.label}</div>
           ${activeOrder ? `
             <div style="font-size:12px;color:#0f172a;margin-top:6px;">Order ${escapeHtml(activeOrder.orderNumber)}</div>
+            ${activeOrder.customerName ? `<div style="font-size:12px;color:#0f172a;margin-top:2px;">Customer: ${escapeHtml(activeOrder.customerName)}</div>` : ""}
             <div style="font-size:12px;color:#475569;margin-top:2px;">${escapeHtml(describeDestination(activeOrder))}</div>
           ` : ""}
         </div>
@@ -754,6 +760,9 @@ export default function DeliveryLiveTracking() {
                 {deliveryman.activeOrder && (
                   <div className="mt-2 rounded-lg bg-slate-50 px-2.5 py-2 text-xs">
                     <p className="font-semibold text-slate-800">Order {deliveryman.activeOrder.orderNumber}</p>
+                    {deliveryman.activeOrder.customerName && (
+                      <p className="mt-0.5 text-slate-700">Customer: {deliveryman.activeOrder.customerName}</p>
+                    )}
                     <p className="mt-0.5 flex items-start gap-1 text-slate-600">
                       <Navigation className="mt-0.5 h-3 w-3 shrink-0" />
                       <span>{describeDestination(deliveryman.activeOrder)}</span>
@@ -792,6 +801,9 @@ export default function DeliveryLiveTracking() {
                       ? `${RIDER_STATUS[selectedDeliveryman.status].label} · Order ${selectedDeliveryman.activeOrder.orderNumber}`
                       : selectedDeliveryman.isOnline ? "Vacant" : "Selected partner is offline"}
                   </p>
+                  {selectedDeliveryman.activeOrder?.customerName && (
+                    <p className="text-xs text-slate-700">Customer: {selectedDeliveryman.activeOrder.customerName}</p>
+                  )}
                   {selectedDeliveryman.activeOrder && (
                     <p className="text-xs text-slate-500">{describeDestination(selectedDeliveryman.activeOrder)}</p>
                   )}

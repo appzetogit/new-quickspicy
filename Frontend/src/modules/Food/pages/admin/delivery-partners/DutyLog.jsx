@@ -1,20 +1,21 @@
-import { useState, useEffect, useCallback, useMemo } from "react"
-import { Clock, Loader2, Radio, AlertTriangle, Search } from "lucide-react"
+import { useState, useEffect, useMemo } from "react"
+import { Clock, Loader2, Radio, AlertTriangle, Search, ChevronLeft, ChevronRight } from "lucide-react"
 import { adminAPI } from "@food/api"
 import DutyPhotoButton from "@food/components/admin/DutyPhotoButton"
 import { toDayInput } from "@food/utils/dayInput"
 
 /**
- * When each rider went online and offline, on a screen of its own.
- *
- * The same data also appears inside the delivery partner dialog, but finding it
- * there means knowing which rider you want first. This is the other way round:
- * pick a rider, pick a range, read the shifts.
+ * When each rider went online and offline: every rider's shifts, newest first,
+ * narrowed by name, dates, city and zone. One rider's shifts are also in the
+ * delivery partner dialog.
  */
+
+const PAGE_SIZE = 50
 
 const fmt = (value) =>
   value
-    ? new Date(value).toLocaleString(undefined, {
+    ? new Date(value).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
         day: "2-digit",
         month: "short",
         hour: "2-digit",
@@ -29,87 +30,70 @@ const fmtDuration = (minutes) => {
   return hours ? `${hours}h ${mins}m` : `${mins}m`
 }
 
-const iso = (date) => toDayInput(date)
+const idOf = (x) => String(x?._id || x?.id || "")
+const dataOf = (res) => res?.data?.data ?? {}
 
-/** Last 30 days, which is the range a duty question is usually about. */
+/** The last 7 days, in India. */
 const defaultRange = () => {
-  const to = new Date()
-  const from = new Date()
-  from.setDate(from.getDate() - 30)
-  return { from: iso(from), to: iso(to) }
+  const now = Date.now()
+  return { from: toDayInput(new Date(now - 6 * 86400000)), to: toDayInput(new Date(now)) }
 }
 
-export default function DutyLog() {
-  const [partners, setPartners] = useState([])
-  const [partnersLoading, setPartnersLoading] = useState(true)
-  const [partnerId, setPartnerId] = useState("")
-  const [range, setRange] = useState(defaultRange)
-  const [search, setSearch] = useState("")
+const NO_DATA = { sessions: [], summary: null, pagination: { page: 1, total: 0, totalPages: 1 } }
+const FIELD = "w-full text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
 
-  const [sessions, setSessions] = useState([])
-  const [summary, setSummary] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [failed, setFailed] = useState(false)
+export default function DutyLog() {
+  const [cities, setCities] = useState([])
+  const [zones, setZones] = useState([])
+  const [filters, setFilters] = useState(() => ({ ...defaultRange(), cityId: "", zoneId: "", search: "" }))
+  const [typed, setTyped] = useState("")
+  const [page, setPage] = useState(1)
+  const [data, setData] = useState(NO_DATA)
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState("")
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const res = await adminAPI.getDeliveryPartners({ limit: 500, page: 1 })
-        const payload = res?.data?.data ?? {}
-        const rows = payload.deliveryPartners || payload.items || payload.data || []
-        const list = Array.isArray(rows) ? rows : []
-        setPartners(list)
-        // Preselect, so the page shows something rather than an empty prompt.
-        if (list.length) setPartnerId(String(list[0].id || list[0]._id))
-      } catch (error) {
-        setPartners([])
-      } finally {
-        setPartnersLoading(false)
-      }
-    }
-    load()
+    adminAPI.getCities().then((res) => setCities(dataOf(res).cities || [])).catch(() => setCities([]))
+    adminAPI.getZones().then((res) => setZones(dataOf(res).zones || [])).catch(() => setZones([]))
   }, [])
 
-  const load = useCallback(async () => {
-    if (!partnerId) return
-    setLoading(true)
-    setFailed(false)
-    try {
-      // End pushed to the last moment of the day, or the final day's shifts
-      // fall outside the range.
-      const res = await adminAPI.getDeliveryPartnerSessions(partnerId, {
-        from: `${range.from}T00:00:00.000Z`,
-        to: `${range.to}T23:59:59.999Z`,
-        limit: 200,
-      })
-      const data = res?.data?.data ?? {}
-      setSessions(Array.isArray(data.sessions) ? data.sessions : [])
-      setSummary(data.summary || null)
-    } catch (error) {
-      // Say so rather than showing an empty log, which reads as "never online".
-      setFailed(true)
-      setSessions([])
-      setSummary(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [partnerId, range])
+  const change = (patch) => {
+    setPage(1)
+    setFilters((prev) => ({ ...prev, ...patch }))
+  }
+
+  // Search once typing pauses, not on every letter.
+  useEffect(() => {
+    const search = typed.trim()
+    if (search === filters.search) return undefined
+    const timer = setTimeout(() => change({ search }), 350)
+    return () => clearTimeout(timer)
+  }, [typed, filters.search])
 
   useEffect(() => {
-    load()
-  }, [load])
+    if (!filters.from || !filters.to) return undefined
+    let stale = false
+    setLoading(true)
+    setFailed("")
+    const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value))
+    adminAPI.getDutySessions({ ...params, page, limit: PAGE_SIZE })
+      .then((res) => { if (!stale) setData({ ...NO_DATA, ...dataOf(res) }) })
+      .catch((error) => {
+        if (stale) return
+        // Say so rather than showing an empty log, which reads as "never online".
+        setFailed(error?.response?.data?.message || "Could not load the duty log.")
+        setData(NO_DATA)
+      })
+      .finally(() => { if (!stale) setLoading(false) })
+    return () => { stale = true }
+  }, [filters, page])
 
-  const visiblePartners = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    if (!query) return partners
-    return partners.filter(
-      (p) =>
-        String(p.name || "").toLowerCase().includes(query) ||
-        String(p.phone || "").toLowerCase().includes(query),
-    )
-  }, [partners, search])
+  const cityZones = useMemo(
+    () => zones.filter((z) => !filters.cityId || String(z.cityId || idOf(z.cityRef)) === filters.cityId),
+    [zones, filters.cityId],
+  )
 
-  const selected = partners.find((p) => String(p.id || p._id) === String(partnerId))
+  const { sessions, summary, pagination } = data
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">
@@ -123,162 +107,154 @@ export default function DutyLog() {
           </div>
           <p className="text-sm text-slate-600">
             When each delivery partner went online and offline, and how long they were on
-            shift.
+            shift. All delivery partners are shown; use the filters to narrow the list.
           </p>
 
-          <div className="mt-5 pt-5 border-t border-slate-200 flex flex-wrap items-end gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                Delivery Partner
-              </label>
-              <select
-                value={partnerId}
-                disabled={partnersLoading}
-                onChange={(e) => setPartnerId(e.target.value)}
-                className="text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400 disabled:opacity-60 min-w-[240px]"
-              >
-                {partnersLoading && <option>Loading…</option>}
-                {!partnersLoading && visiblePartners.length === 0 && (
-                  <option value="">No delivery partners</option>
-                )}
-                {visiblePartners.map((p) => (
-                  <option key={p.id || p._id} value={p.id || p._id}>
-                    {p.name || "Unnamed"} · {p.phone || "no phone"}
-                  </option>
-                ))}
+          <div className="mt-5 pt-5 border-t border-slate-200 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <Field label="Delivery partner">
+              <span className="relative block">
+                <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Name or phone"
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  className={`${FIELD} pl-9`}
+                />
+              </span>
+            </Field>
+            <Field label="City">
+              <select className={FIELD} value={filters.cityId} onChange={(e) => change({ cityId: e.target.value, zoneId: "" })}>
+                <option value="">All cities</option>
+                {cities.map((c) => <option key={idOf(c)} value={idOf(c)}>{c.name}</option>)}
               </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                From
-              </label>
-              <input
-                type="date"
-                value={range.from}
-                onChange={(e) => setRange({ ...range, from: e.target.value })}
-                className="text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                To
-              </label>
-              <input
-                type="date"
-                value={range.to}
-                onChange={(e) => setRange({ ...range, to: e.target.value })}
-                className="text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white"
-              />
-            </div>
-
-            <div className="relative">
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                Filter the list
-              </label>
-              <input
-                type="text"
-                placeholder="Name or phone"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
-              />
-              <Search className="absolute left-3 bottom-2.5 w-4 h-4 text-slate-400" />
-            </div>
+            </Field>
+            <Field label="Zone">
+              <select className={FIELD} value={filters.zoneId} onChange={(e) => change({ zoneId: e.target.value })}>
+                <option value="">All zones</option>
+                {cityZones.map((z) => <option key={idOf(z)} value={idOf(z)}>{z.zoneName || z.name}</option>)}
+              </select>
+            </Field>
+            <Field label="From">
+              <input type="date" className={FIELD} value={filters.from} max={filters.to || undefined} onChange={(e) => change({ from: e.target.value })} />
+            </Field>
+            <Field label="To">
+              <input type="date" className={FIELD} value={filters.to} min={filters.from || undefined} onChange={(e) => change({ to: e.target.value })} />
+            </Field>
           </div>
         </div>
 
         {summary && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Stat label="Shifts in range" value={summary.totalSessions ?? 0} />
-            <Stat
-              label="Time online"
-              value={`${summary.totalHours ?? 0}h ${summary.remainderMinutes ?? 0}m`}
-              emphasis
-            />
-            <Stat label="Last went online" value={fmt(summary.lastOnlineAt)} />
-            <Stat
-              label="Last went offline"
-              value={summary.isCurrentlyOnline ? "Still online" : fmt(summary.lastOfflineAt)}
-              highlight={summary.isCurrentlyOnline}
-            />
+            <Stat label="Delivery partners" value={summary.riders ?? 0} />
+            <Stat label="Time online" value={`${summary.totalHours ?? 0}h ${summary.remainderMinutes ?? 0}m`} emphasis />
+            <Stat label="Still online" value={summary.onlineNow ?? 0} highlight={summary.onlineNow > 0} />
           </div>
         )}
 
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          {selected && (
-            <h2 className="text-lg font-bold text-slate-900 mb-4">
-              {selected.name || "Delivery Partner"}{" "}
-              <span className="text-sm font-normal text-slate-500">{selected.phone}</span>
-            </h2>
-          )}
-
-          {loading ? (
+          {loading && !sessions.length ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
             </div>
           ) : failed ? (
             <p className="flex items-center gap-2 py-8 text-sm text-amber-700">
               <AlertTriangle className="w-4 h-4" />
-              Could not load the duty log.
-            </p>
-          ) : !partnerId ? (
-            <p className="py-8 text-center text-sm text-slate-500">
-              Choose a delivery partner to see their shifts.
+              {failed}
             </p>
           ) : sessions.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-500">
-              No shifts in this range. Shift tracking records from the day a rider first
+              No shifts for these filters. Shift tracking records from the day a rider first
               goes online; there is no history from before it was switched on.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-slate-200">
-              <table className="w-full">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <Th>Went online</Th>
-                    <Th>Went offline</Th>
-                    <Th>Photo</Th>
-                    <Th align="right">Duration</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {sessions.map((session) => (
-                    <tr key={session.id} className="text-sm hover:bg-slate-50">
-                      <td className="px-4 py-3 text-slate-900 whitespace-nowrap">
-                        {fmt(session.wentOnlineAt)}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        {session.isOpen ? (
-                          <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
-                            <Radio className="w-3.5 h-3.5" />
-                            Still online
-                          </span>
-                        ) : (
-                          <span className="text-slate-700">{fmt(session.wentOfflineAt)}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap"><DutyPhotoButton photo={session.photo} /></td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <span className="text-slate-900">
-                          {fmtDuration(session.durationMinutes)}
-                        </span>
-                        {session.closedBySystem && (
-                          // The rider never went offline -- app killed, phone died.
-                          // Flagged so these are not read as real worked hours.
-                          <span
-                            title="The app stopped without going offline; this shift was closed automatically."
-                            className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200"
-                          >
-                            auto
-                          </span>
-                        )}
-                      </td>
+            <>
+              <div className={`overflow-x-auto rounded-lg border border-slate-200 ${loading ? "opacity-60" : ""}`}>
+                <table className="w-full">
+                  <thead className="bg-slate-50">
+                    <tr>
+                      <Th>Delivery partner</Th>
+                      <Th>Zone</Th>
+                      <Th>Went online</Th>
+                      <Th>Went offline</Th>
+                      <Th>Photo</Th>
+                      <Th align="right">Duration</Th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sessions.map((session) => (
+                      <tr key={session.id} className="text-sm hover:bg-slate-50">
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            title="Show only this delivery partner"
+                            onClick={() => setTyped(session.rider.phone || session.rider.name)}
+                            className="text-left font-medium text-blue-700 hover:underline"
+                          >
+                            {session.rider.name || "Unnamed"}
+                          </button>
+                          <p className="text-xs text-slate-500">{session.rider.phone}</p>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          {session.rider.zone || (session.rider.city ? `${session.rider.city} (no zone)` : "No zone")}
+                        </td>
+                        <td className="px-4 py-3 text-slate-900 whitespace-nowrap">{fmt(session.wentOnlineAt)}</td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {session.isOpen ? (
+                            <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+                              <Radio className="w-3.5 h-3.5" />
+                              Still online
+                            </span>
+                          ) : (
+                            <span className="text-slate-700">{fmt(session.wentOfflineAt)}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <DutyPhotoButton photo={session.photo} />
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <span className="font-semibold text-slate-900">{fmtDuration(session.durationMinutes)}</span>
+                          {session.closedBySystem && (
+                            // The rider never went offline -- app killed, phone died.
+                            // Flagged so these are not read as real worked hours.
+                            <span
+                              title="The app stopped without going offline; this shift was closed automatically."
+                              className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200"
+                            >
+                              auto
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {pagination.totalPages > 1 && (
+                <div className="mt-4 flex items-center justify-end gap-3 text-sm text-slate-600">
+                  <button
+                    type="button"
+                    aria-label="Previous page"
+                    disabled={page <= 1 || loading}
+                    onClick={() => setPage(page - 1)}
+                    className="p-1.5 rounded-lg border border-slate-300 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  Page {pagination.page} of {pagination.totalPages}
+                  <button
+                    type="button"
+                    aria-label="Next page"
+                    disabled={page >= pagination.totalPages || loading}
+                    onClick={() => setPage(page + 1)}
+                    className="p-1.5 rounded-lg border border-slate-300 disabled:opacity-40"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -287,6 +263,13 @@ export default function DutyLog() {
 }
 
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" }
+
+const Field = ({ label, children }) => (
+  <label className="block">
+    <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">{label}</span>
+    {children}
+  </label>
+)
 
 const Th = ({ children, align = "left" }) => (
   <th

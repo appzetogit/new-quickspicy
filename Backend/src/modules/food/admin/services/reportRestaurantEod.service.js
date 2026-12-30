@@ -4,7 +4,7 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
 import { createdAtIn, fromPaise, istDayOf, num, pageOf, resolveDayWindow, resolveZoneFilter, toPaise } from './reportDays.js';
-import { CANCELLED_STATUSES, EOD_MAX_DAYS, branchOf } from './reportEod.service.js';
+import { CANCELLED_STATUSES, EOD_MAX_DAYS, branchOf, platformFeeOf } from './reportEod.service.js';
 
 /**
  * Restaurant end-of-day report (client's CR-6): every delivered and cancelled
@@ -17,8 +17,8 @@ import { CANCELLED_STATUSES, EOD_MAX_DAYS, branchOf } from './reportEod.service.
  * Sheet / Payout Statements) -- what was recorded, never assumed.
  */
 
-const EMPTY = { deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0 };
-const MONEY = ['totalAmount', 'cancelledAmount', 'restaurantAmount', 'restaurantPaid', 'riderAmount', 'commission'];
+const EMPTY = { deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0, platformFee: 0 };
+const MONEY = ['totalAmount', 'cancelledAmount', 'restaurantAmount', 'restaurantPaid', 'riderAmount', 'commission', 'platformFee'];
 
 /** One order's amounts, in paise. */
 const moneyOf = (tx) => {
@@ -33,6 +33,7 @@ const moneyOf = (tx) => {
         restaurantPaid: tx.isRestaurantSettled ? share : 0,
         riderAmount: toPaise(tx.riderShare),
         commission: toPaise(tx.commissionAmount),
+        platformFee: toPaise(platformFeeOf(tx)),
     };
 };
 
@@ -48,7 +49,7 @@ export async function getRestaurantEodReport(query = {}) {
     const window = resolveDayWindow(query, { defaultDays: 1, maxDays: EOD_MAX_DAYS });
     const { page, limit, skip } = pageOf(query, { defaultLimit: 50, maxLimit: 1000 });
     const zoneId = await resolveZoneFilter(query);
-    for (const key of ['cityId', 'restaurantId']) {
+    for (const key of ['cityId', 'restaurantId', 'deliveryPartnerId']) {
         if (query[key] && !isId(query[key])) throw new ValidationError(`Invalid ${key}`);
     }
 
@@ -69,15 +70,20 @@ export async function getRestaurantEodReport(query = {}) {
         });
         and.push(inZones({ in: zones.map((z) => z.id) }));
     }
+    // The riders to pick from: everyone on an order of the other filters.
+    const anyRider = { AND: [...and] };
+    if (query.deliveryPartnerId) and.push({ deliveryPartnerId: String(query.deliveryPartnerId) });
     const where = { AND: and };
 
     // Totals cover every matching order, whatever page is shown.
-    const [all, rows, zonesById] = await Promise.all([
+    const [all, rows, zonesById, riderRows] = await Promise.all([
         prisma.foodTransaction.findMany({
             where,
             select: {
                 restaurantId: true, total: true, totalCustomerPaid: true, restaurantShare: true,
                 isRestaurantSettled: true, riderShare: true, commissionAmount: true,
+                // What platformFeeOf reads.
+                platformFee: true, subtotal: true, packagingFee: true, deliveryFee: true, tax: true, discount: true,
                 order: { select: { orderStatus: true } },
             },
         }),
@@ -103,6 +109,11 @@ export async function getRestaurantEodReport(query = {}) {
             },
         }),
         loadZoneTree(),
+        prisma.foodTransaction.findMany({
+            where: { AND: [anyRider, { deliveryPartnerId: { not: null } }] },
+            distinct: ['deliveryPartnerId'],
+            select: { deliveryPartner: { select: { id: true, name: true, phone: true } } },
+        }),
     ]);
 
     const totals = { ...EMPTY };
@@ -127,6 +138,8 @@ export async function getRestaurantEodReport(query = {}) {
             branch: branchOf({ restaurant: names.get(id) }, zonesById).zoneName,
             ...inRupees(sum),
         })).sort((a, b) => a.restaurantName.localeCompare(b.restaurantName)),
+        riders: riderRows.map((r) => r.deliveryPartner).filter(Boolean)
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
         orders: rows.map((tx, i) => {
             const m = inRupees(moneyOf(tx));
             const delivered = tx.order.orderStatus === 'delivered';
@@ -146,6 +159,9 @@ export async function getRestaurantEodReport(query = {}) {
                 restaurantPaid: m.restaurantPaid,
                 riderAmount: m.riderAmount,
                 commission: m.commission,
+                platformFee: m.platformFee,
+                // Blank when an admin closed the order with no rider on it.
+                deliveredBy: delivered ? tx.deliveryPartner?.name || '' : '',
                 orderAmount: delivered ? m.totalAmount : m.cancelledAmount,
                 // What the row opens to.
                 detail: {
@@ -162,7 +178,7 @@ export async function getRestaurantEodReport(query = {}) {
                     itemTotal: num(tx.subtotal),
                     packagingFee: num(tx.packagingFee),
                     deliveryFee: num(tx.deliveryFee),
-                    platformFee: num(tx.platformFee),
+                    platformFee: platformFeeOf(tx),
                     gst: num(tx.taxAmount) || num(tx.tax),
                     discount: num(tx.discount),
                     offers: offersOnOrder(tx),
