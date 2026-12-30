@@ -7,6 +7,7 @@ import { Label } from "@food/components/ui/label"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { ArrowLeft, Loader2, Trash2, Upload } from "lucide-react"
 import RestaurantVideos from "@food/components/admin/restaurant/RestaurantVideos"
+import RestaurantMustTry from "@food/components/admin/restaurant/RestaurantMustTry"
 import RestaurantOpeningHours from "@food/components/admin/restaurant/RestaurantOpeningHours"
 import RestaurantBusinessEditor from "@food/components/admin/restaurant/RestaurantBusinessEditor"
 import CuisinePicker from "@food/components/admin/restaurant/CuisinePicker"
@@ -872,6 +873,8 @@ export default function EditRestaurant() {
 
               <RestaurantVideos restaurantId={restaurantId} />
             </section>
+
+            <RestaurantMustTry restaurantId={restaurantId} />
 
             <RestaurantOpeningHours restaurantId={restaurantId} />
 
