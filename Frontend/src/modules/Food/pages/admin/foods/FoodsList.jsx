@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@food/components/ui/pop
 import { getFoodDisplayOtherPrice, getFoodDisplayPrice, getFoodVariants } from "@food/utils/foodVariants"
 import { canCurrentAdminAction } from "@food/utils/adminRbac"
 import ImageCropDialog from "@food/components/admin/ImageCropDialog"
+import AddCategoryInline from "@food/components/admin/AddCategoryInline"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -1521,6 +1522,26 @@ export default function FoodsList() {
                       {categoryOptions.length === 0 && (
                         <div className="px-3 py-2 text-sm text-slate-500">No categories found</div>
                       )}
+                    </div>
+                    <div className="mt-1 border-t border-slate-100">
+                      <AddCategoryInline
+                        restaurantId={formRestaurantId}
+                        suggestedName={categorySearch}
+                        onCreated={(category) => {
+                          setCategoryOptions((prev) => [
+                            ...prev,
+                            {
+                              id: String(category.id),
+                              name: category.name,
+                              restaurantId: formRestaurantId,
+                              foodTypeScope: category.foodTypeScope || "Both",
+                            },
+                          ])
+                          setFoodForm((prev) => ({ ...prev, categoryId: String(category.id), categoryName: category.name }))
+                          setCategorySearch("")
+                          setCategoryPopoverOpen(false)
+                        }}
+                      />
                     </div>
                   </PopoverContent>
                 </Popover>

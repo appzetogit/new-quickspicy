@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Loader2, Plus, Trash2, Upload, X } from "lucide-
 import { toast } from "sonner"
 import { adminAPI, uploadAPI } from "@food/api"
 import { FOOD_TYPE_OPTIONS, normalizeFoodType } from "@food/utils/foodType"
+import AddCategoryInline from "@food/components/admin/AddCategoryInline"
 
 /**
  * Edit a restaurant's pending dish from the approval dialog, before deciding.
@@ -213,6 +214,17 @@ export default function FoodApprovalEditForm({ request, onCancel, onSaved }) {
               </option>
             ))}
           </select>
+          <AddCategoryInline
+            restaurantId={restaurantId}
+            onCreated={(category) => {
+              setCategories((prev) => [
+                ...prev,
+                { id: String(category.id), name: category.name, scope: category.foodTypeScope || "Both" },
+              ])
+              setCategoryId(String(category.id))
+              setCategoryName(category.name)
+            }}
+          />
         </div>
         <div>
           <label className={labelClass}>Food type</label>

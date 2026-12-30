@@ -105,11 +105,22 @@ export async function getCategories(query = {}) {
 export async function createCategory(body = {}) {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) throw new ValidationError('Category name is required');
-    await assertCategoryNameFree(name);
 
-    let zoneId = null;
+    // Added from a restaurant's dish form: its own category, not everyone's.
+    const restaurantId = String(body.restaurantId || '').trim() || null;
+    if (restaurantId && !isId(restaurantId)) throw new ValidationError('Invalid restaurantId');
+    const restaurant = restaurantId
+        ? await prisma.foodRestaurant.findFirst({
+            where: { id: restaurantId },
+            select: { id: true, zoneId: true, pureVegRestaurant: true },
+        })
+        : null;
+    if (restaurantId && !restaurant) throw new ValidationError('Restaurant not found');
+    await assertCategoryNameFree(name, { restaurantId });
+
+    let zoneId = restaurant?.zoneId || null;
     const rawZone = String(body.zoneId || '').trim();
-    if (rawZone && rawZone !== 'global') {
+    if (!restaurant && rawZone && rawZone !== 'global') {
         if (!isId(rawZone)) throw new ValidationError('Invalid zoneId');
         zoneId = rawZone;
     }
@@ -119,18 +130,20 @@ export async function createCategory(body = {}) {
             name,
             image: typeof body.image === 'string' ? body.image.trim() : '',
             type: typeof body.type === 'string' ? body.type.trim() : '',
-            foodTypeScope: foodTypeScopeColumn(normalizeCategoryFoodTypeScope(body.foodTypeScope, 'Both')),
+            foodTypeScope: restaurant?.pureVegRestaurant
+                ? 'Veg'
+                : foodTypeScopeColumn(normalizeCategoryFoodTypeScope(body.foodTypeScope, 'Both')),
             zoneId,
             isActive: body.isActive !== false,
             sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 0,
-            // An admin creating a category is the approval; it is global and
-            // usable immediately.
+            // An admin creating a category is the approval; it is usable
+            // immediately, by every restaurant unless made for one.
             approvalStatus: 'approved',
             isApproved: true,
             approvedAt: new Date(),
             rejectionReason: '',
-            restaurantId: null,
-            createdByRestaurantId: null,
+            restaurantId,
+            createdByRestaurantId: restaurantId,
         },
     });
 }

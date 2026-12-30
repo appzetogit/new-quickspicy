@@ -99,6 +99,7 @@ test('the admin API does exactly what is ticked', async () => {
         assert.equal(await throughRouter(method, path, {}, 'super_admin'), 'next');
     };
     await expectOnly('POST', '/foods', 'create');
+    await expectOnly('POST', '/categories', 'create');
     await expectOnly('POST', '/foods/bulk-upload', 'create');
     await expectOnly('PATCH', `/foods/${ID}`, 'edit');
     await expectOnly('POST', '/foods/bulk-approve', 'edit');
