@@ -38,7 +38,7 @@ export const getUserFavorites = async (userId) => {
                 select: {
                     id: true, restaurantName: true, profileImage: true, coverImage: true,
                     coverImages: true, cuisines: true, rating: true, totalRatings: true,
-                    area: true, city: true, latitude: true, longitude: true, offer: true,
+                    area: true, city: true, latitude: true, longitude: true,
                     estimatedDeliveryTimeMinutes: true, isAcceptingOrders: true,
                 },
             })

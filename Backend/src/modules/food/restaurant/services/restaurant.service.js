@@ -1882,7 +1882,7 @@ const PUBLIC_CARD_SELECT = {
     id: true, restaurantName: true, nameSlug: true, area: true, city: true, cuisines: true,
     profileImage: true, coverImages: true, menuImages: true,
     estimatedDeliveryTime: true, estimatedDeliveryTimeMinutes: true,
-    offer: true, featuredDish: true, featuredPrice: true,
+    featuredDish: true, featuredPrice: true,
     highlightBadge: true, highlightBadges: true, freeDeliveryAbove: true,
     rating: true, totalRatings: true, isAcceptingOrders: true, status: true,
     pureVegRestaurant: true, createdAt: true,
@@ -2057,8 +2057,6 @@ export const listApprovedRestaurants = async (query = {}) => {
 
             AND.push({
                 OR: [
-                    // A restaurant's own banner text counts as an offer, as before.
-                    { offer: { not: null, notIn: [''] } },
                     ...(eligibleIds.length ? [{ id: { in: eligibleIds } }] : []),
                     ...(offerZoneIds.length ? [{ zoneId: { in: offerZoneIds } }] : []),
                     ...(offerCityIds.length ? [{ zone: { cityId: { in: offerCityIds } } }] : []),
@@ -2237,7 +2235,7 @@ const PUBLIC_RESTAURANT_SELECT = {
     profileImage: true, coverImage: true, coverImages: true,
     galleryImages: true, menuImages: true, videos: true,
     cuisines: true, pureVegRestaurant: true, rating: true, totalRatings: true,
-    featuredDish: true, featuredPrice: true, offer: true, highlightBadge: true,
+    featuredDish: true, featuredPrice: true, highlightBadge: true,
     highlightBadges: true,
     menuSections: true,
 

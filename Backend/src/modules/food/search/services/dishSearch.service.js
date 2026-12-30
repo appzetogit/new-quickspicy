@@ -265,7 +265,7 @@ const nameRelevance = (name, needle) => {
 /** Columns the restaurant cards need, plus the address columns toRestaurant() rebuilds `location` from. */
 const LISTING_SELECT = {
     id: true, restaurantName: true, nameSlug: true, cuisines: true, profileImage: true, coverImages: true,
-    estimatedDeliveryTime: true, estimatedDeliveryTimeMinutes: true, offer: true, featuredDish: true,
+    estimatedDeliveryTime: true, estimatedDeliveryTimeMinutes: true, featuredDish: true,
     featuredPrice: true, rating: true, totalRatings: true, isAcceptingOrders: true, status: true,
     pureVegRestaurant: true, zoneId: true, area: true, city: true, latitude: true, longitude: true,
     formattedAddress: true, addressLine1: true, addressLine2: true, state: true, pincode: true, landmark: true,

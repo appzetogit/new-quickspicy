@@ -16,7 +16,7 @@ const RESTAURANT_SEARCH_SELECT = {
     id: true, restaurantName: true, restaurantNameNormalized: true,
     cuisines: true, profileImage: true, coverImages: true,
     estimatedDeliveryTime: true, estimatedDeliveryTimeMinutes: true,
-    offer: true, featuredDish: true, featuredPrice: true,
+    featuredDish: true, featuredPrice: true,
     rating: true, totalRatings: true, isAcceptingOrders: true,
     status: true, pureVegRestaurant: true, createdAt: true,
     zoneId: true, area: true, city: true,

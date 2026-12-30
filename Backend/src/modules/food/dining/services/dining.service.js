@@ -431,7 +431,7 @@ export async function listDiningRestaurantsPublic(query = {}) {
             ...RESTAURANT_FIELDS,
             restaurantNameNormalized: true, cuisines: true,
             estimatedDeliveryTime: true, estimatedDeliveryTimeMinutes: true,
-            featuredDish: true, featuredPrice: true, offer: true,
+            featuredDish: true, featuredPrice: true,
             openingTime: true, closingTime: true, openDays: true,
             isAcceptingOrders: true,
         },
