@@ -146,6 +146,7 @@ function OrderDetail({ order }) {
           ? <p key={o.code}>Free delivery ({o.code}): {money(o.deliveryDiscount)} waived</p>
           : line(`Discount (${o.code})`, o.discount, "-"))}
         {!d.offers?.length && d.discount > 0 && line("Discount", d.discount, "-")}
+        {d.roundOff > 0 && line("Round off", d.roundOff, "-")}
         <div className="border-t border-slate-200 pt-1 font-bold">{line("Total", order.orderAmount)}</div>
         {d.refunded > 0 && line("Refunded", d.refunded)}
       </div>

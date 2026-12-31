@@ -225,6 +225,7 @@ const buildEffectiveCartPricing = ({
     const serverTax = Number(pricing.tax)
     const serverDiscount = Number(pricing.discount)
     const serverTotal = Number(pricing.total)
+    const serverRoundOff = Number(pricing.roundOff) || 0
     const quickDeliveryFee =
       deliveryMode === "quick"
         ? Number(pricing.quickDeliveryFee) || getConfiguredQuickDeliveryFee(feeSettings)
@@ -242,9 +243,10 @@ const buildEffectiveCartPricing = ({
       quickDeliveryFee,
       discount: Number.isFinite(serverDiscount) ? serverDiscount : 0,
       total: serverTotal,
+      roundOff: serverRoundOff,
       savings: Number.isFinite(Number(pricing.savings))
         ? Number(pricing.savings)
-        : Math.max(0, subtotal + (Number(pricing.packagingFee) || 0) + (Number.isFinite(serverDeliveryFee) ? serverDeliveryFee : 0) + (Number.isFinite(serverDeliveryFeeGst) ? serverDeliveryFeeGst : 0) + (Number.isFinite(serverPlatformFee) ? serverPlatformFee : 0) + (Number.isFinite(serverTax) ? serverTax : 0) - serverTotal),
+        : Math.max(0, subtotal + (Number(pricing.packagingFee) || 0) + (Number.isFinite(serverDeliveryFee) ? serverDeliveryFee : 0) + (Number.isFinite(serverDeliveryFeeGst) ? serverDeliveryFeeGst : 0) + (Number.isFinite(serverPlatformFee) ? serverPlatformFee : 0) + (Number.isFinite(serverTax) ? serverTax : 0) - serverRoundOff - serverTotal),
       couponCode: pricing?.couponCode || pricing?.appliedCoupon?.code || appliedCoupon?.code || "",
       deliveryFeeBreakdown: pricing?.deliveryFeeBreakdown || null,
       appliedCoupon: pricing?.appliedCoupon || appliedCoupon || null,
@@ -267,8 +269,11 @@ const buildEffectiveCartPricing = ({
   // The restaurant's flat packing charge per order (no GST on it, as on the server).
   const fallbackPackaging = subtotal > 0 ? Math.max(0, Number(restaurantData?.packagingCharge) || 0) : 0
   const totalBeforeDiscount = subtotal + fallbackPackaging + deliveryFee + deliveryFeeGst + platformFee + gstCharges
-  const total = Math.max(0, subtotal + fallbackPackaging + deliveryFee + deliveryFeeGst + platformFee + gstCharges - discount)
-  const savings = Math.max(0, totalBeforeDiscount - total)
+  // Whole rupees, rounded down, as the server does it.
+  const exactPaise = Math.max(0, Math.round((totalBeforeDiscount - discount) * 100))
+  const roundOff = exactPaise >= 100 ? (exactPaise % 100) / 100 : 0
+  const total = Math.round(exactPaise - roundOff * 100) / 100
+  const savings = Math.max(0, totalBeforeDiscount - roundOff - total)
 
   return {
     subtotal,
@@ -280,6 +285,7 @@ const buildEffectiveCartPricing = ({
     quickDeliveryFee,
     discount,
     total,
+    roundOff,
     savings,
     couponCode: appliedCoupon?.code || "",
     deliveryFeeBreakdown: null,
@@ -3375,6 +3381,12 @@ export default function Cart() {
                       <span className="text-gray-600 dark:text-gray-400 border-b border-dotted border-gray-300">Government Taxes</span>
                       <span className="text-gray-800 dark:text-gray-200 font-medium">{RUPEE_SYMBOL}{gstCharges.toFixed(2)}</span>
                     </div>
+                    {effectivePricing.roundOff > 0 && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-gray-600 dark:text-gray-400 border-b border-dotted border-gray-300">Round off</span>
+                        <span className="text-gray-800 dark:text-gray-200 font-medium">-{RUPEE_SYMBOL}{effectivePricing.roundOff.toFixed(2)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-base font-bold pt-3 mt-1 border-t border-gray-100 dark:border-gray-800 text-gray-900 dark:text-white">
                       <span>To Pay</span>
                       <span>{RUPEE_SYMBOL}{total.toFixed(2)}</span>

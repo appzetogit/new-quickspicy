@@ -1,3 +1,4 @@
+import { roundDownTotal } from '../../orders/roundOff.js';
 import { dayRange } from '../../../../utils/timezone.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
@@ -92,10 +93,9 @@ const normalizePricingSnapshot = (pricing = null) => {
     const discount = Math.min(subtotal, toNonNegativeNumber(pricing.discount, 0));
     const deliveryMode = pricing.deliveryMode === 'quick' ? 'quick' : 'basic';
     const quickDeliveryFee = toNonNegativeNumber(pricing.quickDeliveryFee, 0);
-    const total = toNonNegativeNumber(
-        pricing.total,
-        Math.max(0, subtotal + packagingFee + deliveryFee + deliveryFeeGst + platformFee + tax - discount),
-    );
+    const worked = roundDownTotal(subtotal + packagingFee + deliveryFee + deliveryFeeGst + platformFee + tax - discount);
+    const total = toNonNegativeNumber(pricing.total, worked.total);
+    const roundOff = pricing.total === undefined ? worked.roundOff : toNonNegativeNumber(pricing.roundOff, 0);
     const savings = toNonNegativeNumber(pricing.savings, 0);
 
     return {
@@ -108,6 +108,7 @@ const normalizePricingSnapshot = (pricing = null) => {
         quickDeliveryFee,
         deliveryMode,
         discount,
+        roundOff,
         total,
         savings,
         couponCode: String(pricing.couponCode || pricing.appliedCoupon?.code || '').trim(),
@@ -173,7 +174,9 @@ async function enrichStoredCartPricing(cart, storedPricing) {
             storedPricing.packagingFee,
             toNonNegativeNumber(recalc.packagingFee, 0),
         );
-        const total = Math.max(0, subtotal + packagingFee + recalcDelivery + recalcDeliveryGst + platformFee + tax - discount);
+        const { total, roundOff } = roundDownTotal(
+            subtotal + packagingFee + recalcDelivery + recalcDeliveryGst + platformFee + tax - discount,
+        );
 
         return {
             ...storedPricing,
@@ -181,6 +184,7 @@ async function enrichStoredCartPricing(cart, storedPricing) {
             deliveryFeeGst: recalcDeliveryGst,
             deliveryFeeBreakdown: recalc.deliveryFeeBreakdown || storedPricing.deliveryFeeBreakdown || null,
             packagingFee,
+            roundOff,
             total,
         };
     } catch {

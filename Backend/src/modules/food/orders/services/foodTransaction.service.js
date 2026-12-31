@@ -67,7 +67,9 @@ export async function createInitialTransaction(order) {
     platformFee + deliveryFee + deliveryFeeGst + restaurantCommission + priceMarkupAmount
     // Net of the tip: it goes from the customer to the rider, so it is neither
     // our income nor our cost.
-    - (riderShare - tipAmount);
+    - (riderShare - tipAmount)
+    // The paise left off the bill (orders/roundOff.js) come out of our share.
+    - (Number(order.roundOff) || 0);
   let adminDiscountShare = 0;
   let restaurantDiscountShare = 0;
   let discountAdminBearPercentage = 0;

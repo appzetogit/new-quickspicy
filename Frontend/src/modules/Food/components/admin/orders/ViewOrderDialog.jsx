@@ -752,6 +752,12 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                   <span className="font-medium text-slate-900">₹{order.vatTax.toFixed(2)}</span>
                 </div>
               )}
+              {Number(orderPricing.roundOff) > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-600">Round off</span>
+                  <span className="font-medium text-slate-900">-₹{Number(orderPricing.roundOff).toFixed(2)}</span>
+                </div>
+              )}
               <div className="pt-2 border-t border-slate-200">
                 <div className="flex justify-between items-start gap-3">
                   <span className="text-base font-semibold text-slate-700 shrink-0">Total Amount</span>

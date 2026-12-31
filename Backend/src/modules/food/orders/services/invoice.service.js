@@ -63,6 +63,8 @@ const chargeLines = (o) => {
     const quick = money(o.quickDeliveryFee);
     push('Platform fee', o.platformFee, quick > 0 ? { note: `includes ₹${quick} express delivery charge` } : {});
 
+    push('Round off', -money(o.roundOff));
+
     return lines;
 };
 
@@ -221,7 +223,7 @@ const ORDER_SELECT = {
     createdAt: true, deliveredAt: true,
     subtotal: true, discount: true, couponCode: true, appliedOffers: true, packagingFee: true,
     tax: true, gstRate: true, deliveryFee: true, deliveryFeeGst: true, platformFee: true,
-    quickDeliveryFee: true, tipAmount: true, total: true,
+    quickDeliveryFee: true, tipAmount: true, roundOff: true, total: true,
     paymentMethod: true, paymentStatus: true, refundStatus: true, refundAmount: true,
     customerName: true, customerPhone: true, isForSomeoneElse: true, recipientName: true,
     addrName: true, addrFullName: true, addrPhone: true, addrStreet: true,

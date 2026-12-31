@@ -982,6 +982,7 @@ export async function createOrder(userId, rawDto, { loginSession = null } = {}) 
         : null,
       appliedOffers: pricingResult.pricing?.appliedOffers?.length ? pricingResult.pricing.appliedOffers : undefined,
       total: Number(pricingResult.pricing?.total) || 0,
+      roundOff: Number(pricingResult.pricing?.roundOff) || 0,
       currency: String(pricingResult.pricing?.currency || "INR"),
       distanceKm: Number.isFinite(Number(pricingResult.pricing?.distanceKm))
         ? Number(pricingResult.pricing.distanceKm)
@@ -1097,6 +1098,7 @@ export async function createOrder(userId, rawDto, { loginSession = null } = {}) 
       (Number.isFinite(normalizedPricing.deliveryFee) ? normalizedPricing.deliveryFee : 0) +
       (Number.isFinite(normalizedPricing.deliveryFeeGst) ? normalizedPricing.deliveryFeeGst : 0) +
       (Number.isFinite(normalizedPricing.platformFee) ? normalizedPricing.platformFee : 0) -
+      normalizedPricing.roundOff -
       // Net of the tip: it was never platform income, so subtracting it with the
       // rest of the earning would read as the platform losing money per tip.
       (riderEarning - tipAmount);

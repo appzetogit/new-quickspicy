@@ -1,3 +1,4 @@
+import { roundDownTotal } from '../roundOff.js';
 import { restaurantGstRate } from '../../restaurant/restaurantGst.js';
 import { assertOrderingNotPaused } from '../../admin/services/businessSettings.service.js';
 import { assertFssaiValidForOrdering } from '../../restaurant/services/fssaiExpiry.service.js';
@@ -982,11 +983,13 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
     },
   };
 
-  const pricing = applyDeliveryModePricing(
+  const exactPricing = applyDeliveryModePricing(
     basePricing,
     dto.deliveryMode,
     Number(feeSettings.quickDeliveryFee) || 0,
   );
+  // Last, once every charge is in: what the customer pays is whole rupees.
+  const pricing = { ...exactPricing, ...roundDownTotal(exactPricing.total) };
 
   const priceChanges = (Array.isArray(dto.items) ? dto.items : [])
     .map((rawItem, index) => {

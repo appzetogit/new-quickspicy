@@ -140,6 +140,7 @@ export function toOrder(row) {
             couponCode: row.couponCode,
             // Each offer's own part (at most two); [] when there is none.
             appliedOffers: offersOnOrder(row),
+            roundOff: money(row.roundOff),
             total: money(row.total),
             currency: row.currency,
             distanceKm: num(row.distanceKm),
@@ -298,6 +299,7 @@ export function toFoodTransaction(row) {
             couponCode: row.couponCode,
             // Each offer's own part (at most two); [] when there is none.
             appliedOffers: offersOnOrder(row),
+            roundOff: money(row.roundOff),
             total: money(row.total),
             currency: row.currency
         },
@@ -392,7 +394,7 @@ export function fromOrder(input = {}) {
     if (pricing) {
         for (const key of ['subtotal', 'tax', 'gstRate', 'packagingFee', 'deliveryFee', 'deliveryFeeGst',
                            'platformFee', 'quickDeliveryFee', 'deliveryMode', 'restaurantCommission',
-                           'discount', 'couponCode', 'appliedOffers', 'total', 'currency', 'distanceKm',
+                           'discount', 'couponCode', 'appliedOffers', 'roundOff', 'total', 'currency', 'distanceKm',
                            'roadDistanceKm', 'roadDurationMins']) {
             set(key, pricing[key]);
         }

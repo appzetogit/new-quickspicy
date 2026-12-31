@@ -930,6 +930,12 @@ Order again from this restaurant in the ${companyName} app.`
                         <span className="text-gray-800 dark:text-gray-200 font-medium">{"\u20B9"}{order.tax.toFixed(2)}</span>
                       </div>
                     )}
+                    {order.pricing?.roundOff > 0 && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-gray-600 dark:text-gray-400">Round off</span>
+                        <span className="text-gray-800 dark:text-gray-200 font-medium">-{"\u20B9"}{Number(order.pricing.roundOff).toFixed(2)}</span>
+                      </div>
+                    )}
                     {order.pricing?.appliedOffers?.map((offer) => (
                       <div key={offer.code} className="flex justify-between text-xs">
                         <span className="text-green-600 dark:text-green-400">{offer.deliveryDiscount > 0 ? "Free delivery" : "Discount"} ({offer.code})</span>

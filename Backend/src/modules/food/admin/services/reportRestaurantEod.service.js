@@ -102,7 +102,7 @@ export async function getRestaurantEodReport(query = {}) {
                 order: {
                     select: {
                         id: true, order_id: true, orderStatus: true, zoneId: true, customerName: true,
-                        paymentMethod: true, refundAmount: true, deliveredAt: true,
+                        paymentMethod: true, refundAmount: true, roundOff: true, deliveredAt: true,
                         items: { select: { name: true, variantName: true, quantity: true, price: true } },
                     },
                 },
@@ -182,6 +182,7 @@ export async function getRestaurantEodReport(query = {}) {
                     gst: num(tx.taxAmount) || num(tx.tax),
                     discount: num(tx.discount),
                     offers: offersOnOrder(tx),
+                    roundOff: num(tx.order.roundOff),
                     refunded: num(tx.order.refundAmount),
                 },
             };

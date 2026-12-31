@@ -349,6 +349,7 @@ export default function UserOrderDetails() {
         ['GST on delivery', pricing.deliveryFeeGst],
         ['Platform fee', pricing.platformFee],
         ['Tip', pricing.tipAmount ?? order.tipAmount],
+        ['Round off', -Number(pricing.roundOff || 0)],
       ].filter(([, v]) => Number(v || 0) !== 0)
       let chargeY = finalY + 8
       doc.setFontSize(10)
@@ -589,6 +590,12 @@ export default function UserOrderDetails() {
                 ₹{Math.max(0, Number(pricing.platformFee || 0) - Number(pricing.quickDeliveryFee || 0)).toFixed(2)}
               </span>
             </div>
+            {Number(pricing.roundOff || 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-gray-500 dark:text-gray-400">Round off</span>
+                <span className="text-gray-800 dark:text-gray-200">-₹{Number(pricing.roundOff).toFixed(2)}</span>
+              </div>
+            )}
 
             <div className="border-t border-gray-100 dark:border-zinc-800 my-2 pt-2 flex justify-between items-start gap-3">
               <span className="font-bold text-gray-800 dark:text-white shrink-0">Paid</span>

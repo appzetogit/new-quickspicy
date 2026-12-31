@@ -79,6 +79,7 @@ export const invoiceSummaryRows = (charges = [], total = 0) => {
     if (label === "Platform fee") return 4
     if (label.startsWith("GST")) return 5
     if (label.startsWith("Discount")) return 7
+    if (label === "Round off") return 8
     return 6
   }
   const names = { "Item total": "Subtotal", "Delivery fee": "Delivery Fee", "Platform fee": "Platform Fee", "Packaging charge": "Packaging" }
@@ -590,6 +591,7 @@ export function useOrdersManagement(orders, statusKey, title, options = {}) {
             ...(deliveryGstAmount ? [{ label: "GST on delivery", amount: deliveryGstAmount }] : []),
             ...(platformFeeAmount ? [{ label: "Platform fee", amount: platformFeeAmount }] : []),
             ...(discountAmount ? [{ label: "Discount", amount: -discountAmount }] : []),
+            ...(Number(order.pricing?.roundOff) > 0 ? [{ label: "Round off", amount: -Number(order.pricing.roundOff) }] : []),
           ], totalAmount)
       // A long label (a coupon code) wraps, and the box grows with it.
       doc.setFont(undefined, "bold")

@@ -77,7 +77,8 @@ function CartBillBreakdown({ pricing, fallbackSubtotal = 0, items = [] }) {
   const discount = Number(pricing?.discount) || 0
   const total = Number(pricing?.total) || Math.max(0, subtotal + deliveryFee + deliveryFeeGst + platformFee + gstCharges - discount)
   const savings = Number(pricing?.savings) || 0
-  const totalBeforeDiscount = subtotal + deliveryFee + deliveryFeeGst + platformFee + gstCharges
+  const roundOff = Number(pricing?.roundOff) || 0
+  const totalBeforeDiscount = subtotal + deliveryFee + deliveryFeeGst + platformFee + gstCharges - roundOff
   const deliveryFeeBreakdownText = getDeliveryBreakdownText(pricing)
   const couponCode = String(pricing?.couponCode || pricing?.appliedCoupon?.code || "").trim()
   const hasCoupon = Boolean(couponCode)
@@ -146,6 +147,12 @@ function CartBillBreakdown({ pricing, fallbackSubtotal = 0, items = [] }) {
           <span className="text-slate-600">GST and Restaurant Charges</span>
           <span className="font-medium text-slate-800">{formatMoney(gstCharges)}</span>
         </div>
+        {roundOff > 0 && (
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600">Round off</span>
+            <span className="font-medium text-slate-800">-{formatMoney(roundOff)}</span>
+          </div>
+        )}
         {otherSavings > 0 && (
           <div className="text-xs text-blue-700 bg-blue-50 border border-blue-100 rounded-md px-2 py-1">
             You saved {formatMoney(otherSavings)}

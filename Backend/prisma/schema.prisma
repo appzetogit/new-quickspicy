@@ -1543,6 +1543,8 @@ model FoodOrder {
   tax                  Decimal      @default(0) @db.Decimal(14, 2)
   /// The GST % behind `tax`, as charged. Null on orders from before it was kept.
   gstRate              Decimal?     @db.Decimal(5, 2)
+  /// Paise left off so `total` is whole rupees (orders/roundOff.js).
+  roundOff             Decimal      @default(0) @db.Decimal(5, 2)
   packagingFee         Decimal      @default(0) @db.Decimal(14, 2)
   deliveryFee          Decimal      @default(0) @db.Decimal(14, 2)
   deliveryFeeGst       Decimal      @default(0) @db.Decimal(14, 2)
