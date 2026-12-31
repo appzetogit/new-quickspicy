@@ -11,6 +11,7 @@ import {
     toFiniteNumber,
     toDeliveryRadiusKm,
     toFreeDeliveryAbove,
+    toGstRate,
     toPackagingCharge,
     readTimeSlots,
     validateOpeningClosingTimes,
@@ -273,6 +274,7 @@ export async function updateRestaurantById(id, body = {}) {
     if (body.gstRegistered !== undefined) {
         data.gstRegistered = parseBooleanLike(body.gstRegistered, 'gstRegistered');
     }
+    if (body.gstRate !== undefined) data.gstRate = toGstRate(body.gstRate);
     if (body.gstLegalName !== undefined) data.gstLegalName = toStr(body.gstLegalName);
     if (body.gstAddress !== undefined) data.gstAddress = toStr(body.gstAddress);
     if (body.fssaiExpiry !== undefined) {
@@ -464,6 +466,7 @@ export async function createRestaurantByAdmin(body = {}) {
                 nameOnPan: toStr(body.nameOnPan),
                 gstRegistered: Boolean(body.gstRegistered),
                 gstNumber: identity.gstNumber,
+                gstRate: toGstRate(body.gstRate),
                 gstLegalName: toStr(body.gstLegalName),
                 gstAddress: toStr(body.gstAddress),
                 fssaiNumber: identity.fssaiNumber,

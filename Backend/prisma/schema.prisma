@@ -822,6 +822,9 @@ model FoodRestaurant {
   nameOnPan     String?
   gstRegistered Boolean   @default(false)
   gstNumber     String?
+  /// GST % on this restaurant's food, set by the admin. Charged only while
+  /// gstRegistered is true; null = none (restaurant/restaurantGst.js).
+  gstRate       Decimal?  @db.Decimal(5, 2)
   gstLegalName  String?
   gstAddress    String?
   fssaiNumber   String?
@@ -1538,6 +1541,8 @@ model FoodOrder {
   // ── pricing (was an embedded subdoc; flattened so revenue SQL stays simple) ──
   subtotal             Decimal      @db.Decimal(14, 2)
   tax                  Decimal      @default(0) @db.Decimal(14, 2)
+  /// The GST % behind `tax`, as charged. Null on orders from before it was kept.
+  gstRate              Decimal?     @db.Decimal(5, 2)
   packagingFee         Decimal      @default(0) @db.Decimal(14, 2)
   deliveryFee          Decimal      @default(0) @db.Decimal(14, 2)
   deliveryFeeGst       Decimal      @default(0) @db.Decimal(14, 2)
@@ -2786,6 +2791,7 @@ model FoodFeeSettings {
   deliveryFee        Decimal? @db.Decimal(14, 2)
   platformFee        Decimal? @db.Decimal(14, 2)
   quickDeliveryFee   Decimal? @db.Decimal(14, 2)
+  /// Not used: GST on food is set per restaurant (FoodRestaurant.gstRate).
   gstRate            Decimal? @db.Decimal(5, 2)
   /// GST on the delivery fee. Unset means it is not charged at all.
   deliveryFeeGstRate Decimal? @db.Decimal(5, 2)

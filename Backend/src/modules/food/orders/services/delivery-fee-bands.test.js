@@ -142,14 +142,15 @@ test('an unrelated edit leaves the bands alone', async () => {
 });
 
 test('null clears a fee, absent leaves it', async () => {
-    await upsertFeeSettings({ quickDeliveryFee: 15, gstRate: 18 });
+    await upsertFeeSettings({ quickDeliveryFee: 15, platformFee: 9, gstRate: 18 });
     assert.equal((await getFeeSettings()).feeSettings.quickDeliveryFee, 15);
 
     // An explicit null means the fee is not charged at all — different from a
     // request that simply did not mention it.
     const cleared = await upsertFeeSettings({ quickDeliveryFee: null });
     assert.equal(cleared.quickDeliveryFee, null);
-    assert.equal(cleared.gstRate, 18, 'an unmentioned fee is untouched');
+    assert.equal(cleared.platformFee, 9, 'an unmentioned fee is untouched');
+    assert.equal(cleared.gstRate, null, 'GST is per restaurant: a zone rate is not kept');
 });
 
 test('a rejected band save leaves the previous ladder intact', async () => {

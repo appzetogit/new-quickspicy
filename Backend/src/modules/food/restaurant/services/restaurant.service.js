@@ -1,3 +1,4 @@
+import { restaurantGstRate } from '../restaurantGst.js';
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
 import { logger } from '../../../../utils/logger.js';
 import { realOrdersOf, usableStageOffers } from '../../user/services/orderStageOffers.service.js';
@@ -2256,8 +2257,8 @@ const PUBLIC_RESTAURANT_SELECT = {
 
     // Displayed on the listing, as the licence requires.
     fssaiNumber: true,
-    // Read for the masked GST line below; never returned as stored.
-    gstRegistered: true, gstNumber: true, gstLegalName: true,
+    // Read for the GST lines below; never returned as stored.
+    gstRegistered: true, gstNumber: true, gstLegalName: true, gstRate: true,
 
     nameSlug: true,
     status: true, createdAt: true,
@@ -2275,7 +2276,7 @@ export const maskGstNumber = (value) => {
 
 /** The public detail from a selected row: GST masked, and only when registered. */
 export const toPublicRestaurantDetail = (doc) => {
-    const { gstRegistered, gstNumber, gstLegalName, nameSlug, ...rest } = doc;
+    const { gstRegistered, gstNumber, gstLegalName, gstRate, nameSlug, ...rest } = doc;
     return {
         ...toRestaurant(rest),
         rating: normalizeRatingValue(doc.rating),
@@ -2283,6 +2284,8 @@ export const toPublicRestaurantDetail = (doc) => {
         slug: nameSlug || slugifyRestaurantName(doc.restaurantName),
         gstNumber: gstRegistered ? maskGstNumber(gstNumber) : null,
         gstLegalName: gstRegistered ? String(gstLegalName || '').trim() || null : null,
+        // The GST % added to its food at checkout; 0 = none.
+        gstRate: restaurantGstRate({ gstRegistered, gstRate }),
         ...badgeFields(doc),
         // Decimal; a number so the app can do sums with it.
         ...(doc.packagingCharge !== undefined ? { packagingCharge: Number(doc.packagingCharge) || 0 } : {}),

@@ -24,7 +24,7 @@ const DOCS = [
 const TEXT_FIELDS = [
   "fssaiNumber", "fssaiExpiry",
   "panNumber", "nameOnPan", "aadhaarNumber",
-  "gstRegistered", "gstNumber", "gstLegalName", "gstAddress",
+  "gstRegistered", "gstNumber", "gstRate", "gstLegalName", "gstAddress",
   "accountHolderName", "accountNumber", "ifscCode", "accountType", "upiId",
   // Free delivery is no longer set per restaurant from here.
   "deliveryRadiusKm",
@@ -46,6 +46,7 @@ const fromRestaurant = (r = {}) => ({
   aadhaarNumber: r.aadhaarNumber || "",
   gstRegistered: r.gstRegistered === true,
   gstNumber: r.gstNumber || "",
+  gstRate: r.gstRate == null ? "" : String(Number(r.gstRate)),
   gstLegalName: r.gstLegalName || "",
   gstAddress: r.gstAddress || "",
   accountHolderName: r.accountHolderName || "",
@@ -110,6 +111,9 @@ export default function RestaurantBusinessEditor({ restaurant, onSaved }) {
     if (pan && !PAN.test(pan)) return "PAN looks wrong. It is 10 characters, like ABCDE1234F."
     const gst = form.gstNumber.trim().toUpperCase()
     if (form.gstRegistered && gst && !GSTIN.test(gst)) return "GSTIN looks wrong. It is 15 characters."
+    if (form.gstRegistered && form.gstRate !== "" && !(Number(form.gstRate) >= 0 && Number(form.gstRate) <= 100)) {
+      return "GST percentage must be between 0 and 100, or blank for no GST."
+    }
     const fssai = form.fssaiNumber.trim()
     if (fssai && !/^\d{14}$/.test(fssai)) return "FSSAI number must be exactly 14 digits."
     const aadhaar = form.aadhaarNumber.replace(/\s/g, "")
@@ -140,7 +144,7 @@ export default function RestaurantBusinessEditor({ restaurant, onSaved }) {
         if (["ifscCode", "panNumber", "gstNumber"].includes(key)) value = String(value).trim().toUpperCase()
         else if (["aadhaarNumber", "accountNumber"].includes(key)) value = String(value).replace(/\s/g, "")
         else if (key === "fssaiExpiry") value = value || null
-        else if (key === "deliveryRadiusKm" || key === "freeDeliveryAbove") value = value === "" ? null : Number(value)
+        else if (["deliveryRadiusKm", "freeDeliveryAbove", "gstRate"].includes(key)) value = value === "" ? null : Number(value)
         else if (typeof value === "string") value = value.trim()
         payload[key] = value
       }
@@ -229,6 +233,9 @@ export default function RestaurantBusinessEditor({ restaurant, onSaved }) {
             <>
               <Field label="GSTIN">
                 <input className={`${inputClass} uppercase`} value={form.gstNumber} onChange={(e) => set("gstNumber", e.target.value)} />
+              </Field>
+              <Field label="GST percentage (%)" hint="Added to the food price (after discount) on this restaurant's orders only. Blank or 0: no GST is charged.">
+                <input type="number" min="0" max="100" step="0.01" className={inputClass} value={form.gstRate} onChange={(e) => set("gstRate", e.target.value)} placeholder="e.g. 5" />
               </Field>
               <Field label="GST legal name">
                 <input className={inputClass} value={form.gstLegalName} onChange={(e) => set("gstLegalName", e.target.value)} />

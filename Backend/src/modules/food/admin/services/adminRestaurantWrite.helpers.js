@@ -166,6 +166,16 @@ export const toDeliveryRadiusKm = (value) => {
     return km;
 };
 
+/** GST % on the restaurant's food. Blank or zero = none (null). */
+export const toGstRate = (value) => {
+    if (value === null || value === undefined || String(value).trim() === '') return null;
+    const rate = toFiniteNumber(value);
+    if (rate === null) throw new ValidationError('GST percentage must be a number');
+    if (rate < 0) throw new ValidationError('GST percentage cannot be negative');
+    if (rate > 100) throw new ValidationError('GST percentage cannot be more than 100');
+    return Math.round(rate * 100) / 100 || null;
+};
+
 /**
  * Packing charge per order, in rupees. Blank or zero means none. The cap
  * catches a typo (2000 for 20.00) that would put a silent ₹2,000 on every bill.

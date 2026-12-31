@@ -42,7 +42,8 @@ const serializeFeeSettings = (doc) => {
         deliveryFee: num(doc.deliveryFee),
         platformFee: num(doc.platformFee),
         quickDeliveryFee: num(doc.quickDeliveryFee),
-        gstRate: num(doc.gstRate),
+        // GST is set per restaurant (31 Dec 2026); an old stored rate is ignored.
+        gstRate: null,
         // GST is on food only (admin issue #28); an old stored rate is ignored.
         deliveryFeeGstRate: null,
         riderMinPayPerTrip: num(doc.riderMinPayPerTrip),
@@ -91,13 +92,15 @@ const feeColumns = (body = {}, { isDefaultRow = false } = {}) => {
         else if (body.codMaxOrderValue !== undefined) data.codMaxOrderValue = Number(body.codMaxOrderValue);
         if (body.maxItemQuantity !== undefined) data.maxItemQuantity = Number(body.maxItemQuantity);
     }
-    for (const key of ['deliveryFee', 'platformFee', 'quickDeliveryFee', 'gstRate', 'riderMinPayPerTrip']) {
+    for (const key of ['deliveryFee', 'platformFee', 'quickDeliveryFee', 'riderMinPayPerTrip']) {
         if (body[key] === null) data[key] = null;
         else if (body[key] !== undefined) data[key] = Number(body[key]);
     }
     // The delivery fee is never taxed (GST on food only), so saving clears any
     // rate left over from before.
     data.deliveryFeeGstRate = null;
+    // Nor is there a zone-wide GST: each registered restaurant has its own.
+    data.gstRate = null;
 
     // Which distance the fee is charged on, and the road-distance cap.
     if (body.deliveryDistanceMode !== undefined) data.deliveryDistanceMode = body.deliveryDistanceMode || null;

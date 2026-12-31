@@ -122,7 +122,6 @@ export default function FeeSettings() {
     riderMinPayPerTrip: "",
     codMaxOrderValue: "",
     maxItemQuantity: "",
-    gstRate: "",
     deliveryFeeGstRate: "",
     deliveryDistanceMode: "",
     roadDistanceCapFactor: "",
@@ -164,7 +163,6 @@ export default function FeeSettings() {
           riderMinPayPerTrip: response.data.data.feeSettings.riderMinPayPerTrip ?? "",
           codMaxOrderValue: response.data.data.feeSettings.codMaxOrderValue ?? "",
           maxItemQuantity: response.data.data.feeSettings.maxItemQuantity ?? "",
-          gstRate: response.data.data.feeSettings.gstRate ?? "",
           deliveryFeeGstRate: response.data.data.feeSettings.deliveryFeeGstRate ?? "",
           deliveryDistanceMode: response.data.data.feeSettings.deliveryDistanceMode ?? "",
           roadDistanceCapFactor: response.data.data.feeSettings.roadDistanceCapFactor ?? "",
@@ -180,7 +178,6 @@ export default function FeeSettings() {
           riderMinPayPerTrip: "",
           codMaxOrderValue: "",
           maxItemQuantity: "",
-          gstRate: "",
           deliveryFeeGstRate: "",
           deliveryDistanceMode: "",
           roadDistanceCapFactor: "",
@@ -256,7 +253,6 @@ export default function FeeSettings() {
         quickDeliveryFee: settingsToSave.quickDeliveryFee === "" ? undefined : Number(settingsToSave.quickDeliveryFee),
         riderMinPayPerTrip:
           settingsToSave.riderMinPayPerTrip === "" ? null : Number(settingsToSave.riderMinPayPerTrip),
-        gstRate: settingsToSave.gstRate === "" ? undefined : Number(settingsToSave.gstRate),
         deliveryFeeGstRate: settingsToSave.deliveryFeeGstRate === "" ? undefined : Number(settingsToSave.deliveryFeeGstRate),
         // The distance choice was removed from this page; saving clears any
         // old value. The fee is always on road distance capped at 1.5x.
@@ -299,7 +295,6 @@ export default function FeeSettings() {
             riderMinPayPerTrip: saved.riderMinPayPerTrip ?? "",
             codMaxOrderValue: saved.codMaxOrderValue ?? "",
             maxItemQuantity: saved.maxItemQuantity ?? "",
-            gstRate: saved.gstRate ?? "",
             deliveryFeeGstRate: saved.deliveryFeeGstRate ?? "",
             deliveryDistanceMode: saved.deliveryDistanceMode ?? "",
             roadDistanceCapFactor: saved.roadDistanceCapFactor ?? "",
@@ -553,7 +548,7 @@ export default function FeeSettings() {
           <h1 className="text-2xl font-bold text-slate-900">Delivery & Platform Fee</h1>
         </div>
         <p className="text-sm text-slate-600">
-          Configure delivery fee, platform fee, and GST settings for orders
+          Configure delivery fee and platform fee for orders
         </p>
 
         <div className="mt-5 pt-5 border-t border-slate-200">
@@ -1035,29 +1030,9 @@ export default function FeeSettings() {
                   </>
                 )}
 
-                {/* GST Rate */}
-                <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-700">
-                    GST Rate (%)
-                  </label>
-                  <input
-                    type="number"
-                    value={feeSettings.gstRate}
-                    onChange={(e) => setFee("gstRate", e.target.value)}
-                    onKeyDown={blockExponent}
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    className={feeInputClass("gstRate")}
-                    placeholder="e.g. 5"
-                  />
-                  <p className="text-xs text-slate-500">
-                    GST on the food only (after discount). Not charged on the delivery fee or platform fee.
-                  </p>
-                  {feeErrors.gstRate ? (
-                    <p className="text-xs font-medium text-red-600">{feeErrors.gstRate}</p>
-                  ) : null}
-                </div>
+                <p className="text-xs text-slate-500 md:col-span-2">
+                  GST is set for each restaurant: Edit restaurant, Licences, Tax &amp; Bank Details, GST percentage.
+                </p>
               </div>
           </>
           )}

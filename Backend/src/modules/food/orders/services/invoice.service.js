@@ -220,7 +220,7 @@ const ORDER_SELECT = {
     id: true, order_id: true, userId: true, currency: true, orderStatus: true,
     createdAt: true, deliveredAt: true,
     subtotal: true, discount: true, couponCode: true, appliedOffers: true, packagingFee: true,
-    tax: true, deliveryFee: true, deliveryFeeGst: true, platformFee: true,
+    tax: true, gstRate: true, deliveryFee: true, deliveryFeeGst: true, platformFee: true,
     quickDeliveryFee: true, tipAmount: true, total: true,
     paymentMethod: true, paymentStatus: true, refundStatus: true, refundAmount: true,
     customerName: true, customerPhone: true, isForSomeoneElse: true, recipientName: true,
@@ -244,9 +244,9 @@ const ORDER_SELECT = {
 /**
  * The invoice for one order, for the customer who placed it.
  *
- * The GST rates are not stored on the order, so they come from fee settings.
- * They only ever label a line ("GST (5%)"); every rupee figure is the one the
- * customer was charged, so a rate changed since then cannot alter the bill.
+ * The GST rates only ever label a line ("GST (5%)"); every rupee figure is the
+ * one the customer was charged. The food's rate is the one kept on the order,
+ * so changing the restaurant's rate later cannot alter an old bill.
  */
 export async function getOrderInvoice({ orderId, userId, asAdmin = false } = {}) {
     if (!isId(orderId)) throw new ValidationError('Order id required');
@@ -263,12 +263,12 @@ export async function getOrderInvoice({ orderId, userId, asAdmin = false } = {})
             },
         }).catch(() => null),
         prisma.foodFeeSettings.findFirst({
-            where: { isActive: true }, select: { gstRate: true, deliveryFeeGstRate: true },
+            where: { isActive: true }, select: { deliveryFeeGstRate: true },
         }).catch(() => null),
     ]);
 
     return buildInvoice({
-        order: { ...order, gstRate: fees?.gstRate, deliveryFeeGstRate: fees?.deliveryFeeGstRate },
+        order: { ...order, deliveryFeeGstRate: fees?.deliveryFeeGstRate },
         business,
     });
 }

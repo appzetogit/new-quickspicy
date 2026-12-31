@@ -208,6 +208,7 @@ export default function AddRestaurant() {
     aadhaarImage: null,
     gstRegistered: false,
     gstNumber: "",
+    gstRate: "",
     gstLegalName: "",
     gstAddress: "",
     gstImage: null,
@@ -542,6 +543,8 @@ export default function AddRestaurant() {
     if (step3.fssaiExpiry?.trim() && step3.fssaiExpiry < getTodayLocalYMD()) errors.push("FSSAI expiry date cannot be in the past")
     if (step3.gstRegistered) {
       if (step3.gstNumber?.trim() && !GST_REGEX.test(step3.gstNumber.trim())) errors.push("GST number must be in valid format")
+      const gstRate = String(step3.gstRate ?? "").trim()
+      if (gstRate && !(Number(gstRate) >= 0 && Number(gstRate) <= 100)) errors.push("GST percentage must be between 0 and 100")
       if (step3.gstLegalName?.trim() && (!NAME_REGEX.test(step3.gstLegalName.trim()) || !hasLetters(step3.gstLegalName))) {
         errors.push("GST legal name must contain characters only")
       }
@@ -684,6 +687,8 @@ export default function AddRestaurant() {
         aadhaarImage: aadhaarImageData?.url || aadhaarImageData || "",
         gstRegistered: step3.gstRegistered,
         gstNumber: step3.gstNumber,
+        // Blank -> null = no GST on this restaurant's orders.
+        gstRate: step3.gstRegistered && String(step3.gstRate ?? "").trim() !== "" ? Number(step3.gstRate) : null,
         gstLegalName: step3.gstLegalName,
         gstAddress: step3.gstAddress,
         gstImage: gstImageData,
@@ -1512,6 +1517,7 @@ export default function AddRestaurant() {
                 ...step3,
                 gstRegistered: false,
                 gstNumber: "",
+                gstRate: "",
                 gstLegalName: "",
                 gstAddress: "",
                 gstImage: null,
@@ -1525,6 +1531,10 @@ export default function AddRestaurant() {
         {step3.gstRegistered && (
           <div className="space-y-3">
             <Input value={step3.gstNumber || ""} onChange={(e) => setStep3({ ...step3, gstNumber: sanitizeGst(e.target.value) })} className="bg-white text-sm" placeholder="GST number" maxLength={15} />
+            <div>
+              <Input type="number" min="0" max="100" step="0.01" value={step3.gstRate ?? ""} onChange={(e) => setStep3({ ...step3, gstRate: e.target.value })} className="bg-white text-sm" placeholder="GST percentage, e.g. 5" aria-label="GST percentage" />
+              <p className="mt-1 text-xs text-gray-500">Added to the food price on this restaurant&apos;s orders. Blank: no GST is charged.</p>
+            </div>
             <Input value={step3.gstLegalName || ""} onChange={(e) => setStep3({ ...step3, gstLegalName: normalizeName(e.target.value) })} className="bg-white text-sm" placeholder="Legal name" />
             <Input value={step3.gstAddress || ""} onChange={(e) => setStep3({ ...step3, gstAddress: e.target.value })} className="bg-white text-sm" placeholder="Registered address" />
             <Input type="file" accept="image/*" onChange={(e) => setStep3({ ...step3, gstImage: e.target.files?.[0] || null })} className="bg-white text-sm" />

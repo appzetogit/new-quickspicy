@@ -263,7 +263,7 @@ const buildEffectiveCartPricing = ({
   const discount = appliedCoupon
     ? Math.max(0, Math.min(Math.floor(Number(appliedCoupon.discount) || 0), subtotal))
     : 0
-  const gstCharges = Math.round(Math.max(0, subtotal - discount) * (Number(feeSettings.gstRate || 0) / 100))
+  const gstCharges = Math.round(Math.max(0, subtotal - discount) * ((Number(restaurantData?.gstRate) || 0) / 100) * 100) / 100
   // The restaurant's flat packing charge per order (no GST on it, as on the server).
   const fallbackPackaging = subtotal > 0 ? Math.max(0, Number(restaurantData?.packagingCharge) || 0) : 0
   const totalBeforeDiscount = subtotal + fallbackPackaging + deliveryFee + deliveryFeeGst + platformFee + gstCharges
@@ -487,13 +487,12 @@ export default function Cart() {
     })
   }, [addons, vegMode])
 
-  // Fee settings from database (used for platform fee and GST fallback only)
+  // Fee settings from database (used for the platform fee fallback only)
   const [feeSettings, setFeeSettings] = useState({
     deliveryFee: 0,
     deliveryFeeRanges: [],
     platformFee: 0,
     quickDeliveryFee: 0,
-    gstRate: 0,
   })
 
   const configuredQuickDeliveryFee = getConfiguredQuickDeliveryFee(feeSettings)
@@ -1481,7 +1480,6 @@ export default function Cart() {
         deliveryFeeRanges: raw.deliveryFeeRanges || [],
         platformFee: raw.platformFee ?? 0,
         quickDeliveryFee: raw.quickDeliveryFee ?? 0,
-        gstRate: raw.gstRate ?? 0,
       })
     }
 

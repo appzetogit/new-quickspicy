@@ -1,13 +1,11 @@
-import { loadActiveFeeSettings } from '../../orders/services/order-pricing.service.js';
-
 /**
  * The note block at the end of a store's menu (client spec C6), returned as
  * `menuFooter` on GET /food/restaurant/restaurants/:id so the web and the
  * Flutter apps render the same text.
  *
  * Facts it states, and where they come from:
- *  - Taxes: GST is charged on the food only, at the zone's fee-settings
- *    `gstRate`, on top of the menu price (order-pricing.service.js). So menu
+ *  - Taxes: GST is charged on the food only, at the restaurant's own
+ *    `gstRate` (restaurantGst.js), on top of the menu price (order-pricing.service.js). So menu
  *    prices are exclusive of GST whenever that rate is above 0.
  *  - Packing: the restaurant's own `packagingCharge`, added once per order
  *    as the bill's packagingFee (resolvePackagingFee in order-pricing). 0 is
@@ -86,14 +84,7 @@ export function buildMenuFooter(restaurant = {}, { gstRate = null } = {}) {
     };
 }
 
-/** Loads the zone's GST rate and builds the footer. Never throws: a footer is not worth a 500. */
-export async function getMenuFooter(restaurant = {}) {
-    let gstRate = null;
-    try {
-        const fees = await loadActiveFeeSettings(restaurant.zoneId || null);
-        gstRate = Number(fees?.gstRate) || 0;
-    } catch {
-        gstRate = null;
-    }
-    return buildMenuFooter(restaurant, { gstRate });
+/** The footer for a public restaurant detail, whose `gstRate` is already the rate it charges. */
+export function getMenuFooter(restaurant = {}) {
+    return buildMenuFooter(restaurant, { gstRate: Number(restaurant.gstRate) || 0 });
 }

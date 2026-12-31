@@ -16,7 +16,6 @@ export const MAX_AMOUNT = 100000;
 export const FEE_FIELDS = [
     { key: "platformFee", label: "Platform Fee", max: MAX_AMOUNT, unit: "₹" },
     { key: "quickDeliveryFee", label: "Quick Delivery Extra", max: MAX_AMOUNT, unit: "₹" },
-    { key: "gstRate", label: "GST Rate", max: 100, unit: "%" },
     { key: "deliveryFeeGstRate", label: "Delivery Fee GST Rate", max: 100, unit: "%" },
     { key: "codMaxOrderValue", label: "Cash on Delivery limit", max: MAX_AMOUNT, unit: "₹" },
 ];

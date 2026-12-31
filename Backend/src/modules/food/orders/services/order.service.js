@@ -965,6 +965,7 @@ export async function createOrder(userId, rawDto, { loginSession = null } = {}) 
     const normalizedPricing = {
       subtotal: Number(pricingResult.pricing?.subtotal) || 0,
       tax: Number(pricingResult.pricing?.tax) || 0,
+      gstRate: Number(pricingResult.pricing?.gstRate) || 0,
       packagingFee: Number(pricingResult.pricing?.packagingFee) || 0,
       deliveryFee: Number(pricingResult.pricing?.deliveryFee) || 0,
       deliveryFeeGst: Number(pricingResult.pricing?.deliveryFeeGst) || 0,

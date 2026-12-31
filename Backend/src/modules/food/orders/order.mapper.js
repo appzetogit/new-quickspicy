@@ -128,6 +128,7 @@ export function toOrder(row) {
         pricing: {
             subtotal: money(row.subtotal),
             tax: money(row.tax),
+            gstRate: num(row.gstRate),
             packagingFee: money(row.packagingFee),
             deliveryFee: money(row.deliveryFee),
             deliveryFeeGst: money(row.deliveryFeeGst),
@@ -287,6 +288,7 @@ export function toFoodTransaction(row) {
         pricing: {
             subtotal: money(row.subtotal),
             tax: money(row.tax),
+            gstRate: num(row.gstRate),
             packagingFee: money(row.packagingFee),
             deliveryFee: money(row.deliveryFee),
             deliveryFeeGst: money(row.deliveryFeeGst),
@@ -388,7 +390,7 @@ export function fromOrder(input = {}) {
     }
 
     if (pricing) {
-        for (const key of ['subtotal', 'tax', 'packagingFee', 'deliveryFee', 'deliveryFeeGst',
+        for (const key of ['subtotal', 'tax', 'gstRate', 'packagingFee', 'deliveryFee', 'deliveryFeeGst',
                            'platformFee', 'quickDeliveryFee', 'deliveryMode', 'restaurantCommission',
                            'discount', 'couponCode', 'appliedOffers', 'total', 'currency', 'distanceKm',
                            'roadDistanceKm', 'roadDurationMins']) {

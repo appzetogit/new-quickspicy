@@ -87,7 +87,7 @@ export const getApprovedRestaurantController = async (req, res, next) => {
         }
         // Note block at the end of the menu: disclaimer, nutrition, taxes, packing, FSSAI.
         const { getMenuFooter } = await import('../services/menuFooter.service.js');
-        restaurant.menuFooter = await getMenuFooter(restaurant);
+        restaurant.menuFooter = getMenuFooter(restaurant);
         // ?lat=&lng= (newer apps): whether it delivers there, so the page can
         // show "outside delivery area" and turn off Add to cart.
         if (req.query.lat !== undefined && req.query.lng !== undefined) {

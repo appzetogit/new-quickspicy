@@ -1,3 +1,4 @@
+import { restaurantGstRate } from '../../restaurant/restaurantGst.js';
 import { assertOrderingNotPaused } from '../../admin/services/businessSettings.service.js';
 import { assertFssaiValidForOrdering } from '../../restaurant/services/fssaiExpiry.service.js';
 import { prisma } from '../../../../config/prisma.js';
@@ -142,6 +143,9 @@ export async function loadRestaurantForOrdering(restaurantId) {
       fssaiExpiry: true,
       // The restaurant's packing charge, added once per order.
       packagingCharge: true,
+      // GST on its food, when it is registered.
+      gstRegistered: true,
+      gstRate: true,
     },
   });
 
@@ -463,7 +467,7 @@ export async function loadActiveFeeSettings(zoneId = null) {
 
   const feeDoc = zoned || global;
   if (!feeDoc) {
-    return { deliveryFee: 0, deliveryFeeRanges: [], platformFee: 0, gstRate: 0, zoneId: null };
+    return { deliveryFee: 0, deliveryFeeRanges: [], platformFee: 0, zoneId: null };
   }
 
   const blank = (v) => v === null || v === undefined;
@@ -495,7 +499,6 @@ export async function loadActiveFeeSettings(zoneId = null) {
     deliveryFee: inherit('deliveryFee'),
     platformFee: inherit('platformFee'),
     quickDeliveryFee: inherit('quickDeliveryFee'),
-    gstRate: inherit('gstRate'),
     deliveryFeeGstRate: inherit('deliveryFeeGstRate'),
     deliveryDistanceMode: inherit('deliveryDistanceMode'),
     roadDistanceCapFactor: inherit('roadDistanceCapFactor'),
@@ -913,9 +916,10 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
 
   // GST is charged on the post-discount item value (discount is already clamped to <= subtotal).
   // Rounded to paise, not whole rupees: 5% of ₹50 is ₹2.50, which used to bill as ₹3.
-  const gstRate = Number(feeSettings.gstRate || 0);
+  // The rate is the restaurant's own: the zone's fee settings have no say.
+  const gstRate = restaurantGstRate(restaurant);
   const tax =
-    Number.isFinite(gstRate) && gstRate > 0
+    gstRate > 0
       ? round2(Math.max(0, subtotal - discount) * (gstRate / 100))
       : 0;
 
