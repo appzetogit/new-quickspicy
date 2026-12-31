@@ -676,6 +676,7 @@ router.get('/delivery/wallets', adminController.getDeliveryWallets);
 router.patch('/delivery/wallets', adminController.updateDeliveryBoyWallet);
 router.get('/delivery/bonus-transactions', adminController.getDeliveryPartnerBonusTransactions);
 router.get('/delivery/earnings', adminController.getDeliveryEarnings);
+router.get('/delivery/earnings/:orderId/route', adminController.getDeliveryOrderRoute);
 router.post('/delivery/bonus', adminController.addDeliveryPartnerBonus);
 router.get('/delivery/commission-rules', adminController.getDeliveryCommissionRules);
 router.post('/delivery/commission-rules', adminController.createDeliveryCommissionRule);

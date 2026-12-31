@@ -583,6 +583,7 @@ export async function calculateOrder(userId, dto, { loginSession } = {}) {
     loginSession,
   });
 
+  const { isWalletPaymentAvailable, resolvePaymentAvailability } = await import("./onlinePaymentAvailability.service.js");
   // What "use my wallet" would do to this total, so checkout can show it
   // before the customer commits. createOrder works it out again at placement.
   const total = Number(result?.pricing?.total) || 0;
@@ -590,8 +591,12 @@ export async function calculateOrder(userId, dto, { loginSession } = {}) {
   if (userId && total > 0 && !loginSession) {
     try {
       const { availableBalance } = await getBalance("user", String(userId));
-      const split = await planWalletSplit(userId, total);
-      const cashSplit = await planWalletCashSplit(userId, total);
+      // Switched off in this zone: the balance is shown, and pays for nothing.
+      const { allowed } = await isWalletPaymentAvailable({ zoneId: result?.zoneId || null });
+      const split = allowed ? await planWalletSplit(userId, total) : { coversAll: false, walletPaise: 0 };
+      const cashSplit = allowed
+        ? await planWalletCashSplit(userId, total)
+        : { coversAll: false, walletPaise: 0, cashPaise: Math.round(total * 100) };
       result.wallet = {
         balance: Math.max(0, Number(availableBalance) || 0),
         canUse: split.walletPaise > 0,
@@ -617,7 +622,6 @@ export async function calculateOrder(userId, dto, { loginSession } = {}) {
   // restaurant's, else the one sent.
   try {
     const zoneId = result?.zoneId || null;
-    const { resolvePaymentAvailability } = await import("./onlinePaymentAvailability.service.js");
     result.paymentAvailability = await resolvePaymentAvailability({
       userId,
       zoneId,
@@ -911,6 +915,13 @@ export async function createOrder(userId, rawDto, { loginSession = null } = {}) 
     }
 
     let paymentMethod = dto.paymentMethod === "card" ? "razorpay" : dto.paymentMethod;
+    // A zone can switch the wallet off, for part of an order too. Refused rather
+    // than ignored: the customer was shown a smaller amount to pay.
+    if (paymentMethod === "wallet" || dto.useWallet === true) {
+      const { isWalletPaymentAvailable } = await import("./onlinePaymentAvailability.service.js");
+      const wallet = await isWalletPaymentAvailable({ zoneId: orderZoneId });
+      if (!wallet.allowed) throw new ValidationError(wallet.message);
+    }
     // COD is no longer one switch for the whole platform. A zone can turn it
     // off on its own, and can require a customer to have taken delivery of a
     // few orders first. Checked here, on the server, whatever the app offered:

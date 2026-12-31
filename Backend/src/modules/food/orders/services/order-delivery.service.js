@@ -1275,6 +1275,11 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
     .then(({ awardOrderCashback }) => awardOrderCashback(row.id))
     .catch((e) => logger.warn(`cashback award hook failed: ${e?.message || e}`));
 
+  // Past the night's offline time and this was their last order. Never throws.
+  import('../../delivery/services/riderAutoOffline.service.js')
+    .then(({ autoOfflineRiders }) => autoOfflineRiders({ riderId: deliveryPartnerId }))
+    .catch((e) => logger.warn(`auto offline hook failed: ${e?.message || e}`));
+
   // The offer for the customer's next order, if there is one. Never throws.
   void unlockOrderStageOffers(row.id);
 

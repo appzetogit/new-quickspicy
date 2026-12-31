@@ -1110,6 +1110,9 @@ model FoodDeliveryPartner {
   bonusTransactions DeliveryBonusTransaction[]
   earningAddonRuns  FoodEarningAddonHistory[]
   sessions          FoodDeliveryPartnerSession[]
+  /// Set when the night's automatic offline ended their shift, until they go
+  /// online again themselves. See riderAutoOffline.service.js.
+  autoOfflineAt     DateTime?
   dutyPhotos        FoodRiderDutyPhoto[]
 
   @@index([referralCode])
@@ -1557,6 +1560,9 @@ model FoodOrder {
   /// Driving km / minutes from the Directions API.
   roadDistanceKm       Decimal?     @db.Decimal(8, 2)
   roadDurationMins     Int?
+  /// Kilometres the rider really rode. Written when the route's points are
+  /// deleted (riderRoute.service.js); until then it is measured from them.
+  travelledKm          Decimal?     @db.Decimal(8, 2)
 
   // ── payment snapshot (audit trail lives in Payment/Transaction) ──
   paymentMethod     OrderPaymentMethod
@@ -1691,6 +1697,7 @@ model FoodOrder {
   itemRatings    OrderItemRating[]
   statusHistory  OrderStatusHistory[]
   dispatchOffers OrderDispatchOffer[]
+  routePoints    FoodOrderRoutePoint[]
 
   payments          Payment[]
   refunds           Refund[]
@@ -1945,6 +1952,8 @@ model FoodSettings {
   /// The rider's daily photo when going online: off, optional or mandatory.
   riderPhotoMode            String    @default("off") @db.VarChar(10)
   riderPhotoKeepDays        Int       @default(90)
+  /// When riders go offline by themselves: 'HH:MM' in India, or 'off'.
+  riderAutoOfflineTime      String    @default("23:30") @db.VarChar(5)
   updatedByRole             String?
   updatedByAdminId          String?   @db.VarChar(24)
   updatedAtBy               DateTime?
@@ -2444,6 +2453,15 @@ model FoodZone {
   /// online switch, so only an explicit false turns it off for this zone.
   /// Wallet-only orders and the rider's cash-collection QR are not affected.
   onlinePaymentEnabled Boolean?
+
+  /// Whether customers may pay from their wallet for orders here, in full or
+  /// in part. Null means on. Balances are never touched, and refunds still go
+  /// to the wallet.
+  walletPaymentEnabled Boolean?
+
+  /// When this zone's riders go offline by themselves: 'HH:MM' in India, or
+  /// 'off'. Null = the main zone's, then FoodSettings.riderAutoOfflineTime.
+  riderAutoOfflineTime String? @db.VarChar(5)
 
   /// 'auto' | 'manual' rider assignment for this zone; null = the global default.
   dispatchMode String? @db.VarChar(8)
@@ -4594,6 +4612,22 @@ model FoodUpiCollection {
 /// apps and the website (POST /food/events); payment_success is also written
 /// by the server when an order is paid, deduped by orderId through dedupeKey.
 /// Kept 180 days (scheduler cleanup).
+/// Where the rider was while carrying an order, a point every 30 m or so.
+model FoodOrderRoutePoint {
+  id      BigInt   @id @default(autoincrement())
+  orderId String   @db.VarChar(24)
+  riderId String   @db.VarChar(24)
+  lat     Float
+  lng     Float
+  at      DateTime
+
+  order FoodOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, at])
+  @@index([at])
+  @@map("food_order_route_points")
+}
+
 model FoodFunnelEvent {
   id           String   @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
   /// app_open | restaurant_view | menu_item_view | add_to_cart | checkout_start

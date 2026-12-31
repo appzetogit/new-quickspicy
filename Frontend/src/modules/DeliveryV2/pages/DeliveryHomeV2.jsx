@@ -230,7 +230,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
               if (payload.orderId) {
                 const emitted = emitLocation(payload);
                 if (!emitted) {
-                  deliveryAPI.updateLocation(lat, lng, true, { heading }).catch(() => { });
+                  deliveryAPI.updateLocation(lat, lng, true, { heading }).catch(onPingRefused);
                 }
               }
             }
@@ -377,6 +377,13 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
     }
   }, [distanceToTarget, routeDurationMins]);
 
+  // The server took this rider offline for the night: show it.
+  const onPingRefused = (error) => {
+    if (error?.response?.data?.code !== "RIDER_AUTO_OFFLINE" || !useDeliveryStore.getState().isOnline) return;
+    toggleOnline();
+    toast.info(error.response.data.message);
+  };
+
   // 2. Online/Offline Status Sync (Low Frequency)
   useEffect(() => {
     deliveryAPI.updateOnlineStatus(isOnline).catch(() => { });
@@ -456,7 +463,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
               heading: heading || 0,
               speed: speed || 0,
               accuracy: pos.coords.accuracy
-            }).catch(() => { });
+            }).catch(onPingRefused);
           }
         } else {
           // Keep availability/dispatch location fresh when rider is online but not on an active trip.
@@ -464,7 +471,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
             heading: heading || 0,
             speed: speed || 0,
             accuracy: pos.coords.accuracy
-          }).catch(() => { });
+          }).catch(onPingRefused);
         }
       }
     }, () => toast.error('GPS Needed!'), {
@@ -495,7 +502,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
             lastCoordRef.current.lng,
             true,
             { heading: 0, speed: 0, accuracy: null }
-          ).catch(() => { });
+          ).catch(onPingRefused);
         }
       }
     }, 15000); // Check every 15 seconds
@@ -703,7 +710,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
                     toggleOnline();
                     if (nextState) {
                       navigator.geolocation.getCurrentPosition((pos) => {
-                        deliveryAPI.updateLocation(pos.coords.latitude, pos.coords.longitude, true).catch(() => { });
+                        deliveryAPI.updateLocation(pos.coords.latitude, pos.coords.longitude, true, { ping: false }).catch(() => { });
                         const deliveryPartnerId = deliveryPartnerIdRef.current || getStoredDeliveryPartnerId();
                         deliveryPartnerIdRef.current = deliveryPartnerId;
                         if (deliveryPartnerId) {

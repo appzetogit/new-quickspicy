@@ -15,6 +15,7 @@ let orderWatchdogInterval = null;
 let incentiveSweepInterval = null;
 let payoutStatementInterval = null;
 let funnelCleanupInterval = null;
+let autoOfflineInterval = null;
 
 const shutdown = async (signal) => {
     logger.info(`${signal} received, stopping scheduled jobs`);
@@ -25,6 +26,7 @@ const shutdown = async (signal) => {
     if (incentiveSweepInterval) clearInterval(incentiveSweepInterval);
     if (payoutStatementInterval) clearInterval(payoutStatementInterval);
     if (funnelCleanupInterval) clearInterval(funnelCleanupInterval);
+    if (autoOfflineInterval) clearInterval(autoOfflineInterval);
 
     try {
         await disconnectDB();
@@ -183,6 +185,23 @@ const start = async () => {
             } catch (err) {
                 logger.error(`Rider photo cleanup error: ${err.message}`);
             }
+            try {
+                const { cleanupOldRoutes } = await import('../src/modules/food/delivery/services/riderRoute.service.js');
+                const removed = await cleanupOldRoutes();
+                if (removed) logger.info(`Rider route cleanup: ${removed} points removed`);
+            } catch (err) {
+                logger.error(`Rider route cleanup error: ${err.message}`);
+            }
+        };
+
+        // The night's automatic offline, to the minute.
+        const runAutoOffline = async () => {
+            try {
+                const { autoOfflineRiders } = await import('../src/modules/food/delivery/services/riderAutoOffline.service.js');
+                await autoOfflineRiders();
+            } catch (err) {
+                logger.error(`Auto offline error: ${err.message}`);
+            }
         };
 
         await runExpire();
@@ -197,6 +216,7 @@ const start = async () => {
         incentiveSweepInterval = setInterval(runIncentiveSweep, 60 * 60 * 1000);
         payoutStatementInterval = setInterval(runPayoutStatements, 6 * 60 * 60 * 1000);
         void runPayoutStatements();
+        autoOfflineInterval = setInterval(runAutoOffline, 60 * 1000);
         funnelCleanupInterval = setInterval(runFunnelCleanup, 24 * 60 * 60 * 1000);
         void runFunnelCleanup();
 

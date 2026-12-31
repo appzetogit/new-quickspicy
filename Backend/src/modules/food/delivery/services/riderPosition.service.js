@@ -2,6 +2,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { checkRiderNearDrop } from '../../orders/services/customerNotify.service.js';
 import { refreshOrderEta } from '../../orders/services/eta.service.js';
 import { toFix } from './riderFix.js';
+import { recordRoutePoint } from './riderRoute.service.js';
 
 /** Orders a rider is on the way with, from accepting to handing over. */
 const RIDER_ACTIVE_STATUSES = ['created', 'confirmed', 'preparing', 'ready_for_pickup', 'reached_pickup', 'picked_up', 'reached_drop'];
@@ -88,6 +89,7 @@ export async function saveRiderActiveOrdersPosition({ riderId, lat: rawLat, lng:
         select: { id: true },
     });
     if (!active.length) return;
+    await recordRoutePoint({ orderIds: active.map((o) => o.id), riderId, lat, lng, at });
     await prisma.foodOrder.updateMany({
         where: { id: { in: active.map((o) => o.id) } },
         data: { riderLat: lat, riderLng: lng, riderLocationAt: at },

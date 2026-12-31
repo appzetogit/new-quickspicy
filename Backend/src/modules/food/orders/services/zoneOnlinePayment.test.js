@@ -328,3 +328,37 @@ test('admin: the zone patch saves the online switch and the read shows it', asyn
     const bad = await callController(updateZoneCodSettings, { params: { id: zoneId }, body: { onlinePaymentEnabled: 'maybe' } });
     assert.equal(bad.status, 400);
 });
+
+test('wallet off in a zone: full and part payment refused, balance still shown, other zones untouched (ADM-06)', async () => {
+    const userId = await customerWithWallet(5000);
+    const saved = await callController(updateZoneCodSettings, { params: { id: site.on.zoneId }, body: { walletPaymentEnabled: false } });
+    assert.equal(saved.body.data.zone.walletPaymentEnabled, false);
+    assert.equal(saved.body.data.zone.effectiveOnlinePayment.walletAllowed, false);
+    try {
+        const { wallet, paymentAvailability } = await calculateOrder(userId, cart(site.on));
+        assert.deepEqual(
+            [wallet.balance, wallet.canUse, wallet.coversAll, wallet.walletAmount, wallet.withCash.canUse, wallet.withCash.walletAmount],
+            [5000, false, false, 0, false, 0],
+        );
+        assert.equal(wallet.onlineAmount, wallet.withCash.cashAmount);
+        assert.equal(paymentAvailability.walletPaymentAvailable, false);
+        assert.equal(paymentAvailability.walletPaymentMessage, 'Wallet payment is not available at the moment.');
+
+        const orders = () => prisma.foodOrder.count({ where: { userId } });
+        for (const pay of [{ paymentMethod: 'wallet' }, { paymentMethod: 'cash', useWallet: true }, { paymentMethod: 'razorpay', useWallet: true }]) {
+            await assert.rejects(createOrder(userId, cart(site.on, pay)), /Wallet payment is not available at the moment/);
+        }
+        assert.equal(await orders(), 0);
+        await createOrder(userId, cart(site.on, { paymentMethod: 'cash' }));
+        assert.equal(await orders(), 1);
+        assert.equal((await calculateOrder(userId, cart(site.on))).wallet.balance, 5000, 'the balance is untouched');
+
+        const elsewhere = await calculateOrder(userId, cart(site.off));
+        assert.equal(elsewhere.wallet.canUse, true);
+        assert.equal(elsewhere.paymentAvailability.walletPaymentAvailable, true);
+    } finally {
+        await callController(updateZoneCodSettings, { params: { id: site.on.zoneId }, body: { walletPaymentEnabled: null } });
+    }
+    await createOrder(userId, cart(site.on, { paymentMethod: 'wallet' }));
+    assert.ok((await calculateOrder(userId, cart(site.on))).wallet.balance < 5000);
+});

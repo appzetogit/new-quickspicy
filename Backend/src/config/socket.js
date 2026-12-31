@@ -399,6 +399,13 @@ export const initSocket = async (server) => {
             if (trip.userId) socket.to(roomNames.user(trip.userId)).emit('location-update', payload);
             if (trip.restaurantId) socket.to(roomNames.restaurant(trip.restaurantId)).emit('location-update', payload);
 
+            // ─── The route the rider really took, on every order they carry ───
+            import('../modules/food/delivery/services/riderRoute.service.js')
+                .then(({ recordRoutePoint }) => recordRoutePoint({
+                    orderIds: socket.data?.activeOrders?.ids || [trip.id], riderId: userId, lat, lng, accuracy, at: new Date(now),
+                }))
+                .catch((e) => logger.error(`Route point save failed: ${e.message}`));
+
             // ─── Scalable Persistence (BullMQ + Redis "Hot" Buffering) ───
             try {
                 const { getTrackingQueue } = await import('../queues/index.js');

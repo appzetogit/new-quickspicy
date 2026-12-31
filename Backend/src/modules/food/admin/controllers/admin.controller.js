@@ -959,6 +959,16 @@ export async function addDeliveryPartnerBonus(req, res, next) {
     }
 }
 
+export async function getDeliveryOrderRoute(req, res, next) {
+    try {
+        const { getOrderRoute } = await import('../../delivery/services/riderRoute.service.js');
+        const data = await getOrderRoute(req.params.orderId);
+        res.status(200).json({ success: true, message: 'Route fetched successfully', data });
+    } catch (error) {
+        next(error);
+    }
+}
+
 export async function getDeliveryEarnings(req, res, next) {
     try {
         const data = await adminService.getDeliveryEarnings(req.query || {});
@@ -1899,7 +1909,7 @@ export async function getZoneDependencies(req, res, next) {
 // ----- COD & User Payments -----
 const ZONE_PAYMENT_SELECT = {
     id: true, name: true, city: true,
-    codEnabled: true, codMinDeliveredOrders: true, onlinePaymentEnabled: true,
+    codEnabled: true, codMinDeliveredOrders: true, onlinePaymentEnabled: true, walletPaymentEnabled: true,
     parentZoneId: true, parentZone: { select: { name: true } },
 };
 
@@ -1913,6 +1923,7 @@ const zonePaymentView = (zone, platformCodEnabled, main = null) => {
             ...zone,
             codEnabled: zone.codEnabled ?? main.codEnabled,
             onlinePaymentEnabled: zone.onlinePaymentEnabled ?? main.onlinePaymentEnabled,
+            walletPaymentEnabled: zone.walletPaymentEnabled ?? main.walletPaymentEnabled,
             codMinDeliveredOrders: Number(zone.codMinDeliveredOrders) > 0
                 ? zone.codMinDeliveredOrders
                 : main.codMinDeliveredOrders,

@@ -1,5 +1,6 @@
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
+import { routeDistances } from '../../delivery/services/riderRoute.service.js';
 
 /**
  * What every rider earned, order by order.
@@ -100,6 +101,7 @@ export async function getDeliveryEarnings(query = {}) {
             select: {
                 id: true, orderId: true, orderStatus: true, createdAt: true,
                 riderEarning: true, deliveryFee: true, total: true, riderPayBasis: true, riderPayWaived: true,
+                distanceKm: true, roadDistanceKm: true, travelledKm: true,
                 deliveryPartner: { select: { id: true, name: true, phone: true } },
                 restaurant: { select: { restaurantName: true } },
             },
@@ -125,6 +127,9 @@ export async function getDeliveryEarnings(query = {}) {
         prisma.foodOrder.groupBy({ by: ['dispatchDeliveryPartnerId'], where }),
     ]);
 
+    const routes = await routeDistances(orders.map((o) => o.id));
+    const km = (value) => (value == null ? null : num(value));
+
     const earnings = orders.map((order) => ({
         transactionId: order.id,
         orderId: order.orderId || 'N/A',
@@ -140,6 +145,12 @@ export async function getDeliveryEarnings(query = {}) {
         riderPayWaived: num(order.riderPayWaived),
         orderTotal: num(order.total),
         deliveryFee: num(order.deliveryFee),
+        /// What the rider really rode with this order; null before routes were
+        /// recorded (31 Dec 2026), or when the phone sent no positions.
+        travelledKm: km(order.travelledKm ?? routes.get(order.id)?.km),
+        hasRoute: (routes.get(order.id)?.points || 0) > 1,
+        /// Restaurant to customer: by road when Google gave it, else straight.
+        deliveryKm: km(order.roadDistanceKm ?? order.distanceKm),
         orderStatus: order.orderStatus || 'N/A',
         createdAt: order.createdAt,
     }));

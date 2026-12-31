@@ -256,6 +256,14 @@ main .min-h-screen {
   min-height: 100%;
 }
 
+/* Admin pages fill the screen, however large (client ADM-08). Some 90 of them
+ * centre themselves in a fixed width (max-w-3xl to 7xl), which left empty bands
+ * down both sides of a big monitor while tables scrolled sideways in between.
+ * Narrower caps are left alone: those are empty-state texts and small cards. */
+.admin-content :is(.max-w-3xl, .max-w-4xl, .max-w-5xl, .max-w-6xl, .max-w-7xl, .max-w-screen-xl, .max-w-screen-2xl).mx-auto {
+  max-width: none;
+}
+
 main .overflow-x-auto:has(> table) {
   /* The variable is measured per table -- see useFitTablesToViewport -- because
    * one constant cannot describe the chrome above every table: a page with nine

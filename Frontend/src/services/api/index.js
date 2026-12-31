@@ -1199,6 +1199,9 @@ export const adminAPI = {
       params,
       contextModule: "admin",
     }),
+  /** The road the rider really took with one order. */
+  getDeliveryOrderRoute: (orderId) =>
+    apiClient.get(`/food/admin/delivery/earnings/${String(orderId)}/route`, { contextModule: "admin" }),
   addDeliveryPartnerBonus: (deliveryPartnerId, amount, reference = "") =>
     apiClient.post(
       "/food/admin/delivery/bonus",
@@ -1522,6 +1525,9 @@ export const adminAPI = {
     apiClient.patch("/food/admin/dispatch/settings", body ?? {}, { contextModule: "admin" }),
   updateZoneDispatchMode: (zoneId, dispatchMode) =>
     apiClient.patch(`/food/admin/dispatch/zones/${String(zoneId)}`, { dispatchMode }, { contextModule: "admin" }),
+  /** 'HH:MM', 'off', or null to follow the main zone / platform. */
+  updateZoneAutoOffline: (zoneId, riderAutoOfflineTime) =>
+    apiClient.patch(`/food/admin/dispatch/zones/${String(zoneId)}`, { riderAutoOfflineTime }, { contextModule: "admin" }),
   getDispatchQueue: () =>
     apiClient.get("/food/admin/dispatch/queue", { contextModule: "admin" }),
   getEligibleRiders: (orderId, includeOffline = false, { search = "", offlinePage = 1 } = {}) =>
@@ -2777,13 +2783,14 @@ export const deliveryAPI = {
   updateOnlineStatus: (isOnline) =>
     apiClient.patch(
       "/food/delivery/availability",
-      { status: isOnline ? "online" : "offline" },
+      { status: isOnline ? "online" : "offline", ping: false },
       { contextModule: "delivery" },
     ),
+  /** `ping: false` in extras = the rider pressed the button; else it is the phone reporting. */
   updateLocation: (latitude, longitude, isOnline, extras = {}) =>
     apiClient.patch(
       "/food/delivery/availability",
-      { status: isOnline ? "online" : "offline", latitude, longitude, ...extras },
+      { status: isOnline ? "online" : "offline", latitude, longitude, ping: true, ...extras },
       { contextModule: "delivery" },
     ),
   /** Orders */

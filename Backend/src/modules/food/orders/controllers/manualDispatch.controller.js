@@ -7,6 +7,7 @@ import {
     listEligibleRiders,
     listManualQueue,
     listZoneDispatchModes,
+    setZoneAutoOffline,
     setZoneDispatchMode,
     setZoneRidersFromZoneOnly,
     withdrawManualAssignment,
@@ -39,13 +40,15 @@ export const updateZoneDispatch = wrap(async (req, res) => {
     if (hasFlag && typeof body.ridersFromZoneOnly !== 'boolean') {
         throw new ValidationError('ridersFromZoneOnly must be true or false');
     }
+    const hasOffline = Object.prototype.hasOwnProperty.call(body, 'riderAutoOfflineTime');
     // dispatchMode keeps its old meaning (absent or null = platform default),
-    // except that a body carrying only ridersFromZoneOnly leaves the mode alone.
-    const setMode = !hasFlag || Object.prototype.hasOwnProperty.call(body, 'dispatchMode');
+    // except that a body carrying only the other settings leaves the mode alone.
+    const setMode = !(hasFlag || hasOffline) || Object.prototype.hasOwnProperty.call(body, 'dispatchMode');
     const mode = body.dispatchMode ?? null;
     if (setMode && ![null, 'auto', 'manual'].includes(mode)) throw new ValidationError('Choose default, automatic or manual');
 
     const result = setMode ? await setZoneDispatchMode(zoneId, mode) : { zoneId };
+    if (hasOffline) Object.assign(result, await setZoneAutoOffline(zoneId, body.riderAutoOfflineTime));
     if (hasFlag) Object.assign(result, await setZoneRidersFromZoneOnly(zoneId, body.ridersFromZoneOnly));
     ok(res, result, 'Zone dispatch settings updated');
 });

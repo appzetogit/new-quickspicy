@@ -42,6 +42,11 @@ const ONLINE_MODES = [
   { value: OFF, label: "Off" },
 ]
 
+const noMethodText = (walletOff) =>
+  walletOff
+    ? "Cash, online payment and the wallet are all off here. Customers cannot place an order."
+    : "Cash and online payment are both off here. Customers can only pay with a wallet that covers the whole order."
+
 const zoneIdOf = (zone) => String(zone?.id || zone?._id || "")
 
 const REASON_TEXT = {
@@ -122,6 +127,7 @@ export default function CodPayments() {
         mode: modeOf(zone?.codEnabled),
         minDeliveredOrders: String(Number(zone?.codMinDeliveredOrders) || 0),
         onlineMode: modeOf(zone?.onlinePaymentEnabled),
+        walletMode: modeOf(zone?.walletPaymentEnabled),
       }
     )
   }
@@ -137,7 +143,8 @@ export default function CodPayments() {
     return (
       draft.mode !== modeOf(zone?.codEnabled) ||
       (Number(draft.minDeliveredOrders) || 0) !== (Number(zone?.codMinDeliveredOrders) || 0) ||
-      (draft.onlineMode || FOLLOW) !== modeOf(zone?.onlinePaymentEnabled)
+      (draft.onlineMode || FOLLOW) !== modeOf(zone?.onlinePaymentEnabled) ||
+      (draft.walletMode || FOLLOW) !== modeOf(zone?.walletPaymentEnabled)
     )
   }
 
@@ -182,6 +189,7 @@ export default function CodPayments() {
         codMinDeliveredOrders: minDeliveredOrders,
         // Same tri-state as COD: null follows the platform, which is on.
         onlinePaymentEnabled: codEnabledOf(draft.onlineMode || FOLLOW),
+        walletPaymentEnabled: codEnabledOf(draft.walletMode || FOLLOW),
       })
       setDrafts((prev) => {
         const next = { ...prev }
@@ -190,7 +198,7 @@ export default function CodPayments() {
       })
       toast.success(`Saved payment settings for ${zone?.name || "this zone"}`)
       if (draftLeavesNoMethod(draft)) {
-        toast.warning("Cash and online payment are both off here. Customers can only pay with a wallet that covers the whole order.")
+        toast.warning(noMethodText(draft.walletMode === OFF))
       }
       await fetchSettings({ showSpinner: false })
     } catch (e) {
@@ -221,7 +229,8 @@ export default function CodPayments() {
         <p className="text-sm text-slate-600">
           Decide where customers may pay cash on delivery, and how many delivered orders they need
           before it is offered to them. Online payment (Razorpay at checkout) can also be switched
-          off for a zone; wallet payments and the rider&apos;s cash-collection QR are not affected.
+          off for a zone, and so can paying from the wallet, in full or in part. Wallet balances and
+          the rider&apos;s cash-collection QR are not affected.
         </p>
       </div>
 
@@ -319,8 +328,8 @@ export default function CodPayments() {
 
                   return (
                     <div key={id} className="px-6 py-5">
-                      <div className="flex flex-col xl:flex-row xl:items-end gap-4">
-                        <div className="xl:w-56">
+                      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(17rem,100%),1fr))]">
+                        <div>
                           <p className="text-sm font-semibold text-slate-900">
                             {zone?.name || "Unnamed zone"}
                           </p>
@@ -330,7 +339,7 @@ export default function CodPayments() {
                           ) : null}
                         </div>
 
-                        <div className="xl:w-72">
+                        <div>
                           <Label className="text-xs font-semibold text-slate-700">Cash on delivery</Label>
                           <div className="mt-1.5 inline-flex rounded-lg border border-slate-300 overflow-hidden">
                             {MODES.map((mode) => (
@@ -351,7 +360,7 @@ export default function CodPayments() {
                           </div>
                         </div>
 
-                        <div className="xl:w-64">
+                        <div>
                           <Label className="text-xs font-semibold text-slate-700">
                             Minimum delivered orders
                           </Label>
@@ -375,7 +384,7 @@ export default function CodPayments() {
                           </p>
                         </div>
 
-                        <div className="xl:w-72">
+                        <div>
                           <Label className="text-xs font-semibold text-slate-700">Online payment</Label>
                           <div className="mt-1.5 inline-flex rounded-lg border border-slate-300 overflow-hidden">
                             {ONLINE_MODES.map((mode) => (
@@ -400,7 +409,33 @@ export default function CodPayments() {
                           </p>
                         </div>
 
-                        <div className="flex-1">
+                        <div>
+                          <Label className="text-xs font-semibold text-slate-700">Wallet payment</Label>
+                          <div className="mt-1.5 inline-flex rounded-lg border border-slate-300 overflow-hidden">
+                            {ONLINE_MODES.map((mode) => (
+                              <button
+                                key={mode.value}
+                                type="button"
+                                disabled={saving}
+                                onClick={() => patchDraft(zone, { walletMode: mode.value })}
+                                className={`px-3 py-2 text-xs font-semibold transition-colors border-r border-slate-300 last:border-r-0 disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  (draft.walletMode || FOLLOW) === mode.value
+                                    ? "bg-blue-600 text-white"
+                                    : "bg-white text-slate-700 hover:bg-slate-50"
+                                }`}
+                              >
+                                {mode.value === FOLLOW && zone?.parentZoneId ? "Follow main zone" : mode.label}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Platform default is on. Off stops full and part payment from the wallet
+                            for orders in this zone. Customers still see their balance, and refunds
+                            still reach it.
+                          </p>
+                        </div>
+
+                        <div>
                           <p className="text-xs font-semibold text-slate-700">What this means now</p>
                           <div className="mt-1.5 space-y-1">
                             {effectiveRows(zone?.effective).map((row) => (
@@ -436,12 +471,17 @@ export default function CodPayments() {
                                   : "on"}
                               </span>
                             </p>
+                            <p className="text-xs text-slate-600">
+                              <span className="text-slate-500">Wallet payment:</span>{" "}
+                              <span className={`font-semibold ${zone?.effectiveOnlinePayment?.walletAllowed === false ? "text-red-600" : "text-emerald-600"}`}>
+                                {zone?.effectiveOnlinePayment?.walletAllowed === false ? "off" : "on"}
+                              </span>
+                            </p>
                           </div>
                           {zone?.effectiveOnlinePayment?.bothOff || draftLeavesNoMethod(draft) ? (
                             <p className="mt-1.5 text-xs text-red-600 flex items-start gap-1">
                               <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                              Cash and online payment are both off here. Customers can only pay with
-                              a wallet that covers the whole order.
+                              {noMethodText((draft.walletMode || FOLLOW) === OFF || ((draft.walletMode || FOLLOW) === FOLLOW && zone?.effectiveOnlinePayment?.walletAllowed === false))}
                             </p>
                           ) : null}
                           {dirty ? (
@@ -451,7 +491,7 @@ export default function CodPayments() {
                           ) : null}
                         </div>
 
-                        <div className="xl:self-center">
+                        <div className="self-center">
                           <Button
                             type="button"
                             size="sm"

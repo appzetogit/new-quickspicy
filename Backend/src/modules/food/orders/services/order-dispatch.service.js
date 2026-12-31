@@ -1,3 +1,4 @@
+import { DEFAULT_AUTO_OFFLINE, parseAutoOfflineTime } from '../../delivery/services/riderAutoOffline.service.js';
 import { RIDER_PHOTO_MODES } from '../../delivery/services/riderDutyPhoto.service.js';
 import { prisma } from '../../../../config/prisma.js';
 import { toOrder, orderInclude } from '../order.mapper.js';
@@ -349,6 +350,7 @@ export async function getDispatchSettings() {
       Math.trunc(Number(row?.maxActiveOrdersPerRider)) || 1)),
     ...Object.fromEntries(Object.entries(LIMITS).map(([key, [fallback]]) => [key, row?.[key] ?? fallback])),
     riderPhotoMode: row?.riderPhotoMode || 'off',
+    riderAutoOfflineTime: row?.riderAutoOfflineTime || DEFAULT_AUTO_OFFLINE,
   };
 }
 
@@ -403,6 +405,7 @@ export async function updateDispatchSettings(dispatchMode, adminId, extra = {}) 
     if (!RIDER_PHOTO_MODES.includes(extra.riderPhotoMode)) throw new ValidationError('Rider photo must be off, optional or mandatory');
     data.riderPhotoMode = extra.riderPhotoMode;
   }
+  if (extra.riderAutoOfflineTime !== undefined) data.riderAutoOfflineTime = parseAutoOfflineTime(extra.riderAutoOfflineTime);
   const before = await getDispatchSettings();
   await prisma.foodSettings.upsert({
     where: { key: 'dispatch' },

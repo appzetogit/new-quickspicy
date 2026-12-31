@@ -217,7 +217,7 @@ export default function FeedNavbar({ className = "" }) {
       if (latitude && longitude && 
           latitude >= -90 && latitude <= 90 && 
           longitude >= -180 && longitude <= 180) {
-        await deliveryAPI.updateLocation(latitude, longitude, next);
+        await deliveryAPI.updateLocation(latitude, longitude, next, { ping: false });
         debugLog('? Online status and location updated in backend:', { 
           isOnline: next, 
           latitude, 

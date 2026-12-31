@@ -1,5 +1,6 @@
 import { sendResponse } from '../../../../utils/response.js';
 import { getDutyPhotoStatus, saveDutyPhoto } from '../services/riderDutyPhoto.service.js';
+import { clearAutoOffline } from '../services/riderAutoOffline.service.js';
 import { reportRunningLate } from '../../orders/services/orderDelay.service.js';
 import { recordChangeOwed, getChangeOwedForRider } from '../../orders/services/changeCredit.service.js';
 import { confirmCompanyUpiPayment } from '../../orders/services/companyCollection.service.js';
@@ -13,6 +14,8 @@ import { confirmCompanyUpiPayment } from '../../orders/services/companyCollectio
 /** The rider's daily photo: does the app need it now, and the photo itself. */
 export const dutyPhotoStatusController = async (req, res, next) => {
     try {
+        // The app asks this as the rider taps Go online.
+        await clearAutoOffline(req.user?.userId);
         return sendResponse(res, 200, 'Photo status', await getDutyPhotoStatus(req.user?.userId));
     } catch (error) {
         return next(error);

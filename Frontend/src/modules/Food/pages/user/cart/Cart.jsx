@@ -1550,19 +1550,21 @@ export default function Cart() {
   // Only an explicit false hides a method: an older server sends nothing.
   const onlinePaymentOff = paymentAvailability?.onlinePaymentAvailable === false
   const codOff = paymentAvailability?.codAvailable === false
-  const walletCoversTotal = walletBalance >= total && total > 0
+  const walletOff = paymentAvailability?.walletPaymentAvailable === false
+  const walletCoversTotal = !walletOff && walletBalance >= total && total > 0
   const noPaymentMethod = onlinePaymentOff && codOff && !walletCoversTotal
 
   // Move off a method this zone does not take, to one it does.
   useEffect(() => {
     const unavailable =
       (selectedPaymentMethod === "razorpay" && onlinePaymentOff) ||
-      (selectedPaymentMethod === "cash" && codOff)
+      (selectedPaymentMethod === "cash" && codOff) ||
+      (selectedPaymentMethod === "wallet" && walletOff)
     if (!unavailable) return
     if (selectedPaymentMethod !== "cash" && !codOff) setSelectedPaymentMethod("cash")
     else if (walletCoversTotal) setSelectedPaymentMethod("wallet")
     else if (selectedPaymentMethod !== "razorpay" && !onlinePaymentOff) setSelectedPaymentMethod("razorpay")
-  }, [selectedPaymentMethod, onlinePaymentOff, codOff, walletCoversTotal])
+  }, [selectedPaymentMethod, onlinePaymentOff, codOff, walletOff, walletCoversTotal])
   const savings = effectivePricing.savings
   const itemDiscountAmount = appliedCoupon && discount > 0 ? discount : 0
   // Each offer on its own line: off the food, or off the delivery fee.
@@ -2531,6 +2533,13 @@ export default function Cart() {
         return
       }
 
+      if (error.response?.status === 400 && /wallet payment is not available/i.test(errorMessage)) {
+        setPaymentAvailability((prev) => ({ ...(prev || {}), walletPaymentAvailable: false, walletPaymentMessage: errorMessage }))
+        toast.error(errorMessage)
+        setIsPlacingOrder(false)
+        return
+      }
+
       alert(errorMessage)
       setIsPlacingOrder(false)
     }
@@ -2618,7 +2627,7 @@ export default function Cart() {
               !canPlaceOrder ||
               servicePaused ||
               noPaymentMethod ||
-              (selectedPaymentMethod === "wallet" && walletBalance < total)
+              (selectedPaymentMethod === "wallet" && (walletOff || walletBalance < total))
             }
             className="shrink-0 min-w-[132px] px-5 rounded-full text-white font-bold text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
             style={{
@@ -4023,8 +4032,12 @@ export default function Cart() {
                           color: 'bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400',
                           selectedColor: 'bg-blue-500 text-white',
                           subInfo: `Bal: ${RUPEE_SYMBOL}${walletBalance.toFixed(0)}`,
-                          disabled: walletBalance < total,
-                          disabledText: 'Low Balance'
+                          // Switched off here: the balance still shows, with the reason.
+                          showSubInfo: walletOff,
+                          disabled: walletOff || walletBalance < total,
+                          disabledText: walletOff
+                            ? paymentAvailability?.walletPaymentMessage || 'Wallet payment is not available at the moment.'
+                            : 'Low Balance'
                         },
                       ].map((option) => (
                         <button
@@ -4067,7 +4080,7 @@ export default function Cart() {
                                   }`}>
                                   {option.description}
                                 </p>
-                                {option.subInfo && !option.disabled && (
+                                {option.subInfo && (!option.disabled || option.showSubInfo) && (
                                   <>
                                     <span className={`w-1 h-1 rounded-full ${selectedPaymentMethod === option.id ? 'bg-white/40' : 'bg-orange-300 dark:bg-orange-700'
                                       }`} />

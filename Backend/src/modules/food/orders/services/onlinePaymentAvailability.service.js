@@ -29,6 +29,23 @@ export const ONLINE_PAYMENT_OFF_MESSAGE =
 export const NO_PAYMENT_METHOD_MESSAGE =
     'No payment method is available for this order in this area right now. Please try again later or contact support.';
 
+/** What the customer is told when wallet payment is off here (client's words, ADM-06). */
+export const WALLET_PAYMENT_OFF_MESSAGE = 'Wallet payment is not available at the moment.';
+
+/**
+ * Whether the wallet may pay for an order in this zone, in full or in part.
+ * Null is on. Only spending on new orders stops: the balance stays the
+ * customer's, and refunds and top-ups go on.
+ */
+export const decideWalletPayment = (zone) => zone?.walletPaymentEnabled !== false;
+
+/** The full check. Not cached, as below. */
+export async function isWalletPaymentAvailable({ zoneId }) {
+    const zone = zoneId ? await effectiveZoneSettings(zoneId, ['walletPaymentEnabled']) : null;
+    const allowed = decideWalletPayment(zone);
+    return { allowed, message: allowed ? '' : WALLET_PAYMENT_OFF_MESSAGE };
+}
+
 /**
  * Decide from a zone already in hand. Pure, so the rule is tested on its own.
  *
@@ -69,7 +86,11 @@ export const decideNoPaymentMethod = ({ codAllowed, onlineAllowed, walletCoversA
 export const effectiveOnlinePayment = (zone, effectiveCodResult) => {
     const online = decideOnlinePayment(zone);
     const codForAnyone = Boolean(effectiveCodResult?.returningCustomer?.allowed);
-    return { ...online, bothOff: !online.allowed && !codForAnyone };
+    return {
+        ...online,
+        bothOff: !online.allowed && !codForAnyone,
+        walletAllowed: decideWalletPayment(zone),
+    };
 };
 
 /**
@@ -93,20 +114,23 @@ export async function isOnlinePaymentAvailable({ zoneId }) {
  * @param {{userId?: string, zoneId?: string|null, walletCoversAll?: boolean}} input
  */
 export async function resolvePaymentAvailability({ userId, zoneId, walletCoversAll = false }) {
-    const [cod, online] = await Promise.all([
+    const [cod, online, wallet] = await Promise.all([
         isCodAvailable({ userId, zoneId }),
         isOnlinePaymentAvailable({ zoneId }),
+        isWalletPaymentAvailable({ zoneId }),
     ]);
     const noPaymentMethod = decideNoPaymentMethod({
         codAllowed: cod.allowed,
         onlineAllowed: online.allowed,
-        walletCoversAll,
+        walletCoversAll: walletCoversAll && wallet.allowed,
     });
     return {
         codAvailable: cod.allowed,
         codMessage: cod.message || '',
         onlinePaymentAvailable: online.allowed,
         onlinePaymentMessage: online.message || '',
+        walletPaymentAvailable: wallet.allowed,
+        walletPaymentMessage: wallet.message,
         noPaymentMethodAvailable: noPaymentMethod,
         noPaymentMethodMessage: noPaymentMethod ? NO_PAYMENT_METHOD_MESSAGE : '',
     };

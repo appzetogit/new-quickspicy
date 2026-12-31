@@ -112,7 +112,7 @@ export default function AdminLayout() {
         {/* Page Content */}
         <main
           ref={mainContentRef}
-          className="flex-1 min-h-0 w-full max-w-full overflow-x-hidden overflow-y-auto bg-neutral-100"
+          className="admin-content flex-1 min-h-0 w-full max-w-full overflow-x-hidden overflow-y-auto bg-neutral-100"
         >
           {/*
             The router lazy-loads every admin route, and its Suspense sits

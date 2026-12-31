@@ -7,6 +7,7 @@ import { addOrderJob } from '../../../../queues/producers/order.producer.js';
 import { runUnscoped } from '../../../../core/roles/adminScope.context.js';
 import { riderZoneVerdicts, riderBlockText, snapshotOrderCohort, cohortOfZone, zoneIdsOfCohort, CROSS_COHORT_BLOCKS } from '../../shared/riderServiceArea.js';
 import { zoneFamilyIds } from '../../shared/zoneHierarchy.js';
+import { parseAutoOfflineTime } from '../../delivery/services/riderAutoOffline.service.js';
 import {
   buildDeliverySocketPayload,
   getRiderActiveOrderCounts,
@@ -805,6 +806,14 @@ export async function setZoneRidersFromZoneOnly(zoneId, value) {
   return { zoneId: String(zoneId), ridersFromZoneOnly: Boolean(value) };
 }
 
+/** When this zone's riders go offline by themselves; null = follow the main zone, then the platform. */
+export async function setZoneAutoOffline(zoneId, value) {
+  const riderAutoOfflineTime = value == null || value === '' ? null : parseAutoOfflineTime(value);
+  const { count } = await prisma.foodZone.updateMany({ where: { id: String(zoneId) }, data: { riderAutoOfflineTime } });
+  if (!count) throw new NotFoundError('Zone not found');
+  return { zoneId: String(zoneId), riderAutoOfflineTime };
+}
+
 export async function setZoneDispatchMode(zoneId, mode) {
   const value = mode === 'manual' || mode === 'auto' ? mode : null;
   const before = await getDispatchModeForZone(zoneId);
@@ -824,8 +833,8 @@ export async function listZoneDispatchModes() {
     prisma.foodZone.findMany({
       where: { isActive: true },
       select: {
-        id: true, name: true, dispatchMode: true, ridersFromZoneOnly: true, parentZoneId: true,
-        parentZone: { select: { name: true } }, cityRef: { select: { name: true } },
+        id: true, name: true, dispatchMode: true, ridersFromZoneOnly: true, parentZoneId: true, riderAutoOfflineTime: true,
+        parentZone: { select: { name: true, riderAutoOfflineTime: true } }, cityRef: { select: { name: true } },
       },
       orderBy: { name: 'asc' },
     }),
@@ -842,6 +851,8 @@ export async function listZoneDispatchModes() {
       effectiveMode: zoneModes.get(z.id) || global,
       // Small zones always take only their own riders.
       ridersFromZoneOnly: Boolean(z.ridersFromZoneOnly || z.parentZoneId),
+      riderAutoOfflineTime: z.riderAutoOfflineTime || null,
+      effectiveAutoOfflineTime: z.riderAutoOfflineTime || z.parentZone?.riderAutoOfflineTime || settings.riderAutoOfflineTime,
       parentZoneId: z.parentZoneId || null,
       parentZoneName: z.parentZone?.name || null,
     })),

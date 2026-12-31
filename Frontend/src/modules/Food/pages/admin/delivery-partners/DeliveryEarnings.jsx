@@ -3,6 +3,7 @@ import { Search, Download, ChevronDown, DollarSign, Calendar, Filter, Loader2, F
 import { adminAPI } from "@food/api"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@food/components/ui/dropdown-menu"
 import { toast } from "sonner"
+import RiderRouteButton from "@food/components/admin/RiderRouteButton"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -19,6 +20,8 @@ const formatNumberForExport = (amount) => {
     useGrouping: false,
   })
 }
+
+const formatKm = (km) => (km == null ? "—" : `${Number(km).toFixed(2)} km`)
 
 const formatDate = (dateString) => {
   if (!dateString) return 'N/A'
@@ -135,6 +138,8 @@ export default function DeliveryEarnings() {
       { key: "amount", label: "Earning" },
       { key: "orderTotal", label: "Order Total" },
       { key: "deliveryFee", label: "Delivery Fee" },
+      { key: "travelledKm", label: "Distance Travelled (km)" },
+      { key: "deliveryKm", label: "Restaurant to Customer (km)" },
       { key: "orderStatus", label: "Status" },
       { key: "createdAt", label: "Date & Time" },
     ]
@@ -148,6 +153,8 @@ export default function DeliveryEarnings() {
       amount: formatNumberForExport(earning.amount),
       orderTotal: formatNumberForExport(earning.orderTotal),
       deliveryFee: formatNumberForExport(earning.deliveryFee),
+      travelledKm: earning.travelledKm ?? '',
+      deliveryKm: earning.deliveryKm ?? '',
       orderStatus: earning.orderStatus || 'N/A',
       createdAt: formatDate(earning.createdAt)
     }))
@@ -177,6 +184,8 @@ export default function DeliveryEarnings() {
           row.amount,
           row.orderTotal,
           row.deliveryFee,
+          row.travelledKm,
+          row.deliveryKm,
           row.orderStatus,
           row.createdAt
         ])
@@ -444,6 +453,8 @@ export default function DeliveryEarnings() {
                   <th className="px-4 py-3 text-left text-xs font-bold text-slate-700 uppercase">Earning</th>
                   <th className="px-4 py-3 text-left text-xs font-bold text-slate-700 uppercase">Order Total</th>
                   <th className="px-4 py-3 text-left text-xs font-bold text-slate-700 uppercase">Delivery Fee</th>
+                  <th className="px-4 py-3 text-left text-xs font-bold text-slate-700 uppercase" title="The road the rider really took, from accepting the order to handing it over">Distance Travelled</th>
+                  <th className="px-4 py-3 text-left text-xs font-bold text-slate-700 uppercase">Restaurant to Customer</th>
                   <th className="px-4 py-3 text-left text-xs font-bold text-slate-700 uppercase">Status</th>
                   <th className="px-4 py-3 text-left text-xs font-bold text-slate-700 uppercase">Date &amp; Time</th>
                 </tr>
@@ -451,7 +462,7 @@ export default function DeliveryEarnings() {
               <tbody className="divide-y divide-slate-100">
                 {earnings.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-4 py-12 text-center">
+                    <td colSpan={12} className="px-4 py-12 text-center">
                       <div className="flex flex-col items-center justify-center">
                         <p className="text-lg font-semibold text-slate-700 mb-1">No Earnings Found</p>
                         <p className="text-sm text-slate-500">No earnings match your filters</p>
@@ -484,6 +495,15 @@ export default function DeliveryEarnings() {
                       </td>
                       <td className="px-4 py-3 text-sm text-slate-700">
                         {formatCurrency(earning.deliveryFee)}
+                      </td>
+                      <td className="px-4 py-3 text-sm font-medium text-slate-900 whitespace-nowrap">
+                        {earning.travelledKm == null
+                          ? <span className="font-normal text-slate-400" title="Routes are recorded for orders from 31 Dec 2026">Not recorded</span>
+                          : formatKm(earning.travelledKm)}
+                        {earning.hasRoute && <div><RiderRouteButton orderId={earning.transactionId} orderNumber={earning.orderId} /></div>}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-slate-700 whitespace-nowrap">
+                        {formatKm(earning.deliveryKm)}
                       </td>
                       <td className="px-4 py-3 text-sm">
                         <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
