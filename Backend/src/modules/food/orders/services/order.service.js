@@ -22,6 +22,7 @@ import {
 import { getBalance, recordTransaction } from '../../../../core/payments/transaction.service.js';
 import { assertCodAllowedForTotal, loadOrderLimits } from '../../shared/orderLimits.js';
 import { refreshOrderEta } from './eta.service.js';
+import { orderItemRow } from '../helpers/order-cart-items.helper.js';
 import { getFssaiOrderingBlock, assertFssaiValidForOrdering, FSSAI_ACCEPT_BLOCK_MESSAGE } from '../../restaurant/services/fssaiExpiry.service.js';
 import { recomputePartnerRating, recomputeRestaurantRating } from './rating.service.js';
 import {
@@ -725,7 +726,7 @@ async function claimCouponUsage(pricing, userId, restaurantId = null) {
  * removed), so the customer can use it again and the offer's limit counts only
  * real orders. Never below zero. `client` is prisma or a transaction.
  */
-async function releaseCouponUsageWith(client, order) {
+export async function releaseCouponUsageWith(client, order) {
   const codes = offersOnOrder(order).map((o) => o.code);
   const userId = String(order?.userId?._id || order?.userId?.id || order?.userId || "");
   for (const couponCode of codes) try {
@@ -1146,25 +1147,7 @@ export async function createOrder(userId, rawDto, { loginSession = null } = {}) 
         priceMarkupAmount,
         commissionOnTop,
         items: {
-          create: resolvedItems.map((item) => ({
-            itemId: String(item.itemId),
-            name: item.name,
-            variantId: item.variantId || '',
-            variantName: item.variantName || '',
-            variantPrice: Number(item.variantPrice) || 0,
-            price: Number(item.price) || 0,
-            otherPrice: Number(item.otherPrice) || 0,
-            basePrice: item.basePrice === undefined ? null : Number(item.basePrice) || 0,
-            baseVariantPrice: item.baseVariantPrice === undefined ? null : Number(item.baseVariantPrice) || 0,
-            markupPercent: Number(item.markupPercent) || 0,
-            priceRuleId: item.priceRuleId || null,
-            quantity: Number(item.quantity) || 1,
-            isVeg: Boolean(item.isVeg),
-            foodType: item.foodType || (item.isVeg ? 'Veg' : 'NonVeg'),
-            image: item.image || '',
-            notes: item.notes || '',
-            addons: item.addons || [],
-          })),
+          create: resolvedItems.map(orderItemRow),
         },
         statusHistory: {
           create: [{
@@ -1404,6 +1387,12 @@ export async function verifyPayment(userId, dto) {
     dto.razorpaySignature,
   );
   if (!valid) throw new ValidationError("Payment verification failed");
+
+  // Confirmed already: a repeat changes nothing. Its amount is not compared
+  // again, as an admin's edit may have lowered the online part since.
+  if (['paid', 'refunded'].includes(order.payment?.status)) {
+    return { order: normalizeOrderForClient(order), payment: order.payment };
+  }
 
   // Cross-check the captured payment against the order: correct Razorpay order
   // linkage, an acceptable status, and the exact amount in paise. Fail closed —

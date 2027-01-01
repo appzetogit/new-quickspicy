@@ -8,6 +8,7 @@ import { createOrder } from './order.service.js';
 import { tryAutoAssign, processDispatchTimeout, getDispatchSettings, updateDispatchSettings } from './order-dispatch.service.js';
 import {
     assignRiderManually,
+    assignRiderToOrders,
     assignExternalRider,
     clearDispatchModeCache,
     listEligibleRiders,
@@ -241,6 +242,50 @@ test('the assigned rider accepts; the order leaves the queue', async () => {
         await assert.rejects(() => assignRiderManually(third, assignee, null), /Already carrying 2 orders/);
     } finally {
         await updateDispatchSettings(before.dispatchMode, null, { maxActiveOrdersPerRider: before.maxActiveOrdersPerRider });
+    }
+});
+
+test('a second order only from the same restaurant and before pickup; several can be given together', async () => {
+    const before = await getDispatchSettings();
+    const rider = await makeRider('batch');
+    const other = await prisma.foodRestaurant.create({
+        data: {
+            restaurantName: `${tag} Other`, ownerName: 'Owner', ownerPhone: uniquePhone('9'), status: 'approved',
+            zoneId, latitude: HERE.lat, longitude: HERE.lng, isAcceptingOrders: true, outsideHoursOverride: true,
+        },
+    });
+    created.restaurants.push(other.id);
+    const [a, b, elsewhere, c] = [await confirmedOrder(), await confirmedOrder(), await confirmedOrder(), await confirmedOrder()];
+    await prisma.foodOrder.update({ where: { id: elsewhere }, data: { restaurantId: other.id } });
+    try {
+        await updateDispatchSettings(before.dispatchMode, null, { maxActiveOrdersPerRider: 1 });
+        await assert.rejects(() => assignRiderToOrders([a, b], rider.id, null), /can carry 1 order at a time/);
+        await updateDispatchSettings(before.dispatchMode, null, { maxActiveOrdersPerRider: 2 });
+        await assert.rejects(() => assignRiderToOrders([a, elsewhere], rider.id, null), /same restaurant/);
+        await assert.rejects(() => assignRiderToOrders([a, b, c], rider.id, null), /can carry 2 orders/);
+
+        const result = await assignRiderToOrders([a, b], rider.id, null);
+        assert.deepEqual([result.assigned, result.failed], [[a, b], []]);
+        await acceptOrderDelivery(a, rider.id);
+
+        // Another restaurant's order: not in the picker, not by hand, not by accepting.
+        const reason = async (orderId) => (await listEligibleRiders(orderId)).riders.find((r) => r.id === rider.id)?.notAssignableReason;
+        assert.match(await reason(elsewhere), /another restaurant/);
+        await assert.rejects(() => assignRiderManually(elsewhere, rider.id, null), /another restaurant/);
+        await prisma.foodOrder.update({ where: { id: elsewhere }, data: { dispatchStatus: 'assigned', dispatchDeliveryPartnerId: rider.id } });
+        await assert.rejects(() => acceptOrderDelivery(elsewhere, rider.id), /already collecting from/);
+
+        // Gone from the restaurant with the first: no second.
+        await prisma.foodOrder.update({ where: { id: a }, data: { orderStatus: 'picked_up', pickedUpAt: new Date() } });
+        assert.match(await reason(c), /on the way to a customer/);
+        await assert.rejects(() => acceptOrderDelivery(b, rider.id), /already left the restaurant/);
+        await prisma.foodOrder.update({ where: { id: a }, data: { orderStatus: 'reached_pickup', pickedUpAt: null } });
+        await acceptOrderDelivery(b, rider.id);
+        assert.match(await reason(c), /Already carrying 2 orders/);
+    } finally {
+        await updateDispatchSettings(before.dispatchMode, null, { maxActiveOrdersPerRider: before.maxActiveOrdersPerRider });
+        await prisma.foodOrder.updateMany({ where: { id: { in: [a, b, c, elsewhere] } }, data: { orderStatus: 'cancelled_by_admin' } });
+        await prisma.foodDeliveryPartner.update({ where: { id: rider.id }, data: { availabilityStatus: 'offline' } });
     }
 });
 

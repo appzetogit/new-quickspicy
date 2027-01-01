@@ -4,6 +4,7 @@ import { runWithAdminScope } from '../../../../core/roles/adminScope.context.js'
 import express from 'express';
 import { AuthError } from '../../../../core/auth/errors.js';
 import * as adminController from '../controllers/admin.controller.js';
+import * as orderEditController from '../../orders/controllers/orderEdit.controller.js';
 import * as manualDispatchController from '../../orders/controllers/manualDispatch.controller.js';
 import { createDeliveryPartnerByAdmin } from '../controllers/adminDeliveryPartnerCreate.controller.js';
 import { getSalariedIncentiveController, saveSalariedIncentiveController } from '../controllers/adminSalariedIncentive.controller.js';
@@ -899,6 +900,11 @@ router.get(
     getUserCartPricingAdminController
 );
 router.get('/orders/:orderId', orderController.getOrderByIdAdminController);
+// Changing what is in a customer's order: needs the order Edit box.
+const canEditOrders = requireAdminPermission('order_management', 'edit');
+router.get('/orders/:orderId/edit-options', canEditOrders, orderEditController.options);
+router.post('/orders/:orderId/items/preview', canEditOrders, orderEditController.preview);
+router.patch('/orders/:orderId/items', canEditOrders, orderEditController.save);
 router.patch('/orders/:orderId/accept', orderController.acceptOrderAdminController);
 router.patch('/orders/:orderId/reject', orderController.rejectOrderAdminController);
 router.patch(

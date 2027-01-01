@@ -10,7 +10,7 @@ import {
   buildDeliverySocketPayload,
   riderContact,
   buildOrderIdentityFilter,
-  getBusyDeliveryPartnerIds,
+  getRiderLoads,
   notifyOwnersActionableAlert,
   notifyOwnersSafely,
   TERMINAL_ORDER_STATUSES,
@@ -626,10 +626,11 @@ export async function tryAutoAssign(orderId, options = {}) {
 
     const { partners } = await listNearbyOnlineDeliveryPartners(row.restaurant, { maxKm, limit: 100 });
     const candidateIds = partners.map((p) => String(p.partnerId));
-    // A rider on a trip still gets offers while under the admin's per-rider limit.
+    // A rider waiting at (or heading to) this restaurant can take another of its
+    // orders while under the admin's per-rider limit.
     const { maxActiveOrdersPerRider } = await getDispatchSettings();
-    const [busy, holdingOffer] = await Promise.all([
-      getBusyDeliveryPartnerIds(candidateIds, maxActiveOrdersPerRider),
+    const [loads, holdingOffer] = await Promise.all([
+      getRiderLoads(candidateIds, { maxActive: maxActiveOrdersPerRider, restaurantId: row.restaurantId }),
       getRidersHoldingAnOffer(id, windowMs, candidateIds),
     ]);
     // Riders at their cash ceiling are skipped for cash-collect orders only.
@@ -653,10 +654,12 @@ export async function tryAutoAssign(orderId, options = {}) {
       await alertNoServingRider(id, order, orderZoneId, cohort, zoneInactive);
     }
 
-    // Nearest first (listNearbyOnlineDeliveryPartners sorts by distance).
-    const left = partners.filter((p) => {
+    // A rider already collecting from this restaurant first, then the nearest
+    // (listNearbyOnlineDeliveryPartners sorts by distance; the sort is stable).
+    const collectingHere = (p) => (loads.has(String(p.partnerId)) ? 0 : 1);
+    const left = [...partners].sort((a, b) => collectingHere(a) - collectingHere(b)).filter((p) => {
       const key = String(p.partnerId);
-      return !neverAgain.has(key) && !busy.has(key) && !cashBlocked.has(key) && !outsideZone.has(key)
+      return !neverAgain.has(key) && !loads.get(key)?.block && !cashBlocked.has(key) && !outsideZone.has(key)
         && (asks.get(key) || 0) < maxRequestsPerRider;
     });
     const free = left.filter((p) => !holdingOffer.has(String(p.partnerId)));

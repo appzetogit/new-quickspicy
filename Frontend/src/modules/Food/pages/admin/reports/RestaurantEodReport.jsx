@@ -59,8 +59,18 @@ const text = (row, col) => {
   return String(row[col.key] ?? "")
 }
 
+const STATUS_LABEL = { delivered: "Delivered orders", cancelled: "Cancelled orders" }
+
 /** The totals under the orders table: a cancelled order is in none of them. */
-const totalRow = (s) => ({
+const totalRow = (s, status) => status === "cancelled" ? {
+  items: "Total (cancelled orders)",
+  restaurantAmount: 0,
+  restaurantPaid: 0,
+  riderAmount: 0,
+  commission: 0,
+  platformFee: 0,
+  orderAmount: s.cancelledAmount,
+} : ({
   items: "Total (delivered orders)",
   restaurantAmount: s.restaurantAmount,
   restaurantPaid: s.restaurantPaid,
@@ -69,9 +79,9 @@ const totalRow = (s) => ({
   platformFee: s.platformFee,
   orderAmount: s.totalAmount,
 })
-const totalText = (s, col) => (col.money ? plain(totalRow(s)[col.key]) : totalRow(s)[col.key] || "")
+const totalText = (s, col, status) => (col.money ? plain(totalRow(s, status)[col.key]) : totalRow(s, status)[col.key] || "")
 
-async function savePdf({ orders, restaurants, summary, tiles, heading, fileName }) {
+async function savePdf({ orders, restaurants, summary, tiles, heading, fileName, status }) {
   const { default: jsPDF } = await import("jspdf")
   const { default: autoTable } = await import("jspdf-autotable")
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" })
@@ -111,7 +121,7 @@ async function savePdf({ orders, restaurants, summary, tiles, heading, fileName 
       },
     })
   if (restaurants.length > 1) table(RESTAURANT_COLUMNS, restaurants.map((r) => RESTAURANT_COLUMNS.map((c) => text(r, c))))
-  table(COLUMNS, orders.map((o) => COLUMNS.map((c) => text(o, c))), COLUMNS.map((c) => totalText(summary, c)))
+  table(COLUMNS, orders.map((o) => COLUMNS.map((c) => text(o, c))), COLUMNS.map((c) => totalText(summary, c, status)))
   const pages = doc.internal.getNumberOfPages()
   for (let page = 1; page <= pages; page += 1) {
     doc.setPage(page)
@@ -171,7 +181,7 @@ export default function RestaurantEodReport() {
   const [cities, setCities] = useState([])
   const [zones, setZones] = useState([])
   const [restaurants, setRestaurants] = useState([])
-  const [filters, setFilters] = useState({ cityId: "", zoneId: "", restaurantId: "", deliveryPartnerId: "", fromDate: istToday(), toDate: istToday() })
+  const [filters, setFilters] = useState({ cityId: "", zoneId: "", restaurantId: "", deliveryPartnerId: "", status: "", fromDate: istToday(), toDate: istToday() })
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(50)
   const [report, setReport] = useState(NO_DATA)
@@ -259,14 +269,16 @@ export default function RestaurantEodReport() {
         nameOf(zones, filters.zoneId, "All branches"),
         nameOf(restaurants, filters.restaurantId, "All restaurants"),
         filters.deliveryPartnerId ? `Delivery agent: ${pickedRider?.name || "Unnamed"}` : "All delivery agents",
+        `${STATUS_LABEL[filters.status] || "All orders"}: ${summary.deliveredOrders} delivered, ${summary.cancelledOrders} cancelled`,
       ].join("  |  ")
-      const fileName = `restaurant_eod_${filters.fromDate}_${filters.toDate}`
+      const fileName = `restaurant_eod_${filters.fromDate}_${filters.toDate}${filters.status ? `_${filters.status}` : ""}`
       if (format === "pdf") {
-        await savePdf({ orders: all, restaurants: data.restaurants, summary: data.summary, tiles, heading, fileName })
+        await savePdf({ orders: all, restaurants: data.restaurants, summary: data.summary, tiles, heading, fileName, status: filters.status })
         return
       }
       const rows = all.map((o) => Object.fromEntries(COLUMNS.map((c) => [c.key, c.money ? Number(o[c.key] || 0).toFixed(2) : text(o, c)])))
-      const totals = Object.fromEntries(COLUMNS.map((c) => [c.key, c.money ? Number(totalRow(data.summary)[c.key] || 0).toFixed(2) : totalRow(data.summary)[c.key] || ""]))
+      const sums = totalRow(data.summary, filters.status)
+      const totals = Object.fromEntries(COLUMNS.map((c) => [c.key, c.money ? Number(sums[c.key] || 0).toFixed(2) : sums[c.key] || ""]))
       exportReportsToExcel([...rows, totals], COLUMNS, fileName)
     } catch (error) {
       toast.error(error?.response?.data?.message || "Could not export the report")
@@ -375,6 +387,19 @@ export default function RestaurantEodReport() {
             Orders {pagination.total}
             {loading && <Loader2 className="w-4 h-4 animate-spin text-slate-400" />}
           </h2>
+          <div className="flex rounded-lg border border-slate-300 overflow-hidden mr-auto" role="group" aria-label="Order status">
+            {[["", "All", summary.totalOrders], ["delivered", "Delivered", summary.deliveredOrders], ["cancelled", "Cancelled", summary.cancelledOrders]].map(([value, label, count]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={filters.status === value}
+                onClick={() => change({ status: value })}
+                className={`px-3 py-1.5 text-xs font-medium border-r border-slate-300 last:border-r-0 ${filters.status === value ? "bg-blue-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+              >
+                {label} ({Number(count || 0).toLocaleString("en-IN")})
+              </button>
+            ))}
+          </div>
           <div className="flex gap-2">
             <button type="button" disabled={exporting} onClick={() => handleExport("excel")} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 inline-flex items-center gap-1.5 disabled:opacity-60">
               <FileSpreadsheet className="w-4 h-4" /> Excel
@@ -424,7 +449,7 @@ export default function RestaurantEodReport() {
             {orders.length > 0 && (
               <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
                 <tr>
-                  {COLUMNS.map((c) => <td key={c.key} className={`px-2 py-2 ${c.money ? "text-right whitespace-nowrap" : ""}`}>{c.money ? `₹${totalText(summary, c)}` : totalText(summary, c)}</td>)}
+                  {COLUMNS.map((c) => <td key={c.key} className={`px-2 py-2 ${c.money ? "text-right whitespace-nowrap" : ""}`}>{c.money ? `₹${totalText(summary, c, filters.status)}` : totalText(summary, c, filters.status)}</td>)}
                   <td />
                 </tr>
               </tfoot>

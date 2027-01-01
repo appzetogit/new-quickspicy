@@ -1001,6 +1001,13 @@ export const adminAPI = {
   // Refund tracking: every refund movement with totals (status, chargedTo, from, to, search, page).
   getOrderRefunds: (params = {}) =>
     apiClient.get("/food/admin/order-refunds", { params, contextModule: "admin" }),
+  /** Editing an order before pickup: its lines and the menu, the new bill, and saving it. */
+  getOrderEditOptions: (orderId) =>
+    apiClient.get(`/food/admin/orders/${String(orderId)}/edit-options`, { contextModule: "admin" }),
+  previewOrderEdit: (orderId, body) =>
+    apiClient.post(`/food/admin/orders/${String(orderId)}/items/preview`, body, { contextModule: "admin" }),
+  editOrderItems: (orderId, body) =>
+    apiClient.patch(`/food/admin/orders/${String(orderId)}/items`, body, { contextModule: "admin" }),
   processRefund: (orderId, data) =>
     apiClient.post(`/food/admin/orders/${String(orderId)}/refund`, data ?? {}, {
       contextModule: "admin",

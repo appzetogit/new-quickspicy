@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../../../config/prisma.js';
 import { toFoodTransaction } from '../order.mapper.js';
 import { resolveDiscountSplitByCoupon } from '../../shared/discountSplit.util.js';
@@ -37,11 +38,10 @@ export function commissionOnTopOf(lines) {
 }
 
 /**
- * Creates the initial 'pending' transaction when an order is created.
+ * Who gets what of an order, from its charges and lines: the money columns of
+ * its transaction. Used when the order is placed and again when it is edited.
  */
-export async function createInitialTransaction(order) {
-  if (!order) return null;
-
+async function splitOf(order) {
   const totalCustomerPaid = Number(order.total) || 0;
   const riderShare = Number(order.riderEarning) || 0;
   // Part of riderShare, and paid by the customer on top of the fees.
@@ -96,54 +96,89 @@ export async function createInitialTransaction(order) {
   restaurantNet = Math.round((Number(restaurantNet) || 0) * 100) / 100;
   platformNetProfit = Math.round((Number(platformNetProfit) || 0) * 100) / 100;
 
+  return {
+    paymentMethod: order.paymentMethod || 'cash',
+    status: order.paymentStatus === 'paid' ? 'captured' : 'pending',
+    paymentStatusLabel: String(order.paymentStatus || 'cod_pending'),
+    amountDue: Number(order.paymentAmountDue ?? totalCustomerPaid) || 0,
+
+    subtotal,
+    tax,
+    packagingFee,
+    deliveryFee,
+    deliveryFeeGst,
+    platformFee,
+    restaurantCommission,
+    discount,
+    couponCode: couponCode ? String(couponCode).toUpperCase() : null,
+    appliedOffers: appliedOffers.length ? appliedOffers : undefined,
+    total: totalCustomerPaid,
+
+    totalCustomerPaid,
+    restaurantShare: Math.max(0, restaurantNet),
+    commissionAmount: round2(restaurantCommission + commissionOnTop),
+    commissionOnTop,
+    riderShare,
+    platformNetProfit,
+    priceMarkupAmount,
+    taxAmount: tax,
+    adminDiscountShare,
+    restaurantDiscountShare,
+    discountAdminBearPercentage,
+    discountRestaurantBearPercentage,
+  };
+}
+
+/**
+ * The money record of an order an admin edited, in line with the order again.
+ * `order` is the order row as saved, with its items. Runs in the caller's
+ * transaction, and returns the record's new platform profit.
+ */
+export async function recomputeTransaction(order, { note, adminId }, tx) {
+  const split = await splitOf(order);
+  if (!(await tx.foodTransaction.findUnique({ where: { orderId: String(order.id) }, select: { id: true } }))) return split.platformNetProfit;
+  await tx.foodTransaction.update({
+    where: { orderId: String(order.id) },
+    data: {
+      ...split,
+      appliedOffers: split.appliedOffers ?? Prisma.DbNull,
+      history: {
+        create: [{
+          kind: 'order_edited', amount: split.total, at: new Date(), note,
+          recordedByRole: 'ADMIN', recordedById: adminId ? String(adminId) : null,
+        }],
+      },
+    },
+  });
+  return split.platformNetProfit;
+}
+
+/**
+ * Creates the initial 'pending' transaction when an order is created.
+ */
+export async function createInitialTransaction(order) {
+  if (!order) return null;
+
+  const split = await splitOf(order);
   const orderId = String(order.id);
 
   const transaction = await prisma.foodTransaction.create({
     data: {
+      ...split,
       orderId,
       userId: String(order.userId),
       restaurantId: String(order.restaurantId),
       deliveryPartnerId: order.dispatchDeliveryPartnerId || null,
-      paymentMethod: order.paymentMethod || 'cash',
-      status: order.paymentStatus === 'paid' ? 'captured' : 'pending',
-
-      paymentStatusLabel: String(order.paymentStatus || 'cod_pending'),
-      amountDue: Number(order.paymentAmountDue ?? totalCustomerPaid) || 0,
       gatewayProvider: 'razorpay',
       razorpayOrderId: order.razorpayOrderId || null,
       razorpayPaymentId: order.razorpayPaymentId || null,
       razorpaySignature: order.razorpaySignature || null,
       qr: order.qr || undefined,
-
-      subtotal,
-      tax,
-      packagingFee,
-      deliveryFee,
-      deliveryFeeGst,
-      platformFee,
-      restaurantCommission,
-      discount,
-      couponCode: couponCode ? String(couponCode).toUpperCase() : null,
-      appliedOffers: appliedOffers.length ? appliedOffers : undefined,
-      total: totalCustomerPaid,
       currency: String(order.currency || 'INR'),
-
-      totalCustomerPaid,
-      restaurantShare: Math.max(0, restaurantNet),
-      commissionAmount: round2(restaurantCommission + commissionOnTop),
-      commissionOnTop,
-      riderShare,
-      platformNetProfit,
-      priceMarkupAmount,
-      taxAmount: tax,
-      adminDiscountShare,
-      restaurantDiscountShare,
-      discountAdminBearPercentage,
-      discountRestaurantBearPercentage,
 
       history: {
         create: [
-          { kind: 'created', amount: totalCustomerPaid, note: 'Initial transaction created with order' },
+          { kind: 'created', amount: split.total, note: 'Initial transaction created with order' },
         ],
       },
     },

@@ -271,6 +271,15 @@ test('restaurant EOD: one row per order, totals agree with the EOD report', asyn
         await prisma.foodDeliveryPartner.delete({ where: { id: rider.id } });
     }
 
+    // One status only: its orders and pages, with both counts unchanged.
+    for (const [status, label, count] of [['delivered', 'Delivered', 2], ['cancelled', 'Cancelled', 1]]) {
+        const only = await getRestaurantEodReport({ ...mine, status });
+        assert.deepEqual([only.orders.length, only.pagination.total], [count, count], status);
+        assert.ok(only.orders.every((o) => o.status === label));
+        assert.deepEqual([only.summary.deliveredOrders, only.summary.cancelledOrders], [2, 1]);
+    }
+    await assert.rejects(() => getRestaurantEodReport({ ...mine, status: 'pending' }), /Status must be/);
+
     // Pages: the tiles still cover every order.
     const second = await getRestaurantEodReport({ ...mine, limit: 2, page: 2 });
     assert.deepEqual([second.orders.length, second.orders[0].sl, second.summary.totalOrders, second.pagination.totalPages], [1, 3, 3, 2]);

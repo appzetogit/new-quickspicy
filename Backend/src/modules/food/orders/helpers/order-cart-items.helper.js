@@ -55,6 +55,27 @@ function resolveFoodItemPrice(foodDoc, rawItem) {
   };
 }
 
+/** A priced cart line as an order item row. */
+export const orderItemRow = (item) => ({
+  itemId: String(item.itemId),
+  name: item.name,
+  variantId: item.variantId || '',
+  variantName: item.variantName || '',
+  variantPrice: Number(item.variantPrice) || 0,
+  price: Number(item.price) || 0,
+  otherPrice: Number(item.otherPrice) || 0,
+  basePrice: item.basePrice === undefined ? null : Number(item.basePrice) || 0,
+  baseVariantPrice: item.baseVariantPrice === undefined ? null : Number(item.baseVariantPrice) || 0,
+  markupPercent: Number(item.markupPercent) || 0,
+  priceRuleId: item.priceRuleId || null,
+  quantity: Number(item.quantity) || 1,
+  isVeg: Boolean(item.isVeg),
+  foodType: item.foodType || (item.isVeg ? 'Veg' : 'NonVeg'),
+  image: item.image || '',
+  notes: item.notes || '',
+  addons: item.addons || [],
+});
+
 export async function resolveOrderCartItems(restaurantId, rawItems = []) {
   const items = Array.isArray(rawItems) ? rawItems : [];
   if (!items.length) throw new ValidationError('At least one item required');

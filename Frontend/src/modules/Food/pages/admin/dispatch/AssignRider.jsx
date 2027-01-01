@@ -253,6 +253,8 @@ export default function AssignRider() {
       {picking ? (
         <RiderPicker
           order={picking}
+          others={orders.filter((o) => o.id !== picking.id && !o.assignedTo && o.restaurantId === picking.restaurantId)}
+          maxOrders={queue.maxOrdersPerRider || 1}
           onClose={() => setPicking(null)}
           onAssigned={() => {
             setPicking(null)
@@ -265,7 +267,9 @@ export default function AssignRider() {
 }
 
 /** Riders for one order's zone: in-zone first, free first, nearest first. */
-export function RiderPicker({ order, onClose, onAssigned }) {
+export function RiderPicker({ order, others = [], maxOrders = 1, onClose, onAssigned }) {
+  // More waiting orders of the same restaurant to give the same rider.
+  const [also, setAlso] = useState([])
   const [riders, setRiders] = useState([])
   const [loading, setLoading] = useState(true)
   const [showOffline, setShowOffline] = useState(false)
@@ -321,7 +325,7 @@ export function RiderPicker({ order, onClose, onAssigned }) {
   }
 
   const assign = async (r) => {
-    let body = { deliveryPartnerId: r.id }
+    let body = { deliveryPartnerId: r.id, ...(also.length ? { alsoOrderIds: also } : {}) }
     if (r.needsOverride) {
       const reason = window.prompt(`${r.name} is outside the zone right now. Why assign them anyway?`)
       if (!reason || !reason.trim()) return
@@ -338,6 +342,8 @@ export function RiderPicker({ order, onClose, onAssigned }) {
       setSaving("")
     }
   }
+
+  const withinLimit = (r) => (r.activeOrders || 0) + 1 + also.length <= maxOrders || !also.length
 
   const assignOutside = async () => {
     if (!outside?.name?.trim() || outside.name.trim().length < 2) return toast.error("Enter the rider's name")
@@ -369,6 +375,22 @@ export function RiderPicker({ order, onClose, onAssigned }) {
             <X className="w-5 h-5" />
           </button>
         </div>
+        {maxOrders > 1 && others.length ? (
+          <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3 space-y-1.5">
+            <p className="text-xs font-medium text-slate-700">Give the same rider more orders from this restaurant (up to {maxOrders} in all)</p>
+            {others.map((o) => (
+              <label key={o.id} className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={also.includes(o.id)}
+                  disabled={!also.includes(o.id) && also.length >= maxOrders - 1}
+                  onChange={(e) => setAlso(e.target.checked ? [...also, o.id] : also.filter((id) => id !== o.id))}
+                />
+                #{o.displayId} · {money(o.total)} · {o.dropArea || o.customerName}
+              </label>
+            ))}
+          </div>
+        ) : null}
         <div className="flex gap-2 items-center">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" />
@@ -478,7 +500,7 @@ export function RiderPicker({ order, onClose, onAssigned }) {
                 </div>
                 <button
                   type="button"
-                  disabled={!r.assignable || r.currentlyAssigned || saving === r.id}
+                  disabled={!r.assignable || r.currentlyAssigned || !withinLimit(r) || Boolean(saving)}
                   onClick={() => assign(r)}
                   className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium disabled:bg-slate-300"
                 >

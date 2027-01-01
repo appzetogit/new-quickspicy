@@ -23,6 +23,7 @@ import {
   emitDeliveryDropOtpToUser,
   enqueueOrderEvent,
   generateFourDigitDeliveryOtp,
+  getRiderLoads,
   haversineKm,
   notifyOwnerSafely,
   notifyOwnersSafely,
@@ -476,7 +477,7 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
 
   const requested = await prisma.foodOrder.findFirst({
     where: identity,
-    select: { id: true, paymentMethod: true, paymentStatus: true },
+    select: { id: true, restaurantId: true, paymentMethod: true, paymentStatus: true },
   });
   if (!requested) throw new NotFoundError('Order not found');
   const id = requested.id;
@@ -494,9 +495,16 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
     const { order } = await loadOrder(id, deliveryInclude);
     return sanitizeOrderForDeliveryPartner(order);
   }
-  // At peak time an admin may let a rider carry several orders at once.
+  // An admin may let a rider carry several orders of one restaurant at once.
   const { maxActiveOrdersPerRider } = await dispatchService.getDispatchSettings();
-  if (activeTrips.length >= maxActiveOrdersPerRider) {
+  const load = (await getRiderLoads([partnerId], { maxActive: maxActiveOrdersPerRider, restaurantId: requested.restaurantId })).get(partnerId);
+  if (load?.block === 'other_restaurant') {
+    throw new ValidationError('You can only take a second order from the restaurant you are already collecting from.');
+  }
+  if (load?.block === 'picked_up') {
+    throw new ValidationError('You have already left the restaurant. Deliver this order before accepting another.');
+  }
+  if (load?.block === 'limit') {
     throw new ValidationError(
       activeTrips.length > 1
         ? `You already have ${activeTrips.length} active deliveries. Complete one before accepting another order.`

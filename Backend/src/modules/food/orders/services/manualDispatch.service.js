@@ -10,7 +10,8 @@ import { zoneFamilyIds } from '../../shared/zoneHierarchy.js';
 import { parseAutoOfflineTime } from '../../delivery/services/riderAutoOffline.service.js';
 import {
   buildDeliverySocketPayload,
-  getRiderActiveOrderCounts,
+  getRiderLoads,
+  RIDER_LOAD_BLOCKS,
   notifyOwnersActionableAlert,
   pushStatusHistory,
 } from './order.helpers.js';
@@ -239,7 +240,7 @@ export async function listManualQueue() {
       dispatchDeliveryPartnerId: true, dispatchAssignedAt: true, awaitingManualAt: true, createdAt: true,
       paymentMethod: true, total: true, zoneId: true, addrStreet: true, addrCity: true,
       addrAdditionalDetails: true, addrLat: true, addrLng: true, customerName: true,
-      isForSomeoneElse: true,
+      isForSomeoneElse: true, restaurantId: true,
       restaurant: {
         select: { restaurantName: true, area: true, addressLine1: true, city: true, latitude: true, longitude: true },
       },
@@ -261,6 +262,7 @@ export async function listManualQueue() {
   return {
     alertMinutes: settings.manualQueueAlertMinutes,
     acceptWindowSeconds: settings.manualAcceptWindowSeconds,
+    maxOrdersPerRider: settings.maxActiveOrdersPerRider,
     orders: rows.map((r) => {
       const assigned = r.dispatchStatus === 'assigned' && r.dispatchDeliveryPartnerId
         ? r.dispatchOffers.find((o) => o.partnerId === r.dispatchDeliveryPartnerId && o.action === 'offered')
@@ -270,6 +272,7 @@ export async function listManualQueue() {
         id: r.id,
         displayId: r.order_id || r.orderId || r.id,
         orderStatus: r.orderStatus,
+        restaurantId: r.restaurantId,
         restaurantName: r.restaurant?.restaurantName || '',
         restaurantArea: r.restaurant?.area || '',
         zoneId: r.zoneId,
@@ -437,9 +440,9 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
   if (!candidates.length) return { ...meta, riders: [] };
 
   const ids = candidates.map((c) => c.id);
-  const [activeCounts, { maxActiveOrdersPerRider }, cashBlocked, wallets, todayCounts, verdicts] = await Promise.all([
-    getRiderActiveOrderCounts(ids),
-    getDispatchSettings(),
+  const { maxActiveOrdersPerRider } = await getDispatchSettings();
+  const [loads, cashBlocked, wallets, todayCounts, verdicts] = await Promise.all([
+    getRiderLoads(ids, { maxActive: maxActiveOrdersPerRider, restaurantId: row.restaurantId }),
     orderCollectsCash(order) ? getCashBlockedPartnerIds(ids) : new Set(),
     import('../../delivery/services/deliveryFinance.service.js').then((m) => m.getRidersCashInHand(ids)),
     prisma.foodOrder.groupBy({
@@ -462,15 +465,15 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
     const online = p.availabilityStatus === 'online';
     const isInside = Boolean(p.insideZone);
     const servesZone = !outsideArea.has(p.id);
-    // At peak time an admin may let a rider carry more than one order; a rider
-    // under that limit can still be given this one.
-    const activeOrders = activeCounts.get(p.id) || 0;
-    const atLimit = activeOrders >= maxActiveOrdersPerRider;
+    // An admin may let a rider carry more than one order of one restaurant; a
+    // rider under that limit and not yet on the road can be given this one.
+    const load = loads.get(p.id);
+    const activeOrders = load?.count || 0;
     const reasons = [];
     if (!online) reasons.push('Offline');
-    if (atLimit) {
+    if (load?.block === 'limit') {
       reasons.push(maxActiveOrdersPerRider > 1 ? `Already carrying ${activeOrders} orders` : 'On another delivery');
-    }
+    } else if (load?.block) reasons.push(RIDER_LOAD_BLOCKS[load.block]);
     if (cashBlocked.has(p.id)) reasons.push('Cash limit reached');
     // A rider in a cohort is never given an order outside it, by hand either.
     const areaBlock = outsideArea.get(p.id);
@@ -489,7 +492,7 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
       // Why the rider is outside the zone's riders: another cohort, no cohort,
       // the cohort switched off, or not given this small zone. Null when they serve it.
       zoneBlock: servesZone ? null : riderBlockText(outsideArea.get(p.id), cohort),
-      busy: atLimit,
+      busy: Boolean(load?.block),
       activeOrders,
       maxActiveOrders: maxActiveOrdersPerRider,
       cashInHand: cash.get(p.id) || 0,
@@ -678,6 +681,45 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
     offerId: offer.id,
     deadlineAt: offer.expiresAt,
   };
+}
+
+/**
+ * Several waiting orders of one restaurant to one rider, together. Each is its
+ * own request in the rider's app, with its own pickup and handover. Checked as a
+ * group first; if a later one is then refused (just cancelled, say), the ones
+ * already given stay and it is named in `failed`.
+ */
+export async function assignRiderToOrders(orderIds, partnerId, adminId, opts = {}) {
+  const ids = [...new Set(orderIds.map(String))];
+  if (ids.length === 1) return { ...(await assignRiderManually(ids[0], partnerId, adminId, opts)), assigned: ids, failed: [] };
+  const [rows, { maxActiveOrdersPerRider }] = await Promise.all([
+    prisma.foodOrder.findMany({ where: { id: { in: ids } }, select: { id: true, order_id: true, restaurantId: true } }),
+    getDispatchSettings(),
+  ]);
+  if (rows.length !== ids.length) throw new NotFoundError('One of these orders was not found');
+  if (new Set(rows.map((r) => r.restaurantId)).size > 1) {
+    throw new ValidationError('Orders given to one rider together must be from the same restaurant');
+  }
+  const carrying = (await getRiderLoads([partnerId], { maxActive: maxActiveOrdersPerRider, restaurantId: rows[0].restaurantId }))
+    .get(String(partnerId))?.count || 0;
+  if (carrying + ids.length > maxActiveOrdersPerRider) {
+    throw new ValidationError(
+      `A rider can carry ${maxActiveOrdersPerRider} order${maxActiveOrdersPerRider > 1 ? 's' : ''} at a time${carrying ? `; this one already has ${carrying}` : ''}`,
+    );
+  }
+  const assigned = [];
+  const failed = [];
+  let result = null;
+  for (const id of ids) {
+    try {
+      result = await assignRiderManually(id, partnerId, adminId, opts);
+      assigned.push(id);
+    } catch (err) {
+      if (!assigned.length) throw err;
+      failed.push({ orderId: id, displayId: rows.find((r) => r.id === id)?.order_id || id, message: err?.message || 'Could not assign' });
+    }
+  }
+  return { ...result, assigned, failed };
 }
 
 /**

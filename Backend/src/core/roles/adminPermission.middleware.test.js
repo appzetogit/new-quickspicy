@@ -105,6 +105,7 @@ test('the admin API does exactly what is ticked', async () => {
     await expectOnly('POST', '/foods/bulk-approve', 'edit');
     await expectOnly('POST', `/orders/${ID}/assign-rider`, 'edit');
     await expectOnly('POST', `/orders/${ID}/refund`, 'edit');
+    await expectOnly('PATCH', `/orders/${ID}/items`, 'edit');
     await expectOnly('DELETE', `/foods/${ID}`, 'del');
     await expectOnly('POST', '/foods/bulk-delete', 'del');
     await expectOnly('DELETE', `/orders/${ID}`, 'del');

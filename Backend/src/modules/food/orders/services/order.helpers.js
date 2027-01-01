@@ -337,33 +337,47 @@ export async function partnerHasActiveDelivery(deliveryPartnerId) {
   return Boolean(active);
 }
 
-/**
- * How many accepted, unfinished orders each rider is carrying. Pass the
- * candidate ids to count only those, rather than every active order on the
- * platform.
- */
-export async function getRiderActiveOrderCounts(partnerIds = null) {
-  if (Array.isArray(partnerIds) && !partnerIds.length) return new Map();
-  const rows = await prisma.foodOrder.groupBy({
-    by: ['dispatchDeliveryPartnerId'],
-    where: {
-      dispatchStatus: 'accepted',
-      dispatchDeliveryPartnerId: Array.isArray(partnerIds) ? { in: partnerIds.map(String) } : { not: null },
-      orderStatus: { notIn: TERMINAL_ORDER_STATUSES },
-    },
-    _count: { _all: true },
-  });
-  return new Map(rows.map((row) => [row.dispatchDeliveryPartnerId, row._count._all]));
-}
+/** Not yet picked up from the restaurant. */
+export const BEFORE_PICKUP_STATUSES = ['created', 'confirmed', 'preparing', 'ready_for_pickup', 'reached_pickup'];
+
+/** Why a rider cannot be given another order, in the admin's words. */
+export const RIDER_LOAD_BLOCKS = {
+  other_restaurant: 'Carrying an order from another restaurant',
+  picked_up: 'Already on the way to a customer',
+};
 
 /**
- * Riders who cannot take another order: they already carry `maxActive`
- * accepted, unfinished ones (1 unless an admin allows peak-time batching).
+ * What each rider is carrying, and whether they can take one more order from
+ * `restaurantId`. Riders with nothing accepted are not in the map.
+ *
+ * A rider may carry up to `maxActive` orders (the admin's limit), all from one
+ * restaurant, and may only be given another before leaving it: the client's rule
+ * of 1 Jan 2027.
+ *
+ * @returns {Promise<Map<string, {count:number, block:null|'limit'|'other_restaurant'|'picked_up'}>>}
  */
-export async function getBusyDeliveryPartnerIds(partnerIds = null, maxActive = 1) {
-  const counts = await getRiderActiveOrderCounts(partnerIds);
+export async function getRiderLoads(partnerIds, { maxActive = 1, restaurantId }) {
+  const ids = partnerIds.map(String);
+  if (!ids.length) return new Map();
   const cap = Math.max(1, Number(maxActive) || 1);
-  return new Set([...counts].filter(([, count]) => count >= cap).map(([id]) => id));
+  const rows = await prisma.foodOrder.findMany({
+    where: {
+      dispatchStatus: 'accepted',
+      dispatchDeliveryPartnerId: { in: ids },
+      orderStatus: { notIn: TERMINAL_ORDER_STATUSES },
+    },
+    select: { dispatchDeliveryPartnerId: true, restaurantId: true, orderStatus: true, pickedUpAt: true },
+  });
+  const loads = new Map();
+  for (const row of rows) {
+    const load = loads.get(row.dispatchDeliveryPartnerId) || { count: 0, block: null };
+    load.count += 1;
+    if (row.restaurantId !== String(restaurantId)) load.block = 'other_restaurant';
+    else if (!load.block && (row.pickedUpAt || !BEFORE_PICKUP_STATUSES.includes(row.orderStatus))) load.block = 'picked_up';
+    loads.set(row.dispatchDeliveryPartnerId, load);
+  }
+  for (const load of loads.values()) if (load.count >= cap) load.block = 'limit';
+  return loads;
 }
 
 /** Accepts either a raw order id or the display id ("FOD-…"). */

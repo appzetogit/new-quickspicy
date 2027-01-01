@@ -15,6 +15,7 @@ import { getCartCompareItemTotal, getLineCompareUnitPrice } from "@food/utils/fo
 import { DualMoney } from "@food/components/user/FoodPriceDisplay"
 import { restaurantLabel } from "@food/utils/entityLabels"
 import { RiderPicker } from "@food/pages/admin/dispatch/AssignRider"
+import EditOrderDialog from "./EditOrderDialog"
 import RefundModal, { refundPicture } from "./RefundModal"
 import OrderLiveTrackingMap from "./OrderLiveTrackingMap"
 import AdminRunningLate from "./AdminRunningLate"
@@ -59,6 +60,9 @@ const formatDialogMoney = (value) => {
 /** Statuses where an admin can still give the order a rider (before pickup). */
 const RIDER_ASSIGNABLE = ["confirmed", "preparing", "ready_for_pickup"]
 
+/** Statuses where what is in the order can still be changed (before pickup). */
+const EDITABLE = ["created", "confirmed", "preparing", "ready_for_pickup", "reached_pickup"]
+
 const mapLink = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
 
 export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged }) {
@@ -69,6 +73,7 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
   // Bumped after a refund so the detail (and its refund legs) is fetched again.
   const [detailVersion, setDetailVersion] = useState(0)
   const [refundOpen, setRefundOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [refunding, setRefunding] = useState(false)
   const detailOrderId = order?._id || order?.orderMongoId || order?.id || null
 
@@ -235,6 +240,22 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
     compareItemTotal > itemSubtotal
       ? orderTotal + (compareItemTotal - itemSubtotal)
       : orderTotal
+
+  // In place of the details, not inside them: the panel needs the whole screen.
+  if (isOpen && editing) {
+    return (
+      <EditOrderDialog
+        orderId={detailOrderId}
+        onClose={() => setEditing(false)}
+        onSaved={() => {
+          setEditing(false)
+          // The list row behind this dialog still holds the old items and total.
+          onOpenChange(false)
+          onChanged?.()
+        }}
+      />
+    )
+  }
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -439,6 +460,22 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
           </div>
 
           <AdminRunningLate order={order} onChanged={onChanged} />
+
+          {EDITABLE.includes(String(order.status || order.orderStatus || "")) ? (
+            <div className="border-t border-slate-200 pt-4 flex items-center justify-between gap-3">
+              <div className="text-sm text-slate-600 flex items-center gap-2">
+                <Package className="w-4 h-4" />
+                Items can be changed until the rider picks the order up.
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="px-3 py-1.5 rounded-lg border border-blue-600 text-blue-700 text-xs font-medium"
+              >
+                Edit items
+              </button>
+            </div>
+          ) : null}
 
           {/* Assign / re-assign a rider: any order not yet accepted by one. */}
           {RIDER_ASSIGNABLE.includes(String(order.status || order.orderStatus || "")) &&

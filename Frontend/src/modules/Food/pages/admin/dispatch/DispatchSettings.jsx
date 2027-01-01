@@ -270,7 +270,7 @@ export default function DispatchSettings() {
                 onChange={(e) => setForm((f) => ({ ...f, maxActiveOrdersPerRider: e.target.value }))}
                 className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
               />
-              <span className="block text-xs text-slate-400 mt-1">1 = one trip at a time. Raise it at peak time so a rider on a trip can still be offered or assigned another order (needs the latest rider app).</span>
+              <span className="block text-xs text-slate-400 mt-1">1 = one order at a time. With 2 or more, a rider can take another order from the same restaurant until they leave it, never from a different restaurant.</span>
             </label>
             {[
               ["maxRequestsPerRider", "Times each rider is asked for the same order", 1, 10, "", "After this many requests with no accept, the order goes to Assign Rider for an admin."],

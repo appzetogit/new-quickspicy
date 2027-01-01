@@ -5,7 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { createOrder } from './order.service.js';
-import { processDispatchTimeout, tryAutoAssign } from './order-dispatch.service.js';
+import { getDispatchSettings, processDispatchTimeout, tryAutoAssign, updateDispatchSettings } from './order-dispatch.service.js';
 import {
     acceptOrderDelivery,
     getCurrentTripDelivery,
@@ -304,4 +304,29 @@ test('the ongoing trip stays at every open status, online or offline, and blocks
     assert.equal(await getCurrentTripDelivery(r.id), null);
     await prisma.foodDeliveryPartner.update({ where: { id: r.id }, data: { availabilityStatus: 'online' } });
     assert.equal((await updateDeliveryAvailability(r.id, { status: 'offline' })).availabilityStatus, 'offline');
+});
+
+test('two orders of one restaurant go to the rider already collecting there, then to the nearest', async () => {
+    const before = await getDispatchSettings();
+    await updateDispatchSettings(before.dispatchMode, null, { maxActiveOrdersPerRider: 2 });
+    const far = await rider('Far', 3);
+    const orders = [];
+    try {
+        orders.push(await confirmedOrder());
+        await tryAutoAssign(orders[0]);
+        await acceptOrderDelivery(orders[0], far.id);
+        const near = await rider('Near', 0.5);
+        for (const expected of [far.id, near.id]) {
+            const id = await confirmedOrder();
+            orders.push(id);
+            await tryAutoAssign(id);
+            assert.equal((await orderRow(id)).dispatchDeliveryPartnerId, expected);
+            await acceptOrderDelivery(id, expected);
+        }
+        await offline(near);
+    } finally {
+        await updateDispatchSettings(before.dispatchMode, null, { maxActiveOrdersPerRider: before.maxActiveOrdersPerRider });
+        await prisma.foodOrder.updateMany({ where: { id: { in: orders } }, data: { orderStatus: 'cancelled_by_admin' } });
+        await offline(far);
+    }
 });

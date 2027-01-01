@@ -45,6 +45,13 @@ const inRupees = (sum) => ({ ...sum, ...Object.fromEntries(MONEY.map((k) => [k, 
 
 const CANCELLED_BY = { cancelled_by_user: 'customer', cancelled_by_restaurant: 'restaurant', cancelled_by_admin: 'admin' };
 
+/** The status filter: what each choice lists. */
+const STATUS_FILTERS = { delivered: ['delivered'], cancelled: CANCELLED_STATUSES };
+
+/**
+ * `status` (delivered | cancelled) picks which orders are listed. The summary
+ * always counts both, for the same dates, restaurant and other filters.
+ */
 export async function getRestaurantEodReport(query = {}) {
     const window = resolveDayWindow(query, { defaultDays: 1, maxDays: EOD_MAX_DAYS });
     const { page, limit, skip } = pageOf(query, { defaultLimit: 50, maxLimit: 1000 });
@@ -52,6 +59,8 @@ export async function getRestaurantEodReport(query = {}) {
     for (const key of ['cityId', 'restaurantId', 'deliveryPartnerId']) {
         if (query[key] && !isId(query[key])) throw new ValidationError(`Invalid ${key}`);
     }
+    const status = String(query.status || '');
+    if (status && !STATUS_FILTERS[status]) throw new ValidationError('Status must be delivered or cancelled');
 
     const and = [
         createdAtIn(window),
@@ -88,7 +97,7 @@ export async function getRestaurantEodReport(query = {}) {
             },
         }),
         prisma.foodTransaction.findMany({
-            where,
+            where: status ? { AND: [...and, { order: { orderStatus: { in: STATUS_FILTERS[status] } } }] } : where,
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             skip,
             take: limit,
@@ -124,6 +133,7 @@ export async function getRestaurantEodReport(query = {}) {
         if (!perRestaurant.has(tx.restaurantId)) perRestaurant.set(tx.restaurantId, { ...EMPTY });
         addTo(perRestaurant.get(tx.restaurantId), m);
     }
+    const listed = { delivered: totals.deliveredOrders, cancelled: totals.cancelledOrders }[status] ?? all.length;
     const names = new Map((await prisma.foodRestaurant.findMany({
         where: { id: { in: [...perRestaurant.keys()] } },
         select: { id: true, restaurantName: true, zoneId: true },
@@ -187,6 +197,6 @@ export async function getRestaurantEodReport(query = {}) {
                 },
             };
         }),
-        pagination: { page, limit, total: all.length, totalPages: Math.max(1, Math.ceil(all.length / limit)) },
+        pagination: { page, limit, total: listed, totalPages: Math.max(1, Math.ceil(listed / limit)) },
     };
 }

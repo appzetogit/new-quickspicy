@@ -2,7 +2,7 @@ import { ForbiddenError, ValidationError } from '../../../../core/auth/errors.js
 import { isId } from '../../../../utils/helpers.js';
 import { updateDispatchSettings } from '../services/order-dispatch.service.js';
 import {
-    assignRiderManually,
+    assignRiderToOrders,
     assignExternalRider,
     listEligibleRiders,
     listManualQueue,
@@ -68,13 +68,17 @@ export const getEligibleRiders = wrap(async (req, res) =>
 
 export const assignRider = wrap(async (req, res) => {
     const body = req.body || {};
-    const result = await assignRiderManually(
-        requireId(req.params.id, 'order'),
+    // alsoOrderIds: more waiting orders of the same restaurant for this rider.
+    const also = Array.isArray(body.alsoOrderIds) ? body.alsoOrderIds.slice(0, 10) : [];
+    const result = await assignRiderToOrders(
+        [req.params.id, ...also].map((id) => requireId(id, 'order')),
         requireId(body.deliveryPartnerId, 'rider'),
         req.user?.userId,
         { force: body.force === true, reason: body.reason || '' },
     );
-    ok(res, result, `Assigned to ${result.assignedTo.name}. Waiting for them to accept.`);
+    const count = result.assigned.length > 1 ? `${result.assigned.length} orders assigned` : 'Assigned';
+    const missed = result.failed.map((f) => ` #${f.displayId} was not: ${f.message}.`).join('');
+    ok(res, result, `${count} to ${result.assignedTo.name}. Waiting for them to accept.${missed}`);
 });
 
 export const assignOutsideRider = wrap(async (req, res) => {
