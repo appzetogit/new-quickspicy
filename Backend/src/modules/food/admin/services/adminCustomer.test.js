@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { prisma } from '../../../../config/prisma.js';
+import { runWithAdminScope } from '../../../../core/roles/adminScope.context.js';
 import { getCustomers, getCustomerById, updateCustomerStatus } from './adminCustomer.service.js';
 import {
     getSupportTickets,
@@ -219,6 +220,51 @@ test('the zone filter finds customers by saved address or by order', async () =>
     assert.ok(ids.includes(byAddress.id), 'address inside the zone');
     assert.ok(ids.includes(byOrder.id), 'ordered in the zone');
     assert.ok(!ids.includes(outside.id), 'neither');
+});
+
+test('a city-limited sub-admin sees the customers of their cities, and everyone once they have every city', async () => {
+    const patch = testPatch(43);
+    const city = await prisma.foodCity.create({ data: { name: `${tag} City`, nameKey: `${tag} city`.toLowerCase() } });
+    const mine = await prisma.foodZone.create({ data: { name: `${tag} Mine`, cityId: city.id, coordinates: patch.ring } });
+    created.zones.push(mine.id);
+    const other = await prisma.foodZone.create({ data: { name: `${tag} Other`, coordinates: testPatch(50).ring } });
+    created.zones.push(other.id);
+    try {
+        const label = `${tag} Scoped`;
+        const [here, there, nowhere] = await Promise.all([makeUser(`${label} Here`), makeUser(`${label} There`), makeUser(`${label} Nowhere`)]);
+        const restaurant = await makeRestaurant();
+        for (const [user, zone] of [[here, mine], [there, other], [here, other]]) {
+            const order = await makeOrder(user, restaurant, { total: 100, orderStatus: 'delivered' });
+            await prisma.foodOrder.update({ where: { id: order.id }, data: { zoneId: zone.id } });
+        }
+        const scope = { cityIds: [city.id], cityNames: [city.name], zoneIds: [mine.id] };
+        const as = (s, fn) => runWithAdminScope(s, async () => fn());
+        const names = async (s, q = {}) => (await as(s, () => getCustomers({ search: label, limit: 100, ...q }, s))).customers
+            .map((c) => c.name.split(' ').pop()).sort();
+
+        assert.deepEqual(await names(scope), ['Here']);
+        assert.deepEqual(await names(scope, { sortBy: 'orders-desc' }), ['Here']);
+        assert.deepEqual(await names(scope, { zoneId: other.id }), ['Here'], 'the zone filter cannot reach past their cities');
+        assert.deepEqual(await names(scope, { minOrders: 1, maxOrders: 1 }), ['Here'], 'counts their cities orders only');
+        assert.ok(await as(scope, () => getCustomerById(here.id, scope)));
+        assert.equal(await as(scope, () => getCustomerById(there.id, scope)), null);
+        assert.equal(await as(scope, () => getCustomerById(nowhere.id, scope)), null);
+        const none = { cityIds: [], cityNames: [], zoneIds: [] };
+        assert.deepEqual(await names(none), [], 'no cities, no customers');
+
+        const every = {
+            cityIds: (await prisma.foodCity.findMany({ select: { id: true } })).map((c) => c.id),
+            cityNames: [],
+            zoneIds: (await prisma.foodZone.findMany({ select: { id: true } })).map((z) => z.id),
+        };
+        assert.deepEqual(await names(every), ['Here', 'Nowhere', 'There']);
+        assert.ok(await as(every, () => getCustomerById(nowhere.id, every)));
+        assert.deepEqual(await names(null), ['Here', 'Nowhere', 'There'], 'the super admin sees everyone');
+    } finally {
+        await prisma.foodOrder.deleteMany({ where: { id: { in: created.orders } } });
+        await prisma.foodZone.deleteMany({ where: { id: { in: [mine.id, other.id] } } });
+        await prisma.foodCity.delete({ where: { id: city.id } });
+    }
 });
 
 test('re-enabling a customer does not touch tokens', async () => {

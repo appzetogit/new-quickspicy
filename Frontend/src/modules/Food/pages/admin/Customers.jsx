@@ -42,6 +42,8 @@ export default function Customers() {
   const [searchInput, setSearchInput] = useState("")
   const [customers, setCustomers] = useState([])
   const [loading, setLoading] = useState(true)
+  // A list that could not be loaded is not an empty list: say which it is.
+  const [loadError, setLoadError] = useState("")
   const [totalCustomers, setTotalCustomers] = useState(0)
   // In the URL, so a reload or a shared link lands on the same page, and the
   // page size stops being a constant nobody can see.
@@ -135,6 +137,7 @@ export default function Customers() {
     const fetchCustomers = async () => {
       try {
         setLoading(true)
+        setLoadError("")
         const chooseFirst = parseInt(filters.chooseFirst, 10)
         const useChooseFirst = Number.isFinite(chooseFirst) && chooseFirst > 0
         const params = {
@@ -167,6 +170,11 @@ export default function Customers() {
         if (!cancelled) {
           setCustomers([])
           setTotalCustomers(0)
+          setLoadError(
+            error?.response?.status === 403
+              ? "Your account does not have access to the customer list. Ask the super admin."
+              : "Customers could not be loaded. Please refresh the page."
+          )
         }
       } finally {
         if (!cancelled) setLoading(false)
@@ -551,7 +559,7 @@ export default function Customers() {
                 ) : customers.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-6 py-8 text-center">
-                      <div className="text-sm text-slate-500">No customers found</div>
+                      <div className={`text-sm ${loadError ? "font-medium text-red-600" : "text-slate-500"}`}>{loadError || "No customers found"}</div>
                     </td>
                   </tr>
                 ) : (

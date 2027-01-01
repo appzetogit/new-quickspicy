@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
+import { runUnscoped } from '../../../../core/roles/adminScope.context.js';
 
 /**
  * The admin customer list, extracted from admin.service.js.
@@ -173,7 +174,24 @@ export const zoneCustomerIds = async ({ zoneId, cityId, zoneIds } = {}) => {
     return rows.map((r) => r.id).filter(Boolean);
 };
 
-export async function getCustomers(query = {}) {
+/**
+ * The customers a city-limited sub-admin may see, or null for everyone.
+ *
+ * Someone who signed up but has no address and no order belongs to no city
+ * yet. A sub-admin given every city sees them too, since there is no other city
+ * they could belong to; one with some of the cities does not.
+ */
+export const customerScopeIds = async (scope) => {
+    if (!scope) return null;
+    const [otherCity, otherZone] = await runUnscoped(async () => Promise.all([
+        prisma.foodCity.findFirst({ where: { id: { notIn: scope.cityIds } }, select: { id: true } }),
+        prisma.foodZone.findFirst({ where: { id: { notIn: scope.zoneIds } }, select: { id: true } }),
+    ]));
+    if (!otherCity && !otherZone) return null;
+    return zoneCustomerIds({ zoneIds: scope.zoneIds });
+};
+
+export async function getCustomers(query = {}, scope = null) {
     const limit = Math.min(Math.max(parseInt(query.limit, 10) || 50, 1), 1000);
     const page = Math.max(parseInt(query.page, 10) || 1, 1);
     const skip = (page - 1) * limit;
@@ -191,7 +209,7 @@ export async function getCustomers(query = {}) {
     // 'customers who placed an order that day' -- any order, not only the ones
     // that completed, since an admin looking up a date wants everyone who tried.
     const orderedOn = dayWindow(query.orderDate);
-    if (orderedOn) where.orders = { some: { createdAt: orderedOn } };
+    if (orderedOn) where.orders = { some: { createdAt: orderedOn, ...(scope ? { zoneId: { in: scope.zoneIds } } : {}) } };
 
     if (query.search && String(query.search).trim()) {
         const contains = { contains: String(query.search).trim().slice(0, 80), mode: 'insensitive' };
@@ -199,7 +217,12 @@ export async function getCustomers(query = {}) {
     }
 
     // Zone (or city) filter: see zoneCustomerIds for what "in a zone" means.
-    const inZone = await zoneCustomerIds({ zoneId: query.zoneId, cityId: query.cityId });
+    const [picked, allowed] = await Promise.all([
+        zoneCustomerIds({ zoneId: query.zoneId, cityId: query.cityId }),
+        customerScopeIds(scope),
+    ]);
+    const allowedSet = picked && allowed ? new Set(allowed) : null;
+    const inZone = allowedSet ? picked.filter((id) => allowedSet.has(id)) : picked || allowed;
     if (inZone) {
         if (!inZone.length) return { customers: [], total: 0, page, limit };
         where.id = { in: inZone };
@@ -240,11 +263,13 @@ export async function getCustomers(query = {}) {
         const scoped = await prisma.foodUser.findMany({ where, select: { id: true } });
         if (!scoped.length) return { customers: [], total: 0, page, limit };
 
+        // Raw SQL is not narrowed by the Prisma extension, as the counts shown are.
+        const inScopeSql = scope ? Prisma.sql`AND o."zoneId" = ANY(${scope.zoneIds})` : Prisma.empty;
         const grouped = Prisma.sql`
             SELECT u."id", u."createdAt", COUNT(o."id") AS cnt
             FROM "food_users" u
             LEFT JOIN "food_orders" o
-              ON o."userId" = u."id" AND o."orderStatus" <> 'pending_payment'
+              ON o."userId" = u."id" AND o."orderStatus" <> 'pending_payment' ${inScopeSql}
             WHERE u."id" = ANY(${scoped.map((u) => u.id)})
             GROUP BY u."id", u."createdAt"
             ${havingSql}
@@ -298,8 +323,10 @@ export async function getCustomers(query = {}) {
     return { customers, total, page, limit };
 }
 
-export async function getCustomerById(id) {
+export async function getCustomerById(id, scope = null) {
     if (!isId(id)) return null;
+    const allowed = await customerScopeIds(scope);
+    if (allowed && !allowed.includes(String(id))) return null;
 
     const user = await prisma.foodUser.findUnique({
         where: { id: String(id) },

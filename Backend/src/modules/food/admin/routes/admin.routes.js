@@ -235,10 +235,16 @@ router.use((req, res, next) => {
 });
 
 router.use('/sub-admins', requireAdminPermission('sub_admin_management', 'view'));
-// Customers are not tied to a city, so a city-limited sub-admin has no slice of
-// them to see. Their orders are still visible through the orders screens.
-router.use('/customers', (req, res, next) =>
-    req.adminScope ? sendError(res, 403, 'Customers are managed by the super admin') : next());
+// A city-limited sub-admin with the Customers box ticked sees the customers of
+// their cities (customerScopeIds). Changing a customer and wallet credits stay
+// with the super admin: a customer may belong to other cities too.
+router.use('/customers', (req, res, next) => {
+    if (!req.adminScope) return next();
+    if (req.method === 'GET' && /^\/([0-9a-f]{24})?$/i.test(req.path)) {
+        return requireAdminSubmenuAccess('customer_management', 'customers', 'view')(req, res, next);
+    }
+    return sendError(res, 403, 'Only the super admin can do this');
+});
 router.use(
     '/customers',
     requireAnyAdminPermission([

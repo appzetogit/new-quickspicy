@@ -119,6 +119,26 @@ test('a submenu switched off cannot be changed through the API either', async ()
     assert.equal(await throughRouter('PATCH', `/foods/${ID}`, role), 'next');
 });
 
+test('a city-limited sub-admin reads customers only with the Customers box, and changes none', async () => {
+    const { default: router } = await import('../../modules/food/admin/routes/admin.routes.js');
+    const guard = router.stack.map((l) => l.handle).find((h) => /Only the super admin can do this/.test(String(h)));
+    assert.ok(guard, 'the guard is mounted');
+    const call = async (method, path, customers, adminScope = { cityIds: [], zoneIds: [] }) => {
+        const admin = { id: ID, adminType: 'sub_admin', isActive: true, permissions: { customer_management: ['view', 'edit'], submenus: { customer_management: { customers } } } };
+        let status = null;
+        const res = { status(code) { status = code; return this; }, json() { return this; }, send() { return this; } };
+        await guard({ method, path, adminScope, adminAccess: admin, user: { userId: ID, role: 'ADMIN' } }, res, () => { status = 'next'; });
+        return status;
+    };
+    assert.equal(await call('GET', '/', ['view']), 'next');
+    assert.equal(await call('GET', `/${ID}`, ['view']), 'next');
+    assert.equal(await call('GET', '/', []), 403);
+    assert.equal(await call('GET', '/wallet-credits', ['view']), 403);
+    assert.equal(await call('PATCH', `/${ID}/status`, ['view', 'edit']), 403);
+    assert.equal(await call('POST', `/${ID}/wallet/credit`, ['view', 'edit']), 403);
+    assert.equal(await call('PATCH', `/${ID}/status`, ['view', 'edit'], null), 'next', 'not city-limited');
+});
+
 test('a delete no tick box covers stays with the super admin', async () => {
     const { default: router } = await import('../../modules/food/admin/routes/admin.routes.js');
     const guard = router.stack.map((l) => l.handle).find((h) => /Only the super admin can delete this/.test(String(h)));

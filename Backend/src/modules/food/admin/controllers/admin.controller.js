@@ -32,7 +32,7 @@ import {
 // ----- Customers / Users -----
 export async function getCustomers(req, res, next) {
     try {
-        const data = await adminService.getCustomers(req.query || {});
+        const data = await adminService.getCustomers(req.query || {}, req.adminScope);
         res.status(200).json({ success: true, message: 'Customers fetched successfully', data });
     } catch (error) {
         next(error);
@@ -45,7 +45,7 @@ export async function getCustomerById(req, res, next) {
         if (!isId(id)) {
             return res.status(400).json({ success: false, message: 'Invalid customer id' });
         }
-        const customer = await adminService.getCustomerById(id);
+        const customer = await adminService.getCustomerById(id, req.adminScope);
         if (!customer) return res.status(404).json({ success: false, message: 'Customer not found' });
         res.status(200).json({ success: true, message: 'Customer fetched successfully', data: { user: customer, customer } });
     } catch (error) {
