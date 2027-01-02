@@ -29,11 +29,13 @@ const COLUMNS = [
   { key: "items", label: "Items" },
   { key: "status", label: "Status" },
   { key: "deliveredBy", label: "Delivered By" },
+  { key: "paidBy", label: "Payment" },
   { key: "restaurantAmount", label: "Restaurant Amount", money: true },
   { key: "restaurantPaid", label: "Restaurant Paid Amount", money: true },
   { key: "riderAmount", label: "DA Amount", money: true },
   { key: "commission", label: "QS Commission", money: true },
   { key: "platformFee", label: "Platform Fee", money: true },
+  { key: "gst", label: "GST Collected", money: true },
   { key: "orderAmount", label: "Total Order Amount", money: true },
 ]
 
@@ -47,6 +49,7 @@ const RESTAURANT_COLUMNS = [
   { key: "riderAmount", label: "DA Amount", money: true },
   { key: "commission", label: "QS Commission", money: true },
   { key: "platformFee", label: "Platform Fee", money: true },
+  { key: "gst", label: "GST Collected", money: true },
   { key: "totalAmount", label: "Total Amount", money: true },
 ]
 
@@ -55,6 +58,8 @@ const text = (row, col) => {
   if (col.key === "date") return formatDay(row.date)
   // An order an admin closed with no rider on it.
   if (col.key === "deliveredBy") return row.deliveredBy || "-"
+  // A cancelled order nobody had paid for.
+  if (col.key === "paidBy") return row.paidBy || "-"
   if (col.key === "status" && row.cancelledBy) return `Cancelled by ${row.cancelledBy}`
   return String(row[col.key] ?? "")
 }
@@ -69,6 +74,7 @@ const totalRow = (s, status) => status === "cancelled" ? {
   riderAmount: 0,
   commission: 0,
   platformFee: 0,
+  gst: 0,
   orderAmount: s.cancelledAmount,
 } : ({
   items: "Total (delivered orders)",
@@ -77,6 +83,7 @@ const totalRow = (s, status) => status === "cancelled" ? {
   riderAmount: s.riderAmount,
   commission: s.commission,
   platformFee: s.platformFee,
+  gst: s.gst,
   orderAmount: s.totalAmount,
 })
 const totalText = (s, col, status) => (col.money ? plain(totalRow(s, status)[col.key]) : totalRow(s, status)[col.key] || "")
@@ -173,7 +180,7 @@ function OrderDetail({ order }) {
   )
 }
 
-const NO_SUMMARY = { totalOrders: 0, deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0, platformFee: 0 }
+const NO_SUMMARY = { totalOrders: 0, deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0, platformFee: 0, gst: 0, onlineAmount: 0, offlineAmount: 0, walletAmount: 0 }
 const NO_DATA = { summary: NO_SUMMARY, orders: [], restaurants: [], riders: [], pagination: { page: 1, total: 0, totalPages: 1 } }
 const field = "w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
 
@@ -240,6 +247,8 @@ export default function RestaurantEodReport() {
   const tiles = [
     { label: "Total orders", value: Number(summary.totalOrders).toLocaleString("en-IN"), sub: `${summary.deliveredOrders} delivered + ${summary.cancelledOrders} cancelled` },
     { label: "Total amount", value: money(summary.totalAmount), sub: `Delivered orders. Cancelled: ${money(summary.cancelledAmount)}` },
+    { label: "GST collected", value: money(summary.gst), sub: "Delivered orders" },
+    { label: "Paid online", value: money(summary.onlineAmount), sub: `Offline (cash) ${money(summary.offlineAmount)}. Wallet ${money(summary.walletAmount)}` },
     { label: "Restaurant amount", value: money(summary.restaurantAmount), sub: `Paid ${money(summary.restaurantPaid)}` },
     { label: "QS commission", value: money(summary.commission), sub: `DA amount ${money(summary.riderAmount)}. Platform fee ${money(summary.platformFee)}` },
   ]
@@ -343,7 +352,7 @@ export default function RestaurantEodReport() {
         </label>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
         {tiles.map((t) => (
           <div key={t.label} className="bg-white rounded-lg border border-slate-200 p-4">
             <p className="text-xs font-semibold text-slate-500">{t.label}</p>
@@ -410,7 +419,7 @@ export default function RestaurantEodReport() {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs" style={{ minWidth: "1360px" }}>
+          <table className="w-full text-xs" style={{ minWidth: "1520px" }}>
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>
                 {COLUMNS.map((c) => <th key={c.key} className={`px-2 py-2 font-bold text-slate-700 ${c.money ? "text-right" : "text-left"}`}>{c.label}</th>)}

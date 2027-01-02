@@ -255,6 +255,44 @@ test('restaurant EOD: one row per order, totals agree with the EOD report', asyn
     assert.equal(summary.platformFee, eod.platformFee);
     assert.deepEqual([summary.platformFee, delivered[0].platformFee, cancelled.platformFee], [20, 10, 0]);
 
+    // GST and how it was paid: as the EOD report; a cancelled order adds to neither.
+    assert.deepEqual([summary.gst, summary.onlineAmount, summary.offlineAmount, summary.walletAmount], [eod.gst, eod.onlinePayments, eod.codPayments, eod.walletPayments]);
+    assert.deepEqual([summary.gst, delivered[0].gst, cancelled.gst, restaurants[0].gst], [40, 20, 0, 40]);
+    assert.equal(cancelled.paidBy, '', 'cancelled before anyone paid');
+    const one = { id: delivered[0].id };
+    const payment = { paymentMethod: true, paymentStatus: true, walletAmount: true, onlineAmount: true };
+    const was = await prisma.foodOrder.findUnique({ where: one, select: payment });
+    const wasCancelled = await prisma.foodOrder.findUnique({ where: { id: cancelled.id }, select: payment });
+    try {
+        for (const [data, label, parts] of [
+            [{ paymentMethod: 'cash', walletAmount: 0, onlineAmount: 0 }, 'Offline', [0, 500, 0]],
+            [{ paymentMethod: 'razorpay', walletAmount: 0, onlineAmount: 500 }, 'Online', [500, 0, 0]],
+            [{ paymentMethod: 'razorpay_qr', walletAmount: 0, onlineAmount: 0 }, 'Online', [500, 0, 0]],
+            [{ paymentMethod: 'wallet', walletAmount: 500, onlineAmount: 0 }, 'Wallet', [0, 0, 500]],
+            [{ paymentMethod: 'razorpay', walletAmount: 120, onlineAmount: 380 }, 'Online + Wallet', [380, 0, 120]],
+            [{ paymentMethod: 'cash', walletAmount: 200, onlineAmount: 0 }, 'Wallet + Offline', [0, 300, 200]],
+        ]) {
+            await prisma.foodOrder.update({ where: one, data });
+            const r = await getRestaurantEodReport(mine);
+            assert.equal(r.orders.find((o) => o.id === one.id).paidBy, label);
+            const other = await prisma.foodTransaction.findUnique({ where: { orderId: delivered[1].id }, include: { order: true } });
+            const rest = paymentSplit(other);
+            assert.deepEqual(
+                [r.summary.onlineAmount - rest.online / 100, r.summary.offlineAmount - rest.cod / 100, r.summary.walletAmount - rest.wallet / 100],
+                parts, label,
+            );
+            assert.equal(r.summary.onlineAmount + r.summary.offlineAmount + r.summary.walletAmount, r.summary.totalAmount);
+        }
+        // Paid online, then cancelled and refunded: it was still paid online.
+        await prisma.foodOrder.update({ where: { id: cancelled.id }, data: { paymentMethod: 'razorpay', paymentStatus: 'refunded', onlineAmount: 500 } });
+        const r = await getRestaurantEodReport(mine);
+        assert.equal(r.orders.find((o) => o.id === cancelled.id).paidBy, 'Online');
+        assert.equal(r.summary.onlineAmount + r.summary.offlineAmount + r.summary.walletAmount, r.summary.totalAmount, 'in no total');
+    } finally {
+        await prisma.foodOrder.update({ where: one, data: was });
+        await prisma.foodOrder.update({ where: { id: cancelled.id }, data: wasCancelled });
+    }
+
     // Delivered By, and the delivery agent filter.
     assert.equal(report.riders.length, 0);
     assert.equal(delivered[0].deliveredBy, '');

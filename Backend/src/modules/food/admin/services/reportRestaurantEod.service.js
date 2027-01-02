@@ -4,7 +4,8 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { loadZoneTree, zoneMatch } from '../../shared/zoneHierarchy.js';
 import { createdAtIn, fromPaise, istDayOf, num, pageOf, resolveDayWindow, resolveZoneFilter, toPaise } from './reportDays.js';
-import { CANCELLED_STATUSES, EOD_MAX_DAYS, branchOf, platformFeeOf } from './reportEod.service.js';
+import { CANCELLED_STATUSES, EOD_MAX_DAYS, branchOf, paymentSplit, platformFeeOf } from './reportEod.service.js';
+import { RECEIVED_STATUSES } from './reportOnlinePayments.service.js';
 
 /**
  * Restaurant end-of-day report (client's CR-6): every delivered and cancelled
@@ -17,14 +18,28 @@ import { CANCELLED_STATUSES, EOD_MAX_DAYS, branchOf, platformFeeOf } from './rep
  * Sheet / Payout Statements) -- what was recorded, never assumed.
  */
 
-const EMPTY = { deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0, platformFee: 0 };
-const MONEY = ['totalAmount', 'cancelledAmount', 'restaurantAmount', 'restaurantPaid', 'riderAmount', 'commission', 'platformFee'];
+const EMPTY = { deliveredOrders: 0, cancelledOrders: 0, totalAmount: 0, cancelledAmount: 0, restaurantAmount: 0, restaurantPaid: 0, riderAmount: 0, commission: 0, platformFee: 0, gst: 0, onlineAmount: 0, offlineAmount: 0, walletAmount: 0 };
+const MONEY = ['totalAmount', 'cancelledAmount', 'restaurantAmount', 'restaurantPaid', 'riderAmount', 'commission', 'platformFee', 'gst', 'onlineAmount', 'offlineAmount', 'walletAmount'];
+
+/** As the EOD Cumulative report's GST, in paise. */
+const gstOf = (tx) => toPaise(num(tx.taxAmount) || num(tx.tax));
+
+/**
+ * How the customer paid: Online (gateway or the rider's QR), Offline (cash),
+ * Wallet, or a mix. Empty for a cancelled order nobody had paid for.
+ */
+const paidByOf = (tx) => {
+    if (tx.order.orderStatus !== 'delivered' && !RECEIVED_STATUSES.includes(tx.order.paymentStatus)) return '';
+    const { online, wallet, cod } = paymentSplit(tx);
+    return [online && 'Online', wallet && 'Wallet', cod && 'Offline'].filter(Boolean).join(' + ');
+};
 
 /** One order's amounts, in paise. */
 const moneyOf = (tx) => {
     const amount = toPaise(num(tx.totalCustomerPaid) || num(tx.total));
     if (tx.order.orderStatus !== 'delivered') return { ...EMPTY, cancelledOrders: 1, cancelledAmount: amount };
     const share = toPaise(tx.restaurantShare);
+    const paid = paymentSplit(tx);
     return {
         ...EMPTY,
         deliveredOrders: 1,
@@ -34,6 +49,10 @@ const moneyOf = (tx) => {
         riderAmount: toPaise(tx.riderShare),
         commission: toPaise(tx.commissionAmount),
         platformFee: toPaise(platformFeeOf(tx)),
+        gst: gstOf(tx),
+        onlineAmount: paid.online,
+        offlineAmount: paid.cod,
+        walletAmount: paid.wallet,
     };
 };
 
@@ -92,8 +111,9 @@ export async function getRestaurantEodReport(query = {}) {
                 restaurantId: true, total: true, totalCustomerPaid: true, restaurantShare: true,
                 isRestaurantSettled: true, riderShare: true, commissionAmount: true,
                 // What platformFeeOf reads.
-                platformFee: true, subtotal: true, packagingFee: true, deliveryFee: true, tax: true, discount: true,
-                order: { select: { orderStatus: true } },
+                platformFee: true, subtotal: true, packagingFee: true, deliveryFee: true, tax: true, discount: true, taxAmount: true,
+                // What paymentSplit reads.
+                order: { select: { orderStatus: true, paymentMethod: true, walletAmount: true, onlineAmount: true } },
             },
         }),
         prisma.foodTransaction.findMany({
@@ -111,7 +131,7 @@ export async function getRestaurantEodReport(query = {}) {
                 order: {
                     select: {
                         id: true, order_id: true, orderStatus: true, zoneId: true, customerName: true,
-                        paymentMethod: true, refundAmount: true, roundOff: true, deliveredAt: true,
+                        paymentMethod: true, paymentStatus: true, walletAmount: true, onlineAmount: true, refundAmount: true, roundOff: true, deliveredAt: true,
                         items: { select: { name: true, variantName: true, quantity: true, price: true } },
                     },
                 },
@@ -170,6 +190,8 @@ export async function getRestaurantEodReport(query = {}) {
                 riderAmount: m.riderAmount,
                 commission: m.commission,
                 platformFee: m.platformFee,
+                gst: m.gst,
+                paidBy: paidByOf(tx),
                 // Blank when an admin closed the order with no rider on it.
                 deliveredBy: delivered ? tx.deliveryPartner?.name || '' : '',
                 orderAmount: delivered ? m.totalAmount : m.cancelledAmount,
@@ -189,7 +211,7 @@ export async function getRestaurantEodReport(query = {}) {
                     packagingFee: num(tx.packagingFee),
                     deliveryFee: num(tx.deliveryFee),
                     platformFee: platformFeeOf(tx),
-                    gst: num(tx.taxAmount) || num(tx.tax),
+                    gst: fromPaise(gstOf(tx)),
                     discount: num(tx.discount),
                     offers: offersOnOrder(tx),
                     roundOff: num(tx.order.roundOff),
